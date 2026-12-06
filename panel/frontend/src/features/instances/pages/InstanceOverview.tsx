@@ -3,11 +3,11 @@
 // not a custom spec.pages entry).
 //
 // It gathers everything the floating menu holds plus full-page extras:
-//   • sections: Details (one tile per fact — no Controls / Status
-//     cards, those live in the floating menu; the External ID tile is
-//     click-to-copy), Monitoring (live CPU / RAM / disk graphs,
-//     System-page style), Manage (rename + reinstall + destroy),
-//     Activity (audit trail).
+//   • sections: Details (one tile per fact plus a Controls card holding
+//     uptime + Start / Stop / Restart / Kill — the same actions the floating
+//     menu holds; the External ID tile is click-to-copy), Monitoring (live
+//     CPU / RAM / disk graphs, System-page style), Manage (rename +
+//     reinstall + destroy), Activity (audit trail).
 //   • section selector (OverviewSectionSelect: a compact select-style
 //     dropdown in the top-right, with a search field and per-section hue
 //     + live markers — no card in the page body).
@@ -589,10 +589,10 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
   };
 
   // Page actions used to live in the top-right pill (NodeDetail pattern).
-  // The pill is intentionally gone on this page — power actions live in
-  // the floating menu, Edit / Template / Node / Copy have in-page homes
-  // (Manage tab + Details tiles), and Reinstall / Destroy live in the
-  // Manage tab's danger zone below.
+  // The pill is intentionally gone on this page — power actions live in the
+  // Details tab's Controls card and the floating menu, Edit / Template /
+  // Node / Copy have in-page homes (Manage tab + Details tiles), and
+  // Reinstall / Destroy live in the Manage tab's danger zone below.
 
   return (
     <div className="space-y-4 animate-fade-in">
