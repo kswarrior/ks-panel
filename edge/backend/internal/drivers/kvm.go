@@ -370,13 +370,16 @@ func (d *kvm) execGuestAgent(ctx context.Context, name string, command []string)
 		waitErr  error
 	)
 	go func() {
-		defer stdoutW.Close()
-		defer stderrW.Close()
+		fail := func(err error) {
+			waitErr = err
+			close(exitCh)
+			_ = stdoutW.Close()
+			_ = stderrW.Close()
+		}
 		for {
 			select {
 			case <-runCtx.Done():
-				waitErr = runCtx.Err()
-				close(exitCh)
+				fail(runCtx.Err())
 				return
 			case <-time.After(guestAgentPollInterval):
 			}
@@ -385,14 +388,12 @@ func (d *kvm) execGuestAgent(ctx context.Context, name string, command []string)
 				"arguments": map[string]any{"pid": started.PID},
 			})
 			if err != nil {
-				waitErr = err
-				close(exitCh)
+				fail(err)
 				return
 			}
 			var st kvmGuestExecStatus
 			if err := json.Unmarshal(raw, &st); err != nil {
-				waitErr = fmt.Errorf("kvm guest agent guest-exec-status: %w", err)
-				close(exitCh)
+				fail(fmt.Errorf("kvm guest agent guest-exec-status: %w", err))
 				return
 			}
 			if !st.Exited {
@@ -410,11 +411,18 @@ func (d *kvm) execGuestAgent(ctx context.Context, name string, command []string)
 				exitCode = -1
 			}
 			// Signal Wait before draining so a caller that never reads the
-			// pipes cannot deadlock it; readers see EOF when the writers
-			// below finish and the deferred closes run.
+			// pipes cannot deadlock it. Each stream is written and closed by
+			// its own goroutine: a caller that only drains stdout must not be
+			// blocked behind a stderr write (and vice versa).
 			close(exitCh)
-			writeGuestB64(stdoutW, st.OutData)
-			writeGuestB64(stderrW, st.ErrData)
+			go func() {
+				writeGuestB64(stdoutW, st.OutData)
+				_ = stdoutW.Close()
+			}()
+			go func() {
+				writeGuestB64(stderrW, st.ErrData)
+				_ = stderrW.Close()
+			}()
 			return
 		}
 	}()
