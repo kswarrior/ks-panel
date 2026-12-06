@@ -844,13 +844,13 @@ func statWorkloadPath(ctx context.Context, w http.ResponseWriter, ex workloadExe
 // expects: the file exists, last-write-wins. The truncate happens because
 // `>` redirects open with O_TRUNC. KVM goes through the guest agent file API
 // because its Exec stdin is not streamable.
-func writeWorkloadFile(ctx context.Context, w http.ResponseWriter, r *http.Request, drv drivers.Driver, name, path string) {
+func writeWorkloadFile(ctx context.Context, w http.ResponseWriter, r *http.Request, drv drivers.Driver, name, filePath string) {
 	ex := workloadExec{drv: drv, name: name}
 	// Follow an existing symlink so editing a linked config doesn't replace
 	// the link with a regular file. The temp stays in the target's directory
 	// so the final rename is atomic.
-	target := path
-	if out, _, code, err := ex.run(ctx, []string{"/bin/sh", "-c", "if [ -L " + shellQuote(path) + " ]; then readlink -f -- " + shellQuote(path) + " 2>/dev/null; else printf '%s' " + shellQuote(path) + "; fi"}); err == nil && code == 0 {
+	target := filePath
+	if out, _, code, err := ex.run(ctx, []string{"/bin/sh", "-c", "if [ -L " + shellQuote(filePath) + " ]; then readlink -f -- " + shellQuote(filePath) + " 2>/dev/null; else printf '%s' " + shellQuote(filePath) + "; fi"}); err == nil && code == 0 {
 		if s := strings.TrimSpace(string(out)); s != "" {
 			target = s
 		}
@@ -862,18 +862,18 @@ func writeWorkloadFile(ctx context.Context, w http.ResponseWriter, r *http.Reque
 	if fa, ok := drv.(drivers.GuestFileAccess); ok {
 		wc, err := fa.OpenGuestWrite(ctx, name, tmp)
 		if err != nil {
-			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", path, err))
+			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", filePath, err))
 			return
 		}
-		if _, err := io.Copy(wc, r.Body); err != nil {
+		if _, err := copyCtx(ctx, wc, r.Body); err != nil {
 			_ = wc.Close()
 			cleanup()
-			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", path, err))
+			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", filePath, err))
 			return
 		}
 		if err := wc.Close(); err != nil {
 			cleanup()
-			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", path, err))
+			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", filePath, err))
 			return
 		}
 	} else {
@@ -890,7 +890,7 @@ func writeWorkloadFile(ctx context.Context, w http.ResponseWriter, r *http.Reque
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": path})
+	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": filePath})
 }
 
 // mkdirWorkload creates `path` (and any missing parents) inside the

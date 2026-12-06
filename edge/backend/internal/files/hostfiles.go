@@ -42,6 +42,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -414,29 +415,13 @@ func mkdirHostRoot(w http.ResponseWriter, jail hostJail, abs, disp string) {
 // maxHostWriteBytes.
 func writeHostRoot(w http.ResponseWriter, r *http.Request, jail hostJail, abs, disp string) {
 	_ = jail
-	if st, err := os.Stat(abs); err == nil && st.IsDir() {
-		writeErr(w, http.StatusBadRequest, "cannot overwrite a directory")
-		return
-	}
-	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("mkdir parent: %v", err))
-		return
-	}
-	f, err := os.OpenFile(abs, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	_, err := writeHostFileStaged(abs, r.Body, maxHostWriteBytes)
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("open: %v", err))
-		return
-	}
-	defer f.Close()
-	n, err := io.Copy(f, io.LimitReader(r.Body, maxHostWriteBytes+1))
-	if err != nil {
-		_ = os.Remove(abs)
+		if errors.Is(err, errFileTooLarge) {
+			writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("file exceeded %d bytes", maxHostWriteBytes))
+			return
+		}
 		writeErr(w, http.StatusBadGateway, fmt.Sprintf("write: %v", err))
-		return
-	}
-	if n > maxHostWriteBytes {
-		_ = os.Remove(abs)
-		writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("file exceeded %d bytes", maxHostWriteBytes))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
