@@ -212,14 +212,14 @@ const InstanceSftpCard: React.FC<Props> = ({ instanceId }) => {
 
   return (
     <div className="space-y-4">
-      <div className="glass-card rounded-xl p-6 space-y-4">
-        <div className="flex items-center justify-between gap-4 flex-wrap">
-          <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-heading)' }}>SFTP access</h2>
-          {!info.enabled && (
-            <span className="ks-badge" style={{ color: 'var(--ks-bad)' }}>Suspended — auth blocked</span>
-          )}
-        </div>
+      <div className="flex items-center justify-between gap-4 flex-wrap">
+        <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-heading)' }}>SFTP access</h2>
+        {!info.enabled && (
+          <span className="ks-badge" style={{ color: 'var(--ks-bad)' }}>Suspended — auth blocked</span>
+        )}
+      </div>
 
+      <div className="glass-card rounded-xl p-6 space-y-4">
         {error && (
           <div className="ks-card" style={{ borderColor: 'var(--ks-bad-line)', color: 'var(--ks-bad)', fontSize: 12 }}>{error}</div>
         )}
