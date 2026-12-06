@@ -1291,6 +1291,9 @@ func archiveHost(w http.ResponseWriter, r *http.Request, src string) {
 		writeErr(w, http.StatusBadGateway, fmt.Sprintf("mkdir parent: %v", err))
 		return
 	}
+	if archiveHostAsync(w, r, srcDir, picks, dst) {
+		return
+	}
 	if isZipName(dst) {
 		if err := createZip(srcDir, picks, dst); err != nil {
 			_ = os.Remove(dst)
@@ -1340,14 +1343,18 @@ func extractHost(w http.ResponseWriter, r *http.Request, src string) {
 		writeErr(w, http.StatusBadGateway, fmt.Sprintf("mkdir dest: %v", err))
 		return
 	}
+	if !isZipName(src) && !isTarGzName(src) {
+		writeErr(w, http.StatusBadRequest, "unsupported archive (use .zip or .tar.gz)")
+		return
+	}
+	if extractHostAsync(w, r, src, dest) {
+		return
+	}
 	var n int
 	if isZipName(src) {
 		n, err = extractZip(src, dest)
-	} else if isTarGzName(src) {
-		n, err = extractTarGz(src, dest)
 	} else {
-		writeErr(w, http.StatusBadRequest, "unsupported archive (use .zip or .tar.gz)")
-		return
+		n, err = extractTarGz(src, dest)
 	}
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, fmt.Sprintf("extract: %v", err))

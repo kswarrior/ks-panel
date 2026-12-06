@@ -29,7 +29,22 @@ export const TemplateRestartSection: React.FC<TemplateRestartSectionProps> = ({
 
   return (
     <div className={sectionCls}>
-      <h4 className="text-sm font-semibold uppercase tracking-wide text-gray-400 mb-1">Section R · Auto Start</h4>
+      <div className="flex items-center justify-between mb-2">
+        <h4 className="text-sm font-semibold uppercase tracking-wide text-gray-400">Section R · Auto Start</h4>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            className="p-1 rounded text-gray-400 hover:text-white hover:bg-white/10 transition"
+            title="Auto Start behavior notes"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M12 16v-4" />
+              <path d="M12 8h.01" />
+            </svg>
+          </button>
+        </div>
+      </div>
       <p className="text-xs text-gray-500 mb-3">
         Decide when the panel should automatically restart an instance without operator action. The reconciliation loop checks live edge status every ~15s.
       </p>
