@@ -384,6 +384,8 @@ export interface Advanced {
   // whose ID matches this value attaches to the container's main stdio.
   // Empty = no dedicated startup terminal.
   startup_terminal_id: string;
+  // Startup timeout in seconds (0 = no timeout)
+  startup_timeout: string;
   stop_command: string;
   stop_signal: string;
   working_dir: string;

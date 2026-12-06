@@ -47,7 +47,7 @@ export const TemplateRuntimeSection: React.FC<RuntimeSectionProps> = ({
 
         {kind === 'docker' && (
           <>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <div>
                 <label className={labelCls}>Startup command</label>
                 <input value={advanced.startup_command} onChange={(e) => onAdvancedUpdate({ startup_command: e.target.value })} placeholder="/start.sh or ./server --world {{WORLD}}" className={glassFieldClass} />
@@ -56,10 +56,14 @@ export const TemplateRuntimeSection: React.FC<RuntimeSectionProps> = ({
                 <label className={labelCls}>Stop command</label>
                 <input value={advanced.stop_command} onChange={(e) => onAdvancedUpdate({ stop_command: e.target.value })} placeholder="stop" className={glassFieldClass} />
               </div>
-            </div>
-            <div className="mt-3">
-              <label className={labelCls}>Terminal ID</label>
-              <input value={advanced.startup_terminal_id} onChange={(e) => { const v = e.target.value.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_-]/g, ''); onAdvancedUpdate({ startup_terminal_id: v }); }} placeholder="startup" className={glassFieldClass} />
+              <div>
+                <label className={labelCls}>Terminal ID</label>
+                <input value={advanced.startup_terminal_id} onChange={(e) => { const v = e.target.value.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_-]/g, ''); onAdvancedUpdate({ startup_terminal_id: v }); }} placeholder="startup" className={glassFieldClass} />
+              </div>
+              <div>
+                <label className={labelCls}>Timeout (s)</label>
+                <input value={advanced.startup_timeout} onChange={(e) => onAdvancedUpdate({ startup_timeout: e.target.value })} placeholder="300" className={monoCls} />
+              </div>
             </div>
             <div className="grid grid-cols-2 gap-3 mt-3">
               <div>
