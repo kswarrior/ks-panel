@@ -334,7 +334,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, PaneProps>(
           setStatus('connected');
           fit();
           // Set Linux-style prompt (hide command with stty -echo, works in bash/sh)
-          const initCmd = "stty -echo\rPS1='\\w\\$ '\rstty echo\r";
+          const initCmd = "stty -echo\nPS1='\\w\\$ '\nstty echo\n";
           try {
             ws.send(JSON.stringify({ type: 'stdin', data: bytesToB64(new TextEncoder().encode(initCmd)) }));
           } catch { /* ignore */ }
