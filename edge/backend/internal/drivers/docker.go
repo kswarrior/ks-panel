@@ -1302,7 +1302,7 @@ func dockerRestoreFromImage(ctx context.Context, name, image string) error {
 	_, _ = asExec(ctx, "", "docker", "stop", name)
 	if _, err := asExec(ctx, "", "docker", "rm", "-f", name); err != nil {
 		if !isAlreadyGoneErr(err) && dockerStatus(ctx, name) != "" {
-			return "", fmt.Errorf("docker rm -f: %w", err)
+			return fmt.Errorf("docker rm -f: %w", err)
 		}
 	}
 	args := []string{"run", "--name", containerName, "-i"} // -i: keep stdin open for the startup console (see Deploy)

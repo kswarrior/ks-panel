@@ -50,8 +50,8 @@ func (f *fakeDriver) Attach(ctx context.Context, name string) (*drivers.ExecSess
 func (f *fakeDriver) Runner(ctx context.Context, name string) (string, string, string, string, error) {
 	return "", "", "", "", nil
 }
-func (f *fakeDriver) UpdatePorts(ctx context.Context, name string, allocs []drivers.PortAllocation) error {
-	return nil
+func (f *fakeDriver) UpdatePorts(ctx context.Context, name string, allocs []drivers.PortAllocation) (string, error) {
+	return "", nil
 }
 func (f *fakeDriver) Snapshot(ctx context.Context, name, action, snapName, snapType, location string) (string, int64, error) {
 	return "", 0, nil
