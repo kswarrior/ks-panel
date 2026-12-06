@@ -778,38 +778,40 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
       )}
 
       {activeTab === 'activity' && controls.show_activity_tab && (
-        <div className="ks-card">
-          <h3 className="text-sm font-semibold text-white">Activity</h3>
-          <p className="text-xs text-gray-500 mt-1 mb-3">Audit trail for this instance only.</p>
-          {auditLoading && !audit ? (
-            <div className="space-y-2 animate-pulse" aria-hidden="true">
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="h-10 rounded bg-neutral-800" />
-              ))}
-            </div>
-          ) : auditErr ? (
-            <p className="text-[13px] text-gray-400">{auditErr}</p>
-          ) : audit && audit.length > 0 ? (
-            <ul className="max-h-96 overflow-y-auto divide-y divide-white/5">
-              {audit.map((e) => (
-                <li key={e.id} className="py-2 flex items-start gap-3">
-                  <span className="shrink-0 text-[11px] text-gray-500 tabular-nums pt-0.5">
-                    {fmtDate(e.created_at)}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[13px] text-gray-200">
-                      <span className="font-medium capitalize">{e.action}</span>
-                      <span className="text-gray-500"> · {e.actor || 'system'}</span>
-                    </p>
-                    <p className="text-xs text-gray-400 break-words mt-0.5">{e.detail}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-[13px] text-gray-500">No recorded events for this instance yet.</p>
-          )}
-        </div>
+        <>
+          <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-heading)' }}>Activity</h2>
+          <p className="text-sm text-gray-400 mt-1">Audit trail for this instance only.</p>
+          <div className="glass-card rounded-xl p-6 space-y-4">
+            {auditLoading && !audit ? (
+              <div className="space-y-2 animate-pulse" aria-hidden="true">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="h-10 rounded bg-neutral-800" />
+                ))}
+              </div>
+            ) : auditErr ? (
+              <p className="text-[13px] text-gray-400">{auditErr}</p>
+            ) : audit && audit.length > 0 ? (
+              <ul className="max-h-96 overflow-y-auto divide-y divide-white/5">
+                {audit.map((e) => (
+                  <li key={e.id} className="py-2 flex items-start gap-3">
+                    <span className="shrink-0 text-[11px] text-gray-500 tabular-nums pt-0.5">
+                      {fmtDate(e.created_at)}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] text-gray-200">
+                        <span className="font-medium capitalize">{e.action}</span>
+                        <span className="text-gray-500"> · {e.actor || 'system'}</span>
+                      </p>
+                      <p className="text-xs text-gray-400 break-words mt-0.5">{e.detail}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-[13px] text-gray-500">No recorded events for this instance yet.</p>
+            )}
+          </div>
+        </>
       )}
 
     </div>
