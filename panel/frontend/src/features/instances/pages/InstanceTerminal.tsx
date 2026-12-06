@@ -788,48 +788,10 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
     'inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1.5 text-[11px] font-medium text-gray-300 transition hover:bg-white/10 hover:text-white disabled:opacity-40';
 
   return (
-    <div
-      className={
-        maximized
-          ? 'fixed inset-0 z-[70] flex flex-col overflow-hidden bg-[#0b0d10]'
-          : 'ks-card ks-form-card flex flex-col overflow-hidden rounded-xl'
-      }
-    >
-      <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-2.5 py-2">
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-          {tabs.map((tab, i) => {
-            const st = statuses[tab.id] ?? 'connecting';
-            const dotColor = st === 'connected' ? 'var(--ks-ok)' : st === 'error' || st === 'closed' ? 'var(--ks-bad)' : 'var(--ks-warn)';
-            return (
-              <div
-                key={tab.id}
-                className={`group flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] transition ${
-                  tab.id === active?.id
-                    ? 'border-sky-400/40 bg-sky-400/10 text-white'
-                    : 'border-white/10 bg-white/[0.03] text-gray-400 hover:bg-white/[0.07]'
-                }`}
-              >
-                <button type="button" onClick={() => selectTab(tab.id)} className="flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: dotColor }} />
-                  <span>Shell {i + 1}</span>
-                </button>
-                {tabs.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => closeTab(tab.id)}
-                    className="rounded p-0.5 text-gray-500 hover:bg-white/10 hover:text-white"
-                    aria-label={`Close shell ${i + 1}`}
-                  >
-                    {icon(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>)}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-          <button type="button" onClick={addTab} className={button} aria-label="Open a new shell" title="New shell (Ctrl+Shift+T)">
-            {icon(<><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></>)}
-          </button>
-        </div>
+    <div className="flex flex-col h-full">
+      {/* Top bar - outside card */}
+      <div className="flex items-center justify-between gap-4 px-2 py-2">
+        <span className="text-sm font-semibold" style={{ color: 'var(--ks-text-heading)' }}>Terminal</span>
         <div className="flex items-center gap-1">
           <button type="button" className={button} onClick={() => handle()?.copySelection()} title="Copy selection (Ctrl+Shift+C)" aria-label="Copy selection">
             {icon(<><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>)}
@@ -904,7 +866,52 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
         </div>
       </div>
 
-      <div className={`relative w-full ${maximized ? 'min-h-0 flex-1' : 'h-[58vh] min-h-[380px]'}`}>
+      {/* Card with shell tabs and terminal */}
+      <div
+        className={
+          maximized
+            ? 'fixed inset-0 z-[70] flex flex-col overflow-hidden bg-[#0b0d10] flex-1'
+            : 'ks-card ks-form-card flex flex-col overflow-hidden rounded-xl flex-1'
+        }
+      >
+        <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-2.5 py-2">
+          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+            {tabs.map((tab, i) => {
+              const st = statuses[tab.id] ?? 'connecting';
+              const dotColor = st === 'connected' ? 'var(--ks-ok)' : st === 'error' || st === 'closed' ? 'var(--ks-bad)' : 'var(--ks-warn)';
+              return (
+                <div
+                  key={tab.id}
+                  className={`group flex shrink-0 items-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] transition ${
+                    tab.id === active?.id
+                      ? 'border-sky-400/40 bg-sky-400/10 text-white'
+                      : 'border-white/10 bg-white/[0.03] text-gray-400 hover:bg-white/[0.07]'
+                  }`}
+                >
+                  <button type="button" onClick={() => selectTab(tab.id)} className="flex items-center gap-1.5">
+                    <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: dotColor }} />
+                    <span>Shell {i + 1}</span>
+                  </button>
+                  {tabs.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => closeTab(tab.id)}
+                      className="rounded p-0.5 text-gray-500 hover:bg-white/10 hover:text-white"
+                      aria-label={`Close shell ${i + 1}`}
+                    >
+                      {icon(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>)}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            <button type="button" onClick={addTab} className={button} aria-label="Open a new shell" title="New shell (Ctrl+Shift+T)">
+              {icon(<><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></>)}
+            </button>
+          </div>
+        </div>
+
+        <div className={`relative w-full ${maximized ? 'min-h-0 flex-1' : 'h-[58vh] min-h-[380px]'}`}>
         {tabs.map((tab) => (
           <TerminalPane
             key={tab.id}
@@ -997,6 +1004,7 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
         </>
       )}
     </div>
+  </div>
   );
 };
 
