@@ -30,6 +30,7 @@ export interface PortsSnapshot {
   live: LivePort[];
   kind?: string;
   supported: boolean;
+  reconciles: boolean;
 }
 
 export interface PortsResponse {
@@ -38,6 +39,7 @@ export interface PortsResponse {
   ports?: LivePort[];
   kind?: string;
   supported?: boolean;
+  reconciles?: boolean;
 }
 
 // getInstancePorts returns both DB allocations and the driver's live
@@ -47,15 +49,16 @@ export async function getInstancePorts(instanceId: number): Promise<PortsSnapsho
   const res = await client.get<PortsResponse | InstancePort[]>(`/api/instances/${instanceId}/ports`);
   const data: any = res.data;
   if (Array.isArray(data)) {
-    return { allocations: data as InstancePort[], live: [], supported: true };
+    return { allocations: data as InstancePort[], live: [], supported: true, reconciles: true };
   }
   const allocations = data && Array.isArray(data.allocations) ? (data.allocations as InstancePort[]) : [];
   const liveRaw = data && (Array.isArray(data.live) ? data.live : data.ports);
   const live = Array.isArray(liveRaw) ? (liveRaw as LivePort[]) : [];
-  // Older panels don't send `supported`; assume true so the editor keeps
-  // working against them.
+  // Older panels don't send the capability flags; assume true so the editor
+  // keeps working against them.
   const supported = !data || typeof data.supported !== 'boolean' ? true : data.supported;
-  return { allocations, live, kind: data?.kind, supported };
+  const reconciles = !data || typeof data.reconciles !== 'boolean' ? true : data.reconciles;
+  return { allocations, live, kind: data?.kind, supported, reconciles };
 }
 
 export async function listInstancePorts(instanceId: number): Promise<InstancePort[]> {

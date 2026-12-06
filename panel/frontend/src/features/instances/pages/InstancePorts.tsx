@@ -80,6 +80,7 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
   const [live, setLive] = useState<LivePort[]>([]);
   const [kind, setKind] = useState('');
   const [supported, setSupported] = useState(true);
+  const [reconciles, setReconciles] = useState(true);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -103,6 +104,7 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
       setLive(snapshot.live);
       setKind(snapshot.kind ?? '');
       setSupported(snapshot.supported);
+      setReconciles(snapshot.reconciles);
     } catch (e: any) {
       setError(e?.response?.data?.error || e?.message || 'Failed to load ports');
     } finally {
@@ -186,11 +188,13 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div className="min-w-0">
           <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-heading)' }}>Ports</h2>
-          {!supported && (
-            <p className="text-sm text-gray-400 mt-1">
-              Live listening sockets for this instance. This driver does not support host → container port mappings.
-            </p>
-          )}
+          <p className="text-sm text-gray-400 mt-1">
+            {supported
+              ? reconciles
+                ? 'Host → container mappings for this instance. Changes are pushed to the node when it is running.'
+                : 'Host services bind these ports directly. Allocations are recorded for collision checks and are not pushed to the node.'
+              : 'Live listening sockets for this instance. This driver does not support host → container port mappings.'}
+          </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <button type="button" onClick={() => void load()} disabled={loading || saving} className={btnGhost} aria-label={loading ? 'Refreshing…' : 'Refresh'}>
