@@ -137,6 +137,18 @@ export const TemplateEnvironmentSection: React.FC<EnvironmentSectionProps> = ({
           </p>
         </div>
 
+        <TemplateImagesSection
+          images={images}
+          onImageUpdate={onImageUpdate}
+          onImageAdd={onImageAdd}
+          onImageDelete={onImageDelete}
+          onImageDefault={onImageDefault}
+          sectionCls={sectionCls}
+          labelCls={labelCls}
+          monoCls={monoCls}
+          addBtn={addBtn}
+        />
+
         <div>
           <div className="flex items-center justify-between mb-1">
             <label className={labelCls}>Ports (Host:Guest / Protocol)</label>
