@@ -681,9 +681,9 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
             {/* Container */}
             <InfoTile
               label="Container"
-              value={<span className="ks-mono text-base">{instance.name}</span>}
+              value={<span className="ks-mono text-base" style={{ color: 'var(--ks-text-heading)' }}>{instance.name}</span>}
               hint="Edge workload name"
-              accent="#a78bfa"
+              accent="var(--ks-purple)"
               title={instance.name}
               icon={
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5" aria-hidden="true">
@@ -698,11 +698,11 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
               label="Node"
               value={instance.node_name ? (
                 <>
-                  <span className="text-white font-medium">{instance.node_name}</span>
-                  <span className="text-gray-500 text-xs ml-1">(#{instance.node_id})</span>
+                  <span style={{ color: 'var(--ks-text-heading)', fontWeight: 500 }}>{instance.node_name}</span>
+                  <span style={{ color: 'var(--ks-text-body)', opacity: 0.65, fontSize: '12px', marginLeft: '4px' }}>#{instance.node_id}</span>
                 </>
               ) : (
-                <span className="ks-mono text-gray-400">#{instance.node_id ?? '?'}</span>
+                <span className="ks-mono" style={{ color: 'var(--ks-text-body)', opacity: 0.65 }}>#{instance.node_id ?? '?'}</span>
               )}
               hint="Hosting edge node"
               accent="var(--ks-ok)"
@@ -721,9 +721,9 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
             {/* Template */}
             <InfoTile
               label="Template"
-              value={instance.template_name || 'deleted'}
+              value={<span style={{ color: 'var(--ks-text-heading)' }}>{instance.template_name || 'deleted'}</span>}
               hint="Deployed from"
-              accent="#c4b5fd"
+              accent="var(--ks-pink)"
               title={canOpenTemplate && controls.allow_template_link && instance.template_id ? `Open template ${instance.template_name}` : `Template: ${instance.template_name || 'deleted'}`}
               onClick={canOpenTemplate && controls.allow_template_link && instance.template_id ? () => navigate(`/template/${instance.template_id}`) : undefined}
               icon={
@@ -739,12 +739,12 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
             <InfoTile
               label="Owner"
               value={instance.owner_name ? (
-                <span className="text-white font-medium">{instance.owner_name}</span>
+                <span style={{ color: 'var(--ks-text-heading)', fontWeight: 500 }}>{instance.owner_name}</span>
               ) : (
-                <span className="text-gray-400">—</span>
+                <span style={{ color: 'var(--ks-text-body)', opacity: 0.65 }}>—</span>
               )}
               hint="Instance owner"
-              accent="#fbbf24"
+              accent="var(--ks-warn)"
               title={instance.owner_name ? `Owner: ${instance.owner_name}` : 'No owner assigned'}
               icon={
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5" aria-hidden="true">
@@ -758,7 +758,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
             <InfoTile
               label="External ID"
               value={
-                <span className="ks-mono text-xs break-all">
+                <span className="ks-mono text-xs break-all" style={{ color: 'var(--ks-text-heading)' }}>
                   {copied ? 'Copied!' : (instance.external_id || '—')}
                 </span>
               }
