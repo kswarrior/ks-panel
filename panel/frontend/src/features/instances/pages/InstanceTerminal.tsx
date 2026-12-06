@@ -64,6 +64,7 @@ interface PaneProps {
   onStatus: (status: PaneStatus) => void;
   onShortcut: (action: ShortcutAction) => void;
   onContextMenu: (event: React.MouseEvent) => void;
+  escTab: boolean;
 }
 
 function toast(message: string, type: 'success' | 'error' | 'info' = 'info') {
