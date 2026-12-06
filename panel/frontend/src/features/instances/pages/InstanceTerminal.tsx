@@ -932,6 +932,7 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
             onShortcut={onShortcut}
             onContextMenu={showMenu}
             onStatus={(st) => setStatuses((prev) => (prev[tab.id] === st ? prev : { ...prev, [tab.id]: st }))}
+            escTab={escTab}
           />
         ))}
 
