@@ -623,10 +623,11 @@ func (w *kvmGuestFileWriter) Close() error {
 	return err
 }
 
-// Runner gathers host-visible VM metrics via `virsh`. KVM guests don't expose
-// a clean captured-exec path (the serial console is interactive only), so we
-// lean on libvirt's own counters instead of running a script inside the
-// guest. Processes/ports stay empty — the panel renders "no data" for them.
+// Runner prefers the QEMU guest agent: /proc inside the VM gives real CPU,
+// memory, process and listening-socket data through the same non-TTY Exec
+// path automation uses. When the agent is absent it falls back to libvirt's
+// host-side counters, leaving processes/ports empty (the panel renders "no
+// data" for them).
 func (d *kvm) UpdatePorts(ctx context.Context, name string, allocs []PortAllocation) error {
 	return nil
 }

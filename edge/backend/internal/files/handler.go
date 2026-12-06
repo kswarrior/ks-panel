@@ -12,11 +12,12 @@
 //	GET  ?op=stat&kind=docker&name=mc-1&path=/mc/server.jar&token=…
 //	    -> { "name", "size", "mode", "is_dir", "mod_time" }
 //
-// Listing and reading happen by shelling out to `docker exec <name> sh -c …`,
-// so the driver surface is unchanged — we only need {kind, name} to address
-// the running workload. (Other driver kinds can later grow a Files() helper;
-// for now we only implement the docker path used by the built-in Minecraft
-// template.)
+// Listing and reading go through the instance driver's Exec (docker exec,
+// lxc exec, multipass exec, or the KVM guest agent), so the same surface
+// serves every kind. Kinds that implement drivers.GuestFileAccess (KVM) use
+// the agent's chunked file API for read/write instead of piping through
+// Exec, whose non-TTY stdin is not streamable. Host instances are served
+// directly off the edge filesystem under the instances root.
 package files
 
 import (
