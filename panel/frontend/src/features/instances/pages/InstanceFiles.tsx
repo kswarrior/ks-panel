@@ -606,17 +606,6 @@ const InstanceFiles: React.FC<{ instanceId: number }> = ({ instanceId }) => {
     setTabs((prev) => prev.map((t) => (t.id === id ? (t.content === value ? t : { ...t, content: value }) : t)));
   };
 
-  const startUploads = useCallback((incoming: File[] | FileList | null) => {
-    if (!incoming) return;
-    void (async () => {
-      const files = Array.from(incoming).map((file) => ({ file, rel: (file as any).webkitRelativePath || file.name }));
-      await enqueueUploads(files, dirRef.current);
-    })();
-    if (fileInput.current) fileInput.current.value = '';
-    if (folderInput.current) folderInput.current.value = '';
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enqueueUploads]);
-
   const enqueueUploads = useCallback(async (incoming: Array<{ file: File; rel: string }>, baseDir: string) => {
     if (incoming.length === 0) return;
     const existing = new Set((baseDir === dirRef.current ? entries : []).map((e) => e.name));
@@ -654,6 +643,16 @@ const InstanceFiles: React.FC<{ instanceId: number }> = ({ instanceId }) => {
     setUploadQueue((prev) => [...prev, ...items]);
     setShowUploads(true);
   }, [confirm, entries]);
+
+  const startUploads = useCallback((incoming: File[] | FileList | null) => {
+    if (!incoming) return;
+    void (async () => {
+      const files = Array.from(incoming).map((file) => ({ file, rel: (file as any).webkitRelativePath || file.name }));
+      await enqueueUploads(files, dirRef.current);
+    })();
+    if (fileInput.current) fileInput.current.value = '';
+    if (folderInput.current) folderInput.current.value = '';
+  }, [enqueueUploads]);
 
   const runUpload = useCallback((item: UploadItem) => {
     if (startingUploads.current.has(item.id) || uploadControllers.current.has(item.id)) return;
@@ -917,13 +916,21 @@ const InstanceFiles: React.FC<{ instanceId: number }> = ({ instanceId }) => {
     await load(dirRef.current);
   };
 
-  const pasteClipboard = async () => {
+  const pasteClipboardTo = async (destDir: string) => {
     if (!clipboard) return;
-    const names = clipboard.names.filter((n) => !(clipboard.dir === dir && clipboard.mode === 'cut'));
-    if (names.length === 0) { setClipboard(null); return; }
+    const names = clipboard.names.filter((name) => {
+      const source = joinPath(clipboard.dir, name);
+      if (source === joinPath(destDir, name)) return false;
+      return !(destDir === source || destDir.startsWith(`${source}/`));
+    });
+    if (names.length === 0) {
+      if (clipboard.mode === 'cut' && clipboard.dir === destDir) setClipboard(null);
+      toast('Nothing to paste here', 'info');
+      return;
+    }
     const results = await Promise.allSettled(names.map((name) => {
       const from = joinPath(clipboard.dir, name);
-      const to = joinPath(dir, name);
+      const to = joinPath(destDir, name);
       return clipboard.mode === 'cut' ? renamePath(instanceId, from, to) : copyPath(instanceId, from, to);
     }));
     const reportItems: ReportItem[] = results.map((r, i) => ({
@@ -932,11 +939,13 @@ const InstanceFiles: React.FC<{ instanceId: number }> = ({ instanceId }) => {
       message: r.status === 'rejected' ? errText(r.reason, 'paste failed') : undefined,
     }));
     const failures = reportItems.filter((r) => !r.ok);
-    if (failures.length) setReport({ title: `Paste into ${dir}`, items: reportItems });
-    else toast(`Pasted ${names.length} item${names.length === 1 ? '' : 's'}`, 'success');
+    if (failures.length) setReport({ title: `Paste into ${destDir}`, items: reportItems });
+    else toast(`Pasted ${names.length} item${names.length === 1 ? '' : 's'} into ${destDir}`, 'success');
     if (clipboard.mode === 'cut' && failures.length === 0) setClipboard(null);
-    await load(dir);
+    await load(dirRef.current);
   };
+
+  const pasteClipboard = () => pasteClipboardTo(dir);
 
   const bulkDelete = async () => {
     if (selectedEntries.length === 0) return;
@@ -1422,7 +1431,7 @@ const InstanceFiles: React.FC<{ instanceId: number }> = ({ instanceId }) => {
             {item('Copy', () => setInternalClipboard('copy', selected.has(entry.name) ? selectedEntries.map((e) => e.name) : [entry.name]))}
             {item('Cut', () => setInternalClipboard('cut', selected.has(entry.name) ? selectedEntries.map((e) => e.name) : [entry.name]))}
             {clipboard && item(`Paste into ${entry.is_dir ? entry.name : dir}`, () => {
-              if (entry.is_dir) { void moveClipboardTo(joinPath(dir, entry.name)); }
+              void pasteClipboardTo(entry.is_dir ? joinPath(dir, entry.name) : dir);
             })}
             {item('Copy path', () => void copyText(joinPath(dir, entry.name), 'Path'))}
             {!entry.is_dir && item('Copy contents', () => void copyContents(entry))}
@@ -1465,14 +1474,5 @@ const InstanceFiles: React.FC<{ instanceId: number }> = ({ instanceId }) => {
     </div>
   );
 };
-
-async function statSafe(instanceId: number, path: string) {
-  try {
-    const { statPath } = await import('@/features/instances/api/instanceFiles');
-    return await statPath(instanceId, path);
-  } catch {
-    return null;
-  }
-}
 
 export default InstanceFiles;
