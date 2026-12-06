@@ -808,6 +808,48 @@ func RunMigrations(d Dialect, db *sql.DB) error {
 				return err
 			}
 			continue
+		case name == "085_automation_reliability.sql":
+			// Production-grade automation runner (migration 085): timezone /
+			// pause / retry / overlap / lock columns on instance_automation
+			// plus execution state, task results and leases on automation_runs.
+			// The runtime guard owns convergence so reruns are safe on every
+			// engine; the three run-history indexes are guarded too because
+			// MySQL has no CREATE INDEX IF NOT EXISTS.
+			if err := guardedAddColumns(d, db, name, "instance_automation", []columnSpec{
+				{"timezone", "VARCHAR(64) NOT NULL DEFAULT ''"},
+				{"paused", "INTEGER NOT NULL DEFAULT 0"},
+				{"max_retries", "INTEGER NOT NULL DEFAULT 0"},
+				{"retry_delay_sec", "INTEGER NOT NULL DEFAULT 0"},
+				{"overlap_policy", "VARCHAR(16) NOT NULL DEFAULT 'skip'"},
+				{"lock_token", "VARCHAR(64) NOT NULL DEFAULT ''"},
+				{"lock_owner", "VARCHAR(128) NOT NULL DEFAULT ''"},
+				{"locked_until", d.datetimeType()},
+			}); err != nil {
+				return err
+			}
+			if err := guardedAddColumns(d, db, name, "automation_runs", []columnSpec{
+				{"execution_id", "VARCHAR(64) NOT NULL DEFAULT ''"},
+				{"status", "VARCHAR(16) NOT NULL DEFAULT 'success'"},
+				{"attempt", "INTEGER NOT NULL DEFAULT 1"},
+				{"max_attempts", "INTEGER NOT NULL DEFAULT 1"},
+				{"scheduled_for", d.datetimeType()},
+				{"steps_json", "TEXT"},
+				{"worker_id", "VARCHAR(128) NOT NULL DEFAULT ''"},
+				{"lease_until", d.datetimeType()},
+				{"cancel_requested", "INTEGER NOT NULL DEFAULT 0"},
+			}); err != nil {
+				return err
+			}
+			if err := guardedCreateIndex(d, db, name, "automation_runs", "automation_runs_status_idx", "status, started_at"); err != nil {
+				return err
+			}
+			if err := guardedCreateIndex(d, db, name, "automation_runs", "automation_runs_exec_idx", "execution_id"); err != nil {
+				return err
+			}
+			if err := guardedCreateIndex(d, db, name, "automation_runs", "automation_runs_active_idx", "job_id, status, lease_until"); err != nil {
+				return err
+			}
+			continue
 		case name == "065_tickets_attachments_sla_notify.sql":
 			// Ticket attachments + SLA sidecar + notification prefs. The
 			// CREATE TABLEs are IF NOT EXISTS on every dialect, but the
