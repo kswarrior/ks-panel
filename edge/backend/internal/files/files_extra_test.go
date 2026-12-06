@@ -289,6 +289,41 @@ func TestHostDownloadStreamsTarGzAndSkipsInternalNames(t *testing.T) {
 	}
 }
 
+func TestSearchHostSkipsInternalNames(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "keep.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, uploadTmpPrefix+"partial.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	trashDir := filepath.Join(root, trashPrefix+"old")
+	if err := os.MkdirAll(trashDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(trashDir, "hidden.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	searchHost(rec, root, "txt", 50)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Entries []struct {
+			Path string `json:"path"`
+			Name string `json:"name"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	if len(got.Entries) != 1 || got.Entries[0].Name != "keep.txt" {
+		t.Fatalf("entries = %+v, want only keep.txt", got.Entries)
+	}
+}
+
 func TestUsageHostReportsRealFilesystem(t *testing.T) {
 	rec := httptest.NewRecorder()
 	usageHost(rec, t.TempDir())
