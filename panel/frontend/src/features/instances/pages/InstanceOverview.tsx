@@ -611,37 +611,66 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
       {activeTab === 'details' && controls.show_details_tab && (
         <div className="space-y-4 animate-fade-in">
           {/* Instance Identity Header */}
-          <div className="ks-card relative overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-br from-white/[0.03] via-transparent to-white/[0.02]" />
-            <div className="absolute top-0 right-0 w-72 h-72 bg-gradient-to-bl from-violet-500/10 via-transparent to-transparent rounded-full blur-3xl" />
-            <div className="relative p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="ks-card ks-stat-card p-4">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div className="flex items-center gap-4">
-                <div className="shrink-0 w-14 h-14 rounded-2xl flex items-center justify-center bg-gradient-to-br from-violet-500/30 to-purple-600/30 border border-white/10"
+                <div className="shrink-0 w-10 h-10 rounded-lg flex items-center justify-center border border-white/10 bg-white/5"
                      style={instance.color ? { color: instance.color } : undefined}>
                   {instance.icon ? (
                     <span
-                      className="w-7 h-7 block [&>svg]:w-7 [&>svg]:h-7 [&>svg]:block"
-                      dangerouslySetInnerHTML={{ __html: sanitizeSvgIcon(instance.icon).replace(/<svg /, '<svg width="28" height="28" ') }}
+                      className="w-5 h-5 block [&>svg]:w-5 [&>svg]:h-5 [&>svg]:block"
+                      dangerouslySetInnerHTML={{ __html: sanitizeSvgIcon(instance.icon).replace(/<svg /, '<svg width="20" height="20" ') }}
                     />
                   ) : (
-                    <KindIcon kind={instance.kind} className="w-7 h-7 text-violet-300" />
+                    <KindIcon kind={instance.kind} className="w-5 h-5" style={{ color: 'var(--ks-info)' }} />
                   )}
                 </div>
-                <div>
-                  <h2 className="text-xl font-semibold text-white tracking-tight">{instance.display_name || instance.name}</h2>
-                  <div className="flex items-center gap-2 mt-1">
-                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${STATUS_DOT[status] || 'bg-gray-500'} text-white`}>
-                      <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
-                      {STATUS_LABEL[status] || status || '—'}
+                <div className="min-w-0">
+                  <h2 className="text-lg font-semibold truncate leading-tight" style={{ color: 'var(--ks-text-heading)' }}>
+                    {instance.display_name || instance.name}
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                    {(() => {
+                      const s = status;
+                      const isRunning = s === 'running';
+                      const isCreating = s === 'creating' || s === 'installing';
+                      const isError = ['errored', 'install_failed', 'destroyed'].includes(s);
+                      const bg = isRunning ? 'var(--ks-ok-wash)' : isCreating ? 'var(--ks-warn-wash)' : isError ? 'var(--ks-bad-wash)' : 'color-mix(in srgb, var(--ks-text-heading) 5%, transparent)';
+                      const border = isRunning ? 'var(--ks-ok-line)' : isCreating ? 'var(--ks-warn-line)' : isError ? 'var(--ks-bad-line)' : 'var(--ks-card-border)';
+                      const text = isRunning ? 'var(--ks-ok)' : isCreating ? 'var(--ks-warn)' : isError ? 'var(--ks-bad)' : 'var(--ks-text-heading)';
+                      const ring = isRunning ? 'var(--ks-ok)' : isCreating ? 'var(--ks-warn)' : isError ? 'var(--ks-bad)' : 'var(--ks-muted)';
+                      return (
+                        <span
+                          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full text-xs font-medium"
+                          style={{ background: bg, border: '1px solid ' + border, color: text }}
+                          title={`Status: ${STATUS_LABEL[s] || s || '—'}`}
+                        >
+                          <span className="relative flex w-2 h-2">
+                            <span className="absolute inline-flex w-full h-full rounded-full opacity-60 animate-ping" style={{ backgroundColor: ring }} />
+                            <span className="relative inline-flex rounded-full w-2 h-2" style={{ backgroundColor: ring }} />
+                          </span>
+                          {STATUS_LABEL[s] || s || '—'}
+                        </span>
+                      );
+                    })()}
+                    <span
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded border text-xs"
+                      style={{
+                        borderColor: 'var(--ks-card-border)',
+                        background: 'color-mix(in srgb, var(--ks-text-heading) 5%, transparent)',
+                        color: 'var(--ks-text-heading)',
+                        opacity: 0.85,
+                      }}
+                    >
+                      {instance.kind}
                     </span>
-                    <span className="text-xs text-gray-500 px-2.5 py-1 rounded-full bg-white/5 border border-white/10">{instance.kind}</span>
                   </div>
                 </div>
               </div>
               {instance.template_name && (
-                <div className="text-right sm:text-left">
-                  <p className="text-xs uppercase tracking-wide text-gray-500">Template</p>
-                  <p className="font-medium text-white truncate max-w-[200px]">{instance.template_name}</p>
+                <div className="text-right sm:text-left min-w-0">
+                  <p className="text-[10px] uppercase tracking-wide" style={{ color: 'var(--ks-text-body)', opacity: 0.65 }}>Template</p>
+                  <p className="font-medium truncate max-w-[200px]" style={{ color: 'var(--ks-text-heading)' }}>{instance.template_name}</p>
                 </div>
               )}
             </div>
