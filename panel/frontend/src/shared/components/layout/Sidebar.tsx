@@ -309,38 +309,6 @@ const Sidebar: React.FC<SidebarProps> = ({ open, onClose, collapsed, setCollapse
   const isCollapsed = collapsed;
   const location = useLocation();
 
-  // System group — closed: single "System" row. Open: same card shows
-  // "[SVG] System" on top plus "[SVG] Host" + "[SVG] Panel" side by side in
-  // ONE horizontal line below (no vertical dropdown). Clicking any other
-  // page (Security/Activity/Database/…) collapses back to the single System
-  // row. Auto-expands whenever the user lands on /system (link, refresh,
-  // bell).
-  const onSystem = location.pathname === '/system';
-  const systemTab = new URLSearchParams(location.search).get('tab') === 'panel' ? 'panel' : 'host';
-  const [systemOpen, setSystemOpen] = React.useState(onSystem);
-  React.useEffect(() => {
-    setSystemOpen(location.pathname === '/system');
-  }, [location.pathname]);
-
-  const toggleSystem = () => {
-    // Collapsed rail has no room for children: expand the sidebar and open
-    // the group instead so Host/Panel stay one tap away.
-    if (isCollapsed) {
-      setCollapsed(false);
-      setSystemOpen(true);
-      return;
-    }
-    // Closed → open the dropdown in place only. Clicking System itself must
-    // not navigate; only the Host/Panel links inside the group change URL.
-    if (!systemOpen) {
-      setSystemOpen(true);
-      return;
-    }
-    setSystemOpen(false);
-  };
-
-  const collapseSystem = () => setSystemOpen(false);
-
   // Custom pages (Settings > Pages) for the sidebar. Server-filtered by the
   // caller's role; loaded once a session exists and refreshed whenever the
   // Pages editor saves (it calls the store's refresh()).
@@ -427,7 +395,8 @@ const Sidebar: React.FC<SidebarProps> = ({ open, onClose, collapsed, setCollapse
   // follows adminSubItems. Empty sections (no permission) render nothing.
   const sectionOrder = ['Overview', 'Management', 'Infrastructure', 'Extensions', 'Appearance', 'Support'];
   const sectionOf: Record<string, string> = {
-    '/system': 'Overview',
+    '/system?tab=host': 'Overview',
+    '/system?tab=panel': 'Overview',
     '/security': 'Overview',
     '/activity': 'Overview',
     '/database': 'Overview',
