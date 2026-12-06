@@ -660,6 +660,12 @@ const TemplateForm: React.FC = () => {
           <TemplateEnvironmentSection
             image={form.image}
             kind={form.kind}
+            onImageChange={(v) => setForm((f) => ({ ...f, image: v }))}
+            images={form.images}
+            onImageUpdate={(i, patch) => setForm((f) => { const im = [...f.images]; im[i] = { ...im[i], ...patch }; return { ...f, images: im }; })}
+            onImageAdd={() => setForm((f) => ({ ...f, images: [...f.images, { name: '', image: '', description: '', is_default: f.images.length === 0 && !f.image.trim() } as TemplateImage] }))}
+            onImageDelete={(i) => setForm((f) => ({ ...f, images: f.images.filter((_, j) => j !== i) }))}
+            onImageDefault={(i) => setForm((f) => ({ ...f, images: f.images.map((r, j) => ({ ...r, is_default: j === i ? !r.is_default : false })), default_image: '' }))}
             ports={form.ports}
             onPortUpdate={(i, patch) => setForm((f) => { const p = [...f.ports]; p[i] = { ...p[i], ...patch }; return { ...f, ports: p }; })}
             onPortAdd={() => setForm((f) => ({ ...f, ports: [...f.ports, { host: '', guest: '', protocol: 'tcp' }] }))}

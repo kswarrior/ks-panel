@@ -942,6 +942,14 @@ func scanRun(rows *sql.Rows) (models.AutomationRun, bool, error) {
 	run.MaxAttempts = int(maxAttempts.Int64)
 	run.WorkerID = workerID.String
 	run.CancelRequested = cancelReq.Int64 == 1
+	// Rows recorded before migration 085 only exist for completed fires and
+	// were stamped status='success' by the column default even when the
+	// command failed. Derive the honest status for those legacy rows; new
+	// runs always carry an execution_id and their real status.
+	if run.ExecutionID == "" && run.Status == models.AutomationRunSuccess &&
+		(run.ExitCode != 0 || strings.TrimSpace(run.Error) != "") {
+		run.Status = models.AutomationRunFailed
+	}
 	if stepsJSON.Valid && strings.TrimSpace(stepsJSON.String) != "" {
 		var steps []models.AutomationTaskResult
 		if err := json.Unmarshal([]byte(stepsJSON.String), &steps); err == nil {
