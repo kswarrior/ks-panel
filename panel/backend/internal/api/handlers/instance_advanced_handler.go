@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/example/kspanel/internal/cron"
@@ -692,20 +694,202 @@ func ListAutomationRunsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid instance id", http.StatusBadRequest)
 		return
 	}
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	offset, _ := strconv.Atoi(q.Get("offset"))
+	jobID, _ := strconv.ParseInt(q.Get("job_id"), 10, 64)
+	from, ferr := repository.ParseRunTime(q.Get("from"))
+	if ferr != nil {
+		http.Error(w, ferr.Error(), http.StatusBadRequest)
+		return
+	}
+	to, terr := repository.ParseRunTime(q.Get("to"))
+	if terr != nil {
+		http.Error(w, terr.Error(), http.StatusBadRequest)
+		return
+	}
 	dbCon, err := repository.OpenDB()
 	if err != nil {
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
 	}
 	defer dbCon.Close()
-	repo := repository.NewAutomationRepository(dbCon)
-	runs, err := repo.ListRunsByInstance(id, limit)
+	runs, err := repository.NewAutomationRepository(dbCon).ListRunsFiltered(id, repository.RunFilter{
+		JobID: jobID, Status: q.Get("status"), Trigger: q.Get("trigger"), Query: q.Get("q"),
+		From: from, To: to, Limit: limit, Offset: offset,
+	})
 	if err != nil {
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
 	}
 	writeJSON(w, runs)
+}
+
+// GetAutomationRunHandler returns one run (including per-task results) for
+// the run-detail modal.
+func GetAutomationRunHandler(w http.ResponseWriter, r *http.Request) {
+	if !guardAutomationPage(w, r) {
+		return
+	}
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "invalid instance id", http.StatusBadRequest)
+		return
+	}
+	runID, err := strconv.ParseInt(chi.URLParam(r, "run_id"), 10, 64)
+	if err != nil || runID <= 0 {
+		http.Error(w, "invalid run id", http.StatusBadRequest)
+		return
+	}
+	con, err := repository.OpenDB()
+	if err != nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	defer con.Close()
+	run, err := repository.NewAutomationRepository(con).GetRun(id, runID)
+	if err != nil {
+		http.Error(w, "run not found", http.StatusNotFound)
+		return
+	}
+	writeJSON(w, run)
+}
+
+// CancelAutomationRunHandler asks an in-flight run to stop at its next
+// checkpoint. It returns 409 when the run already finished, so the UI can
+// refresh instead of pretending a cancel landed.
+func CancelAutomationRunHandler(w http.ResponseWriter, r *http.Request) {
+	if !guardAutomationPage(w, r) {
+		return
+	}
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "invalid instance id", http.StatusBadRequest)
+		return
+	}
+	runID, err := strconv.ParseInt(chi.URLParam(r, "run_id"), 10, 64)
+	if err != nil || runID <= 0 {
+		http.Error(w, "invalid run id", http.StatusBadRequest)
+		return
+	}
+	con, err := repository.OpenDB()
+	if err != nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	defer con.Close()
+	ok, err := repository.NewAutomationRepository(con).RequestCancel(id, runID)
+	if err != nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	if !ok {
+		http.Error(w, "run is not active", http.StatusConflict)
+		return
+	}
+	auditInst(r, id, "automation.cancel", fmt.Sprintf("requested cancel of run #%d", runID))
+	writeJSON(w, map[string]any{"ok": true})
+}
+
+// ValidateAutomationScheduleHandler gives the editor a server-side cron
+// preview (timezone + DST + human description) without saving a job. It is
+// the same evaluator the scheduler uses, so preview and execution agree.
+func ValidateAutomationScheduleHandler(w http.ResponseWriter, r *http.Request) {
+	if !guardAutomationPage(w, r) {
+		return
+	}
+	var req struct {
+		Schedule string `json:"schedule"`
+		Timezone string `json:"timezone"`
+		Count    int    `json:"count"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid payload", http.StatusBadRequest)
+		return
+	}
+	if req.Timezone != "" {
+		if _, err := cron.ResolveLocation(req.Timezone); err != nil {
+			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"valid": false, "error": err.Error()})
+			return
+		}
+	}
+	if req.Schedule == "" {
+		writeJSON(w, map[string]any{"valid": true, "on_demand": true, "description": "On demand only", "next": []string{}})
+		return
+	}
+	desc, err := cron.Describe(req.Schedule)
+	if err != nil {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"valid": false, "error": err.Error()})
+		return
+	}
+	count := req.Count
+	if count <= 0 {
+		count = 3
+	}
+	if count > 10 {
+		count = 10
+	}
+	next, err := cron.NextNIn(req.Schedule, req.Timezone, time.Now(), count)
+	if err != nil {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"valid": false, "error": err.Error()})
+		return
+	}
+	out := make([]string, 0, len(next))
+	for _, t := range next {
+		out = append(out, t.Format(time.RFC3339))
+	}
+	writeJSON(w, map[string]any{"valid": true, "description": desc, "next": out, "timezone": req.Timezone})
+}
+
+func setAutomationPaused(w http.ResponseWriter, r *http.Request, paused bool) {
+	if !guardAutomationPage(w, r) {
+		return
+	}
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id <= 0 {
+		http.Error(w, "invalid instance id", http.StatusBadRequest)
+		return
+	}
+	jobID, err := strconv.ParseInt(chi.URLParam(r, "job_id"), 10, 64)
+	if err != nil || jobID <= 0 {
+		http.Error(w, "invalid job id", http.StatusBadRequest)
+		return
+	}
+	con, err := repository.OpenDB()
+	if err != nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	defer con.Close()
+	repo := repository.NewAutomationRepository(con)
+	job, err := repo.Get(jobID)
+	if err != nil || job.InstanceID != id {
+		http.Error(w, "automation not found", http.StatusNotFound)
+		return
+	}
+	var next *time.Time
+	if !paused && job.Enabled && strings.TrimSpace(job.Schedule) != "" {
+		n := cronNextIn(job.Schedule, job.Timezone, time.Now())
+		next = &n
+	}
+	if err := repo.SetPaused(jobID, paused, next); err != nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	action := "automation.resume"
+	if paused {
+		action = "automation.pause"
+	}
+	auditInst(r, id, action, fmt.Sprintf("%sd job %q", map[bool]string{true: "pause", false: "resume"}[paused], job.Name))
+	writeJSON(w, map[string]any{"ok": true, "paused": paused})
+}
+
+// PauseAutomationHandler temporarily stops a schedule without disabling it.
+func PauseAutomationHandler(w http.ResponseWriter, r *http.Request) { setAutomationPaused(w, r, true) }
+
+// ResumeAutomationHandler re-arms a paused job at its next occurrence.
+func ResumeAutomationHandler(w http.ResponseWriter, r *http.Request) {
+	setAutomationPaused(w, r, false)
 }
 
 // TriggerRunHandler fires a job on demand and returns the captured run.
@@ -744,6 +928,24 @@ func TriggerRunHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": msg})
 		return
 	}
+	// Respect the same skip-overlap contract as scheduled runs: a manual
+	// click cannot stack a second copy on a job already in flight unless
+	// the job explicitly allows overlap.
+	lockToken := ""
+	if models.NormalizeAutomationOverlap(job.OverlapPolicy) != models.AutomationOverlapAllow {
+		token, ok, lerr := repo.TryLockJob(job.ID, "manual", 10*time.Minute)
+		if lerr != nil {
+			http.Error(w, "server error", http.StatusInternalServerError)
+			return
+		}
+		if !ok {
+			writeJSONStatus(w, http.StatusConflict, map[string]any{"error": "job is already running", "code": "overlap"})
+			return
+		}
+		lockToken = token
+	}
+	defer func() { _ = repo.ReleaseLock(job.ID, lockToken) }()
+
 	inst, _, _, ok := loadInstNode(w, r)
 	if !ok {
 		return
@@ -759,25 +961,58 @@ func TriggerRunHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "node has no usable edge token", http.StatusBadGateway)
 		return
 	}
-	// Dispatch per job kind through the shared executor (same semantics as
-	// the scheduler sweep: shell runs to completion, power issues a
-	// lifecycle op, action invokes the template workflow).
-	res, derr := FireAutomationJob(AutomationFireCtx{
-		Ctx: r.Context(), Con: con, Inst: inst, Node: node, Token: token, Job: *job, Actor: auditActor(r),
+	started := time.Now()
+	leaseUntil := started.Add(10 * time.Minute)
+	runID, err := repo.CreateRun(repository.RunCreateInput{
+		JobID: job.ID, InstanceID: id, Trigger: string(models.AutomationTriggerManual),
+		Command: job.Command, Status: models.AutomationRunRunning, Attempt: 1, MaxAttempts: 1,
+		WorkerID: "manual", LeaseUntil: &leaseUntil, StartedAt: started,
 	})
-	if derr != nil {
-		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": derr.Error()})
+	if err != nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
 		return
 	}
-	runID, _ := repo.RecordRun(repository.AutomationRunInput{
-		JobID: job.ID, InstanceID: id, Trigger: string(models.AutomationTriggerManual),
-		Command: res.RunCommand, Stdout: res.Stdout, Stderr: res.Stderr, ExitCode: res.ExitCode,
-		DurationMS: res.DurationMS, Error: res.Error,
-		StartedAt: time.Now(), FinishedAt: time.Now(),
+	var (
+		taskMu sync.Mutex
+		tasks  []models.AutomationTaskResult
+	)
+	res, derr := FireAutomationJob(AutomationFireCtx{
+		Ctx: r.Context(), Con: con, Inst: inst, Node: node, Token: token, Job: *job, Actor: auditActor(r),
+		RunID: runID, Cancelled: func() bool { return repo.CancelRequested(runID) },
+		OnTask: func(task models.AutomationTaskResult) {
+			taskMu.Lock()
+			tasks = append(tasks, task)
+			snapshot := append([]models.AutomationTaskResult(nil), tasks...)
+			taskMu.Unlock()
+			_ = repo.UpdateRunProgress(runID, snapshot)
+		},
 	})
-	auditInst(r, id, "automation.run", fmt.Sprintf("manually fired %q (exit=%d)", job.Name, res.ExitCode))
+	finished := time.Now()
+	status := models.AutomationRunSuccess
+	if derr != nil {
+		status = models.AutomationRunSkipped
+	} else if repo.CancelRequested(runID) {
+		status = models.AutomationRunCancelled
+	} else if res.ExitCode != 0 || res.Error != "" {
+		status = models.AutomationRunFailed
+	}
+	errMsg := res.Error
+	if derr != nil {
+		errMsg = derr.Error()
+	}
+	_ = repo.FinishRun(runID, repository.RunFinishInput{
+		Status: status, Stdout: res.Stdout, Stderr: res.Stderr, ExitCode: res.ExitCode,
+		DurationMS: finished.Sub(started).Milliseconds(), Error: errMsg, Steps: tasks, Attempt: 1,
+	})
+	_ = repo.TouchLastRun(job.ID, finished)
+	if derr != nil {
+		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": derr.Error(), "run_id": runID})
+		return
+	}
+	auditInst(r, id, "automation.run", fmt.Sprintf("manually fired %q (status=%s, exit=%d)", job.Name, status, res.ExitCode))
 	writeJSON(w, map[string]any{
 		"run_id":      runID,
+		"status":      status,
 		"exit_code":   res.ExitCode,
 		"duration_ms": res.DurationMS,
 		"stdout":      res.Stdout,
