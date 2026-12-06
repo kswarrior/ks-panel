@@ -928,7 +928,6 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 px-3 py-1.5 text-[10px] text-gray-500">
-        <span className="truncate">Ctrl+Shift+C copy · Ctrl+Shift+V paste · Ctrl+Shift+F find · Ctrl+Shift+T new shell · Ctrl+Tab switch</span>
         <span className="shrink-0 tabular-nums">{tabs.length} shell{tabs.length === 1 ? '' : 's'} · {fontSize}px · {status === 'connected' ? 'PTY live' : meta.label.toLowerCase()}</span>
       </div>
 
