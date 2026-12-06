@@ -186,9 +186,11 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="min-w-0">
             <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-heading)' }}>Ports</h2>
-            <p className="text-sm text-gray-400 mt-1">
-              Live listening sockets for this instance. This driver does not support host → container port mappings.
-            </p>
+            {!supported && (
+              <p className="text-sm text-gray-400 mt-1">
+                Live listening sockets for this instance. This driver does not support host → container port mappings.
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <button type="button" onClick={() => void load()} disabled={loading || saving} className={btnGhost}>
@@ -242,7 +244,7 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
                 {allocations.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="px-3 py-8 text-center text-gray-500">
-                      No ports allocated. {canEdit ? 'Click Add port to create one.' : ''}
+                      No ports allocated.
                     </td>
                   </tr>
                 ) : (
