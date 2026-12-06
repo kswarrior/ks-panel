@@ -19,12 +19,13 @@ export interface EnvironmentSectionProps {
   image: string;
   kind: DriverKind;
   onImageChange?: (value: string) => void;
-  // Multi-image
-  images: TemplateImage[];
-  onImageUpdate: (i: number, patch: Partial<TemplateImage>) => void;
-  onImageAdd: () => void;
-  onImageDelete: (i: number) => void;
-  onImageDefault: (i: number) => void;
+  // Multi-image. Optional so read-only consumers (instance forms) can omit
+  // the editor entirely instead of wiring no-op callbacks.
+  images?: TemplateImage[];
+  onImageUpdate?: (i: number, patch: Partial<TemplateImage>) => void;
+  onImageAdd?: () => void;
+  onImageDelete?: (i: number) => void;
+  onImageDefault?: (i: number) => void;
   // Ports
   ports: PortMappingInput[];
   onPortUpdate: (i: number, patch: Partial<PortMappingInput>) => void;
@@ -137,17 +138,19 @@ export const TemplateEnvironmentSection: React.FC<EnvironmentSectionProps> = ({
           </p>
         </div>
 
-        <TemplateImagesSection
-          images={images}
-          onImageUpdate={onImageUpdate}
-          onImageAdd={onImageAdd}
-          onImageDelete={onImageDelete}
-          onImageDefault={onImageDefault}
-          sectionCls={sectionCls}
-          labelCls={labelCls}
-          monoCls={monoCls}
-          addBtn={addBtn}
-        />
+        {onImageUpdate && onImageAdd && onImageDelete && onImageDefault && images ? (
+          <TemplateImagesSection
+            images={images}
+            onImageUpdate={onImageUpdate}
+            onImageAdd={onImageAdd}
+            onImageDelete={onImageDelete}
+            onImageDefault={onImageDefault}
+            sectionCls={sectionCls}
+            labelCls={labelCls}
+            monoCls={monoCls}
+            addBtn={addBtn}
+          />
+        ) : null}
 
         <div>
           <div className="flex items-center justify-between mb-1">
