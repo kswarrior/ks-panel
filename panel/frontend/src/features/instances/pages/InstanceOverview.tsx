@@ -22,7 +22,11 @@ import { useVisibleInterval } from '@/shared/hooks/useVisibleInterval';
 import { useLiveMetrics } from '../hooks/useLiveMetrics';
 import {
   destroyInstance,
+  killInstance,
   reinstallInstance,
+  restartInstance,
+  startInstance,
+  stopInstance,
   updateInstanceIdentity,
 } from '@/shared/api/admin';
 import { listInstanceAudit } from '../api/instanceAdvanced';
@@ -40,6 +44,7 @@ import { resolveInstanceControls } from '../utils/instanceControls';
 import { resolveRedirectTarget } from '@/shared/utils/instancePages';
 import { sanitizeSvgIcon } from '@/shared/utils/sanitizeSvgIcon';
 import { KindIcon } from '../components/InstanceFormComponents';
+import { pickSince, useUptime } from '../components/InstanceInfoRow';
 
 const STATUS_DOT: Record<string, string> = {
   running: 'bg-emerald-400',
@@ -184,6 +189,8 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
   const [reinstallBusy, setReinstallBusy] = useState(false);
   const [pageMsg, setPageMsg] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [powerBusy, setPowerBusy] = useState<'start' | 'stop' | 'restart' | 'kill' | null>(null);
+  const [powerErr, setPowerErr] = useState('');
 
   const canControl = hasPermissionAny(
     permissions,
@@ -215,6 +222,12 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
     PermissionKey.MANAGE_INSTANCES,
     PermissionKey.INSTANCES_DELETE,
   );
+  // Per-verb power gates — same narrowing as the floating Instance controls
+  // menu (InstancePowerMenu): a role with only e.g. START sees just Start.
+  const canStart = hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_START);
+  const canStop = hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_STOP);
+  const canRestart = hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_RESTART);
+  const canKill = hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_KILL);
   // Page-action visibility reuses existing keys only — no new permission
   // keys. Template / node links need their area keys; everything mutating
   // rides on the instance control umbrella above.

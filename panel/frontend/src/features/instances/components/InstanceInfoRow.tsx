@@ -42,7 +42,7 @@ const STATUS_META: Record<string, { dot: string; label: string; ping?: boolean }
 // chain falls through to the next candidate (or '—' when none is sane).
 const MIN_SANE_TIME_MS = Date.UTC(2000, 0, 1);
 
-function pickSince(...vals: Array<string | undefined | null>): string | null {
+export function pickSince(...vals: Array<string | undefined | null>): string | null {
   for (const v of vals) {
     if (!v) continue;
     const t = new Date(v).getTime();
@@ -58,7 +58,7 @@ function pickSince(...vals: Array<string | undefined | null>): string | null {
 // the edge now overrides it with docker inspect / lxc info start time. The
 // DB's started_at is stale after an external restart, so live wins when
 // fresh (<90s stale window tied to the 10s sweep / 4s poll).
-function formatSeconds(s: number): string {
+export function formatSeconds(s: number): string {
   s = Math.max(0, Math.floor(s));
   const d = Math.floor(s / 86400); s -= d * 86400;
   const h = Math.floor(s / 3600); s -= h * 3600;
@@ -69,7 +69,7 @@ function formatSeconds(s: number): string {
   return `${s}s`;
 }
 
-function useUptime(sinceISO: string | undefined | null, status: string, liveUptimeSec?: number | null, liveT?: number | null): string {
+export function useUptime(sinceISO: string | undefined | null, status: string, liveUptimeSec?: number | null, liveT?: number | null): string {
   const [, force] = useState(0);
   const shouldTick =
     status === 'running' && ((liveUptimeSec != null && liveUptimeSec >= 0) || !!sinceISO);
