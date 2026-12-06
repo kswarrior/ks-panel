@@ -333,6 +333,11 @@ const TerminalPane = forwardRef<TerminalPaneHandle, PaneProps>(
           attemptRef.current = 0;
           setStatus('connected');
           fit();
+          // Set Linux-style prompt: current directory + $ 
+          const initCmd = "export PS1='\\w\\$ '\r";
+          try {
+            ws.send(JSON.stringify({ type: 'stdin', data: bytesToB64(new TextEncoder().encode(initCmd)) }));
+          } catch { /* ignore */ }
         } else if (msg.type === 'stdout' || msg.type === 'stderr') {
           if (typeof msg.data === 'string' && msg.data) {
             try {
