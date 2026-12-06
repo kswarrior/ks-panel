@@ -218,9 +218,11 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
 
       {viewMode === 'mappings' && (
         <div className="glass-card rounded-xl p-6 space-y-4">
-          <div className="ks-card" role="alert" style={{ borderColor: 'var(--ks-bad-line)', color: 'var(--ks-bad)', fontSize: 12 }}>
-            {error}
-          </div>
+          {error && (
+            <div className="ks-card" role="alert" style={{ borderColor: 'var(--ks-bad-line)', color: 'var(--ks-bad)', fontSize: 12 }}>
+              {error}
+            </div>
+          )}
           {!supported ? (
             <div className="ks-card" style={{ fontSize: 12 }}>
               Port mappings are not supported for {kind || 'this'} instances; the node reports live listening sockets
