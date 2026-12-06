@@ -173,45 +173,45 @@ const InstanceAutomation: React.FC<{ instanceId: number; config?: string }> = ({
 
   return (
     <div className="space-y-4">
-      <div className="glass-card rounded-xl p-6 space-y-4">
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div className="min-w-0">
-            <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-heading)' }}>Automation</h2>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <button type="button" onClick={() => void load()} disabled={loading || importBusy} className={btnGhost} aria-label={loading ? 'Refreshing…' : 'Refresh'}>
-              {loading ? 'Refreshing…' : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M21 12a9 9 0 0 1 9 9 9.75 9.75 0 0 1 6.74-2.74L21 16"/><path d="M16 3h5v5"/></svg>}
-            </button>
-            {canEdit && (
-              <RichMenu
-                placement="bottom-right"
-                ariaLabel="Automation actions"
-                onSelect={(key) => {
-                  if (key === 'create') openEditor();
-                  else if (key === 'upload') fileRef.current?.click();
-                  else if (key === 'import-url') setShowImportUrl((v) => !v);
-                }}
-                items={[
-                  { key: 'create', label: 'Create' },
-                  { key: 'upload', label: 'Upload YAML', disabled: importBusy },
-                  { key: 'import-url', label: 'Import from URL' },
-                ]}
-                trigger={({ open, toggle }) => (
-                  <button
-                    type="button"
-                    onClick={toggle}
-                    aria-expanded={open}
-                    aria-label="Add job"
-                    className={btnPrimary}
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-                  </button>
-                )}
-              />
-            )}
-          </div>
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div className="min-w-0">
+          <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-heading)' }}>Automation</h2>
         </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button type="button" onClick={() => void load()} disabled={loading || importBusy} className={btnGhost} aria-label={loading ? 'Refreshing…' : 'Refresh'}>
+            {loading ? 'Refreshing…' : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M21 12a9 9 0 0 1 9 9 9.75 9.75 0 0 1 6.74-2.74L21 16"/><path d="M16 3h5v5"/></svg>}
+          </button>
+          {canEdit && (
+            <RichMenu
+              placement="bottom-right"
+              ariaLabel="Automation actions"
+              onSelect={(key) => {
+                if (key === 'create') openEditor();
+                else if (key === 'upload') fileRef.current?.click();
+                else if (key === 'import-url') setShowImportUrl((v) => !v);
+              }}
+              items={[
+                { key: 'create', label: 'Create' },
+                { key: 'upload', label: 'Upload YAML', disabled: importBusy },
+                { key: 'import-url', label: 'Import from URL' },
+              ]}
+              trigger={({ open, toggle }) => (
+                <button
+                  type="button"
+                  onClick={toggle}
+                  aria-expanded={open}
+                  aria-label="Add job"
+                  className={btnPrimary}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                </button>
+              )}
+            />
+          )}
+        </div>
+      </div>
 
+      <div className="glass-card rounded-xl p-6 space-y-4">
         {showImportUrl && canEdit && (
           <div className="flex items-center gap-2 flex-wrap">
             <input
