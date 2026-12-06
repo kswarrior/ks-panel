@@ -845,29 +845,48 @@ func statWorkloadPath(ctx context.Context, w http.ResponseWriter, ex workloadExe
 // `>` redirects open with O_TRUNC. KVM goes through the guest agent file API
 // because its Exec stdin is not streamable.
 func writeWorkloadFile(ctx context.Context, w http.ResponseWriter, r *http.Request, drv drivers.Driver, name, path string) {
+	ex := workloadExec{drv: drv, name: name}
+	// Follow an existing symlink so editing a linked config doesn't replace
+	// the link with a regular file. The temp stays in the target's directory
+	// so the final rename is atomic.
+	target := path
+	if out, _, code, err := ex.run(ctx, []string{"/bin/sh", "-c", "if [ -L " + shellQuote(path) + " ]; then readlink -f -- " + shellQuote(path) + " 2>/dev/null; else printf '%s' " + shellQuote(path) + "; fi"}); err == nil && code == 0 {
+		if s := strings.TrimSpace(string(out)); s != "" {
+			target = s
+		}
+	}
+	tmp := workloadTempPath(path.Dir(target))
+	cleanup := func() {
+		_, _, _, _ = ex.run(ctx, []string{"rm", "-f", "--", tmp})
+	}
 	if fa, ok := drv.(drivers.GuestFileAccess); ok {
-		wc, err := fa.OpenGuestWrite(ctx, name, path)
+		wc, err := fa.OpenGuestWrite(ctx, name, tmp)
 		if err != nil {
 			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", path, err))
 			return
 		}
 		if _, err := io.Copy(wc, r.Body); err != nil {
 			_ = wc.Close()
+			cleanup()
 			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", path, err))
 			return
 		}
 		if err := wc.Close(); err != nil {
+			cleanup()
 			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", path, err))
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": path})
-		return
+	} else {
+		stderr, code, err := ex.feed(ctx, r.Body, []string{"/bin/sh", "-c", "cat > " + shellQuote(tmp)})
+		if err != nil || code != 0 {
+			cleanup()
+			writeErr(w, http.StatusBadGateway, workloadError("write", name, code, stderr, err))
+			return
+		}
 	}
-	ex := workloadExec{drv: drv, name: name}
-	stderr, code, err := ex.feed(ctx, r.Body, []string{"/bin/sh", "-c", "cat > " + shellQuote(path)})
-	if err != nil || code != 0 {
-		writeErr(w, http.StatusBadGateway, workloadError("write", name, code, stderr, err))
+	if _, stderr, code, err := ex.run(ctx, []string{"mv", "-f", "--", tmp, target}); err != nil || code != 0 {
+		cleanup()
+		writeErr(w, http.StatusBadGateway, workloadError("finalize write", name, code, stderr, err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

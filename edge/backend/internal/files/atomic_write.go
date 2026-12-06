@@ -6,8 +6,18 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
+	"sync/atomic"
+	"time"
 )
+
+var uploadSeq atomic.Uint64
+
+// workloadTempPath returns a same-directory staging name inside a workload.
+func workloadTempPath(dir string) string {
+	return path.Join(dir, fmt.Sprintf("%s%d-%d-%d", uploadTmpPrefix, os.Getpid(), time.Now().UnixNano(), uploadSeq.Add(1)))
+}
 
 // maxHostUploadBytes bounds the panel-proxied inline upload. The panel also
 // enforces a limit, but the edge is the trust boundary.

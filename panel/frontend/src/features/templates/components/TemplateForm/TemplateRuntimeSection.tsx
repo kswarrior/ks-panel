@@ -57,8 +57,9 @@ export const TemplateRuntimeSection: React.FC<RuntimeSectionProps> = ({
                 <input value={advanced.stop_command} onChange={(e) => onAdvancedUpdate({ stop_command: e.target.value })} placeholder="stop" className={glassFieldClass} />
               </div>
             </div>
-            <div className="mt-3 rounded-md border border-sky-700/30 bg-sky-950/20 p-2 space-y-2">
-              <input value={advanced.startup_terminal_id} onChange={(e) => { const v = e.target.value.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_-]/g, ''); onAdvancedUpdate({ startup_terminal_id: v }); }} placeholder="Terminal ID [startup]" className={monoCls + ' w-full border-sky-700/40 focus:border-sky-400'} />
+            <div className="mt-3">
+              <label className={labelCls}>Terminal ID</label>
+              <input value={advanced.startup_terminal_id} onChange={(e) => { const v = e.target.value.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_-]/g, ''); onAdvancedUpdate({ startup_terminal_id: v }); }} placeholder="startup" className={glassFieldClass} />
             </div>
             <div className="grid grid-cols-2 gap-3 mt-3">
               <div>
