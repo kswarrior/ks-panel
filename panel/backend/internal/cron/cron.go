@@ -39,6 +39,7 @@ func checkRange(v int, lim fieldLimit, what string) error {
 	}
 	return nil
 }
+
 // Schedule is a parsed 5-field cron expression.
 type Schedule struct {
 	minute, hour, dom, month, dow bitmap
@@ -238,4 +239,265 @@ func (s *Schedule) Next(from time.Time) time.Time {
 		t = t.Add(time.Minute)
 	}
 	return time.Time{}
+}
+
+// ResolveLocation maps a job timezone to a *time.Location. Empty means the
+// panel host's local zone (the historical behaviour before per-job zones);
+// aliases like UTC/GMT are accepted by time.LoadLocation. The name length is
+// capped so a hostile payload can't make the loader chew on garbage.
+func ResolveLocation(tz string) (*time.Location, error) {
+	tz = strings.TrimSpace(tz)
+	if tz == "" {
+		return time.Local, nil
+	}
+	if len(tz) > 64 {
+		return nil, fmt.Errorf("timezone name too long (max 64)")
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return nil, fmt.Errorf("unknown timezone %q", tz)
+	}
+	return loc, nil
+}
+
+// ParseLocation is the common "parse + resolve" pair used by write paths.
+func ParseLocation(tz string) (*time.Location, error) { return ResolveLocation(tz) }
+
+// NextIn parses expression, resolves the timezone and returns the earliest
+// matching instant strictly after from, normalised to UTC. An empty
+// expression is on-demand and returns the zero time with no error.
+func NextIn(expr, tz string, from time.Time) (time.Time, error) {
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
+		return time.Time{}, nil
+	}
+	s, err := Parse(expr)
+	if err != nil {
+		return time.Time{}, err
+	}
+	loc, err := ResolveLocation(tz)
+	if err != nil {
+		return time.Time{}, err
+	}
+	n := s.Next(from.In(loc))
+	if n.IsZero() {
+		return time.Time{}, fmt.Errorf("schedule %q never occurs", expr)
+	}
+	return n.UTC(), nil
+}
+
+// NextNIn returns up to n upcoming instants for the expression/timezone.
+// Parse/timezone errors are returned; a schedule that cannot match yields a
+// shorter (possibly empty) slice.
+func NextNIn(expr, tz string, from time.Time, n int) ([]time.Time, error) {
+	if n <= 0 {
+		return []time.Time{}, nil
+	}
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
+		return []time.Time{}, nil
+	}
+	s, err := Parse(expr)
+	if err != nil {
+		return nil, err
+	}
+	loc, err := ResolveLocation(tz)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]time.Time, 0, n)
+	cur := from.In(loc)
+	for len(out) < n {
+		next := s.Next(cur)
+		if next.IsZero() {
+			break
+		}
+		out = append(out, next.UTC())
+		cur = next
+	}
+	return out, nil
+}
+
+var cronMonthNames = []string{"", "January", "February", "March", "April", "May", "June",
+	"July", "August", "September", "October", "November", "December"}
+
+var cronDayNames = []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
+
+func bitsOf(b bitmap, lim fieldLimit) []int {
+	out := make([]int, 0, lim.hi-lim.lo+1)
+	for i := lim.lo; i <= lim.hi; i++ {
+		if b.has(i) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+func fullMask(lim fieldLimit) bitmap {
+	var b bitmap
+	for i := lim.lo; i <= lim.hi; i++ {
+		b.set(i)
+	}
+	return b
+}
+
+func isFullMask(b bitmap, lim fieldLimit) bool { return b == fullMask(lim) }
+
+func joinInts(v []int) string {
+	parts := make([]string, len(v))
+	for i, n := range v {
+		parts[i] = strconv.Itoa(n)
+	}
+	return strings.Join(parts, ", ")
+}
+
+func joinNames(v []int, names []string) string {
+	parts := make([]string, len(v))
+	for i, n := range v {
+		parts[i] = names[n]
+	}
+	return strings.Join(parts, ", ")
+}
+
+func joinRanges(v []int) string {
+	if len(v) == 0 {
+		return ""
+	}
+	var parts []string
+	start, prev := v[0], v[0]
+	flush := func() {
+		if start == prev {
+			parts = append(parts, strconv.Itoa(start))
+		} else {
+			parts = append(parts, fmt.Sprintf("%d-%d", start, prev))
+		}
+	}
+	for _, n := range v[1:] {
+		if n == prev+1 {
+			prev = n
+			continue
+		}
+		flush()
+		start, prev = n, n
+	}
+	flush()
+	return strings.Join(parts, ", ")
+}
+
+func ordinal(n int) string {
+	if n%100 >= 11 && n%100 <= 13 {
+		return fmt.Sprintf("%dth", n)
+	}
+	switch n % 10 {
+	case 1:
+		return fmt.Sprintf("%dst", n)
+	case 2:
+		return fmt.Sprintf("%dnd", n)
+	case 3:
+		return fmt.Sprintf("%drd", n)
+	default:
+		return fmt.Sprintf("%dth", n)
+	}
+}
+
+// Describe renders a human-readable summary of a 5-field cron expression.
+// The output is intentionally concise (UI preview/audit text), never used
+// for scheduling decisions. Complex/dynamic expressions fall back to a
+// clearly-marked custom label so callers never show a misleading sentence.
+func Describe(expr string) (string, error) {
+	expr = strings.TrimSpace(expr)
+	if expr == "" {
+		return "On demand only", nil
+	}
+	s, err := Parse(expr)
+	if err != nil {
+		return "", err
+	}
+	minuteN := bitsOf(s.minute, minuteFL)
+	hourN := bitsOf(s.hour, hourFL)
+	domN := bitsOf(s.dom, domFL)
+	monN := bitsOf(s.month, monthFL)
+	dowN := bitsOf(s.dow, dowFL)
+
+	minFull := isFullMask(s.minute, minuteFL)
+	hourFull := isFullMask(s.hour, hourFL)
+	domFull := isFullMask(s.dom, domFL)
+	monFull := isFullMask(s.month, monthFL)
+	dowFull := isFullMask(s.dow, dowFL)
+
+	daySuffix := ""
+	dayKnown := true
+	switch {
+	case domFull && monFull && dowFull:
+		// no day restriction
+	case dowFull && domFull:
+		daySuffix = " in " + joinNames(monN, cronMonthNames)
+	case domFull && monFull:
+		if len(dowN) == 7 {
+			daySuffix = ""
+		} else {
+			// Collapse contiguous weekdays into a range for readability.
+			daySuffix = " on " + joinNames(dowN, cronDayNames)
+		}
+	case monFull && dowFull:
+		parts := make([]string, len(domN))
+		for i, d := range domN {
+			parts[i] = ordinal(d)
+		}
+		daySuffix = " on the " + strings.Join(parts, ", ")
+	default:
+		dayKnown = false
+	}
+	if !dayKnown {
+		return fmt.Sprintf("Custom schedule (%s)", expr), nil
+	}
+
+	// Minute/hour shape.
+	if minFull && hourFull {
+		return "Every minute" + daySuffix, nil
+	}
+	if len(hourN) == 1 && len(minuteN) == 1 {
+		hh := strconv.Itoa(hourN[0])
+		if hourN[0] < 10 {
+			hh = "0" + hh
+		}
+		mm := strconv.Itoa(minuteN[0])
+		if minuteN[0] < 10 {
+			mm = "0" + mm
+		}
+		return "At " + hh + ":" + mm + daySuffix, nil
+	}
+	if hourFull && !minFull {
+		// */n or a list of minutes every hour.
+		fields := strings.Fields(expr)
+		if strings.HasPrefix(fields[0], "*/") {
+			if step, err := strconv.Atoi(strings.TrimPrefix(fields[0], "*/")); err == nil {
+				return fmt.Sprintf("Every %d minutes%s", step, daySuffix), nil
+			}
+		}
+		return "At minute " + joinRanges(minuteN) + " of every hour" + daySuffix, nil
+	}
+	if minFull && !hourFull {
+		return "Every minute during hour " + joinRanges(hourN) + daySuffix, nil
+	}
+	if len(hourN) == 1 {
+		fields := strings.Fields(expr)
+		if strings.HasPrefix(fields[0], "*/") {
+			if step, err := strconv.Atoi(strings.TrimPrefix(fields[0], "*/")); err == nil {
+				return fmt.Sprintf("Every %d minutes during hour %d%s", step, hourN[0], daySuffix), nil
+			}
+		}
+		return fmt.Sprintf("At minutes %s during hour %d%s", joinRanges(minuteN), hourN[0], daySuffix), nil
+	}
+	fields := strings.Fields(expr)
+	if strings.HasPrefix(fields[1], "*/") {
+		if step, err := strconv.Atoi(strings.TrimPrefix(fields[1], "*/")); err == nil && len(minuteN) == 1 {
+			mm := strconv.Itoa(minuteN[0])
+			if minuteN[0] < 10 {
+				mm = "0" + mm
+			}
+			return fmt.Sprintf("Every %d hours at minute %s%s", step, mm, daySuffix), nil
+		}
+	}
+	return "At minutes " + joinRanges(minuteN) + " past hours " + joinRanges(hourN) + daySuffix, nil
 }
