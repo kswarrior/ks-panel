@@ -797,7 +797,7 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
         <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {tabs.map((tab, i) => {
             const st = statuses[tab.id] ?? 'connecting';
-            const sm = STATUS_META[st];
+            const dotColor = st === 'connected' ? 'var(--ks-ok)' : st === 'error' || st === 'closed' ? 'var(--ks-bad)' : 'var(--ks-warn)';
             return (
               <div
                 key={tab.id}
@@ -808,7 +808,7 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
                 }`}
               >
                 <button type="button" onClick={() => selectTab(tab.id)} className="flex items-center gap-1.5">
-                  <span className={`h-1.5 w-1.5 rounded-full ${sm.dot}`} />
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: dotColor }} />
                   <span>Shell {i + 1}</span>
                 </button>
                 {tabs.length > 1 && (
@@ -921,10 +921,6 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
             {k.label}
           </button>
         ))}
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/10 px-3 py-1.5 text-[10px] text-gray-500">
-        <span className="shrink-0 tabular-nums">{tabs.length} shell{tabs.length === 1 ? '' : 's'} · {fontSize}px · {status === 'connected' ? 'PTY live' : meta.label.toLowerCase()}</span>
       </div>
 
       {menu && (
