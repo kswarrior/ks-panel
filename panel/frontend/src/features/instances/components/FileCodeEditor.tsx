@@ -408,7 +408,7 @@ const FileCodeEditor: React.FC<FileCodeEditorProps> = ({
             {saving ? 'Saving…' : 'Save'}
           </button>
           {dirtyTabs.length > 1 && (
-            <button type="button" className={toolbarBtn} onClick={onCloseAll}>
+            <button type="button" className={toolbarBtn} onClick={() => dirtyTabs.forEach((t) => onSave(t.id))} disabled={saving}>
               Save all ({dirtyTabs.length})
             </button>
           )}
@@ -481,7 +481,7 @@ const FileCodeEditor: React.FC<FileCodeEditorProps> = ({
           </button>
           {activeTab && (
             <span className="ml-auto text-[10px] text-gray-500">
-              {activeTab.content === activeTab.savedContent ? 'Saved' : 'Modified'} · {fmtBytes(new Blob([activeTab.content]).size)}
+              {activeTab.content === activeTab.savedContent ? 'Saved' : 'Modified'} · {activeTab.content.length.toLocaleString()} chars
             </span>
           )}
         </div>
