@@ -14,6 +14,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"os"
 	"runtime"
 	"sync"
 	"time"
@@ -68,6 +69,20 @@ func (s *semaphore) release() {
 	}
 }
 
+// workerID identifies this panel process in job locks and run leases so an
+// operator can tell which worker owned a recovered run.
+var workerID = func() string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		host = "panel"
+	}
+	return fmt.Sprintf("%s-%d", host, os.Getpid())
+}()
+
+// lastRetentionSweep bounds run-history pruning to once per hour instead of
+// issuing a DELETE on every minute tick.
+var lastRetentionSweep time.Time
+
 // Start launches the background scheduler loop and returns immediately. The
 // loop runs until ctx is cancelled.
 func Start(ctx context.Context) {
@@ -105,6 +120,21 @@ func sweep(ctx context.Context) {
 	auditRepo := repository.NewInstanceAuditRepository(con)
 
 	now := time.Now()
+	// Crash recovery first: a run whose worker died must not keep its job
+	// locked forever, and its recurring occurrence must be re-armed into the
+	// future (never replayed) so a crashed "stop" is not silently re-run.
+	if runs, locks, rerr := automationRepo.RecoverExpired(now, "worker lease expired before the run completed"); rerr != nil {
+		log.Println("automation scheduler: recover expired:", rerr)
+	} else if runs > 0 || locks > 0 {
+		log.Printf("automation scheduler: recovered %d stale run(s), cleared %d expired lock(s)", runs, locks)
+	}
+	// Arm scheduled jobs that have no next_run_at (e.g. rows created around a
+	// crash) so they are not invisible until edited.
+	if armed, aerr := automationRepo.ArmMissing(now); aerr != nil {
+		log.Println("automation scheduler: arm missing:", aerr)
+	} else if armed > 0 {
+		log.Printf("automation scheduler: armed %d previously-unscheduled job(s)", armed)
+	}
 	due, err := automationRepo.Due(now)
 	if err != nil {
 		log.Println("automation scheduler: query due:", err)
@@ -164,11 +194,35 @@ func sweep(ctx context.Context) {
 			if gate != nil {
 				defer gate.release()
 			}
-			runJob(ctx, job, con, instRepo, nodeRepo, automationRepo, auditRepo)
+			// Claim only now that a permit exists: a job waiting behind the
+			// global/per-instance cap must not burn its lock lease while
+			// queued. A failed claim means another worker won the row.
+			lease := time.Duration(effectiveJobTimeout(job)+180) * time.Second
+			token, ok, cerr := automationRepo.ClaimJob(job.ID, time.Now(), workerID, lease)
+			if cerr != nil {
+				log.Printf("automation scheduler: claim job #%d: %v", job.ID, cerr)
+				return
+			}
+			if !ok {
+				return
+			}
+			runJob(ctx, job, token, con, instRepo, nodeRepo, automationRepo, auditRepo)
 		}(due[i], gate)
 	}
 
 	wg.Wait()
+
+	// Run-history retention (settings KV automation_retention_days, default
+	// 30). Bounded to once per hour; active runs are never pruned.
+	if lastRetentionSweep.IsZero() || time.Since(lastRetentionSweep) > time.Hour {
+		lastRetentionSweep = time.Now()
+		days := automationRepo.RetentionDays()
+		if n, perr := automationRepo.PruneRuns(time.Now().Add(-time.Duration(days) * 24 * time.Hour)); perr != nil {
+			log.Println("automation scheduler: prune runs:", perr)
+		} else if n > 0 {
+			log.Printf("automation scheduler: pruned %d automation run(s) older than %d days", n, days)
+		}
+	}
 
 	// Backup schedules run in the same minute tick, reusing the TriggerRun
 	// pattern (resolve owner, fire, record, re-arm). Errors are logged, never
