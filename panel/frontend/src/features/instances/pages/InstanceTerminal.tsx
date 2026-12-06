@@ -400,10 +400,10 @@ const TerminalPane = forwardRef<TerminalPaneHandle, PaneProps>(
         minimumContrastRatio: 1,
         rescaleOverlappingGlyphs: true,
         theme: {
-          background: '#090b0f',
+          background: '#000000',
           foreground: '#d7dde7',
           cursor: '#7dd3fc',
-          cursorAccent: '#090b0f',
+          cursorAccent: '#000000',
           selectionBackground: 'rgba(56, 189, 248, 0.32)',
           selectionForeground: '#ffffff',
           black: '#1e2530',
@@ -629,7 +629,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, PaneProps>(
           void paste();
         }}
         className={`ks-terminal-wrap absolute inset-0 p-1.5 ${active ? 'block' : 'hidden'}`}
-        style={{ background: '#090b0f' }}
+        style={{ background: '#000000' }}
       />
     );
   },
