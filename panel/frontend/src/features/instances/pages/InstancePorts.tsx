@@ -233,6 +233,11 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
               Port mappings are not supported for {kind || 'this'} instances; the node reports live listening sockets
               below, but only docker mappings are reconciled. Add or remove ports from inside the guest instead.
             </div>
+          ) : !reconciles ? (
+            <div className="ks-card" style={{ fontSize: 12 }}>
+              Host services bind these ports directly. The allocations below are saved for collision checks; the
+              running service is not reconfigured.
+            </div>
           ) : !canManage ? (
             <p className="text-xs text-gray-500">You need INSTANCES_EDIT permission to add or remove ports.</p>
           ) : null}
