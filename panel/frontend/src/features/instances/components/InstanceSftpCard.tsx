@@ -235,14 +235,44 @@ const InstanceSftpCard: React.FC<Props> = ({ instanceId }) => {
               <tr className="border-b border-white/5">
                 <td className="px-4 py-2 text-gray-400 w-32">Host</td>
                 <td className="px-4 py-2 font-mono text-white">{info.host}</td>
+                <td className="px-2 py-2 text-right">
+                  <button
+                    type="button"
+                    onClick={() => copyText(info.host)}
+                    className="rounded-md p-1 hover:bg-white/5 text-gray-400 hover:text-white transition-colors"
+                    aria-label="Copy host"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  </button>
+                </td>
               </tr>
               <tr className="border-b border-white/5">
                 <td className="px-4 py-2 text-gray-400">Port</td>
                 <td className="px-4 py-2 font-mono text-white">{info.port}</td>
+                <td className="px-2 py-2 text-right">
+                  <button
+                    type="button"
+                    onClick={() => copyText(String(info.port))}
+                    className="rounded-md p-1 hover:bg-white/5 text-gray-400 hover:text-white transition-colors"
+                    aria-label="Copy port"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  </button>
+                </td>
               </tr>
               <tr className="border-b border-white/5">
                 <td className="px-4 py-2 text-gray-400">Username</td>
                 <td className="px-4 py-2 font-mono text-white">{info.username}</td>
+                <td className="px-2 py-2 text-right">
+                  <button
+                    type="button"
+                    onClick={() => copyText(info.username)}
+                    className="rounded-md p-1 hover:bg-white/5 text-gray-400 hover:text-white transition-colors"
+                    aria-label="Copy username"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  </button>
+                </td>
               </tr>
               <tr className="border-b border-white/5">
                 <td className="px-4 py-2 text-gray-400">Password</td>
@@ -253,10 +283,32 @@ const InstanceSftpCard: React.FC<Props> = ({ instanceId }) => {
                     <span className="text-gray-500">•••• (vaulted — use Reveal)</span>
                   )}
                 </td>
+                <td className="px-2 py-2 text-right">
+                  {showPassword && password ? (
+                    <button
+                      type="button"
+                      onClick={() => copyText(password)}
+                      className="rounded-md p-1 hover:bg-white/5 text-gray-400 hover:text-white transition-colors"
+                      aria-label="Copy password"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    </button>
+                  ) : null}
+                </td>
               </tr>
               <tr>
                 <td className="px-4 py-2 text-gray-400">URI</td>
                 <td className="px-4 py-2 font-mono text-gray-300 break-all">{info.uri}</td>
+                <td className="px-2 py-2 text-right">
+                  <button
+                    type="button"
+                    onClick={() => copyText(info.uri)}
+                    className="rounded-md p-1 hover:bg-white/5 text-gray-400 hover:text-white transition-colors"
+                    aria-label="Copy URI"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  </button>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -268,11 +320,6 @@ const InstanceSftpCard: React.FC<Props> = ({ instanceId }) => {
           ) : (
             <button type="button" onClick={handleReveal} disabled={busy} className="px-3 py-1.5 rounded-md text-sm border border-white/10 bg-white/5 text-white disabled:opacity-50">Reveal password</button>
           )}
-          {showPassword && password && (
-            <button type="button" onClick={() => copyText(password)} className="px-3 py-1.5 rounded-md text-sm border border-white/10 bg-white/5 text-white">Copy password</button>
-          )}
-          <button type="button" onClick={() => copyText(info.uri)} className="px-3 py-1.5 rounded-md text-sm border border-white/10 bg-white/5 text-white">Copy URI</button>
-          <button type="button" onClick={() => copyText(cliCmd)} className="px-3 py-1.5 rounded-md text-sm border border-white/10 bg-white/5 text-white">Copy CLI</button>
           {canEdit && (
             <>
               <button type="button" onClick={handleRotate} disabled={busy} className="px-3 py-1.5 rounded-md text-sm border border-white/10 bg-white/5 text-white disabled:opacity-50">Rotate</button>

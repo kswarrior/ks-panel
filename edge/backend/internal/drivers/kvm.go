@@ -2,9 +2,14 @@ package drivers
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"io"
 	"os/exec"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/creack/pty"
 )
@@ -112,6 +117,11 @@ func buildKVMDeployArgs(name string, cfg map[string]any) ([]string, error) {
 		"--cdrom", image, // operator may also pre-stage a volume and switch this
 		"--import",   // skip the interactive install wizard
 		"--noreboot", // don't auto-start; we'll explicitly `virsh start`
+		// Give every new domain a QEMU guest agent channel. Non-TTY Exec
+		// (automation, install steps, File Manager) runs through the guest
+		// agent; without this channel `virsh qemu-agent-command` cannot
+		// reach the guest even when qemu-guest-agent is installed there.
+		"--channel", "unix,target.type=virtio,target.name=org.qemu.guest_agent.0",
 	}
 	// virt-install requires --os-variant — fall back to "auto" so
 	// libosinfo picks something reasonable when the operator didn't
