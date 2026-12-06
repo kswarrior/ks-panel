@@ -321,6 +321,16 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
   // the built-in Overview without any custom instance page.
   const { latest: last, history: hist } = useLiveMetrics(instanceId, isRunning);
 
+  // Uptime — same rule as the floating Instance controls menu's status row
+  // (InstanceInfoRow): live container uptime when the metrics snapshot is
+  // fresh, otherwise the DB started_at while running, '—' when not running.
+  const uptime = useUptime(
+    pickSince(instance?.started_at, instance?.updated_at, instance?.created_at),
+    status,
+    last?.uptime ?? null,
+    last?.t ?? null,
+  );
+
   const cpuSamples = useMemo<MetricSample[]>(
     () => hist.filter((h) => h.cpu !== null).map((h) => ({ t: h.t, v: h.cpu as number })),
     [hist],
