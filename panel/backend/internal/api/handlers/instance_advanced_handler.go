@@ -998,6 +998,30 @@ func TriggerRunHandler(w http.ResponseWriter, r *http.Request) {
 		cancelRun()
 		<-watchDone
 	}()
+	// Long multi-step plans can outlive the initial lease. Renew the run
+	// lease and the job's overlap lock exactly like the scheduler does, so
+	// crash recovery never declares this live manual run stale.
+	leaseDone := make(chan struct{})
+	go func() {
+		defer close(leaseDone)
+		ticker := time.NewTicker(25 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-ticker.C:
+				_ = repo.TouchRunLease(runID, 10*time.Minute)
+				if lockToken != "" {
+					_ = repo.RenewLock(job.ID, lockToken, time.Now().Add(10*time.Minute))
+				}
+			}
+		}
+	}()
+	defer func() {
+		cancelRun()
+		<-leaseDone
+	}()
 	var (
 		taskMu sync.Mutex
 		tasks  []models.AutomationTaskResult
