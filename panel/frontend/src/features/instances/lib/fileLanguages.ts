@@ -50,7 +50,6 @@ const EXT_LANGUAGE: Record<string, string> = {
   kts: 'kotlin',
   lua: 'lua',
   rb: 'ruby',
-  gradle: 'groovy',
   service: 'ini',
 };
 
