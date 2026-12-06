@@ -50,12 +50,13 @@ func ListPortsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Only the docker driver reconciles host→container mappings; the other
-	// drivers intentionally treat UpdatePorts as a no-op (KVM/LXD/Multipass
-	// have no equivalent port-forward primitive, host services bind their
-	// own sockets). Tell the editor so it doesn't offer a control that
+	// Docker reconciles host→container mappings; host persists allocations
+	// for display/collision checks (its service binds the ports directly,
+	// UpdatePorts is a no-op); KVM/LXD/Multipass have no equivalent
+	// primitive. Tell the editor so it doesn't offer a control that
 	// silently does nothing.
-	supportsPortMapping := inst.Kind == "docker"
+	supportsPortEditing := inst.Kind == "docker" || inst.Kind == "host"
+	reconcilesPorts := inst.Kind == "docker"
 	// Live ports from edge (cached).
 	ls := refreshLiveState(inst, ec)
 	liveRaw := "[]"
@@ -75,7 +76,8 @@ func ListPortsHandler(w http.ResponseWriter, r *http.Request) {
 			"live":        livePorts,
 			"allocations": []any{},
 			"kind":        inst.Kind,
-			"supported":   supportsPortMapping,
+			"supported":   supportsPortEditing,
+			"reconciles":  reconcilesPorts,
 		})
 		return
 	}
@@ -92,7 +94,8 @@ func ListPortsHandler(w http.ResponseWriter, r *http.Request) {
 		"live":        livePorts,
 		"allocations": allocs,
 		"kind":        inst.Kind,
-		"supported":   supportsPortMapping,
+		"supported":   supportsPortEditing,
+		"reconciles":  reconcilesPorts,
 	})
 }
 
@@ -240,11 +243,13 @@ func UpdatePortsHandler(w http.ResponseWriter, r *http.Request) {
 		Message:  fmt.Sprintf("updated ports for instance %q (%d allocations)", inst.Name, len(inputs)),
 	})
 
-	// Live reconcile: only docker can apply host→container mappings. The
-	// other drivers persist the allocation set but do not act on it, so
+	// Live reconcile: only docker applies host→container mappings. Host
+	// persists allocations for collision checks (its service binds the
+	// ports directly); KVM/LXD/Multipass have no mapping primitive, so
 	// calling the edge would only produce a misleading success round-trip.
-	supportsPortMapping := inst.Kind == "docker"
-	needsEdge := supportsPortMapping && (inst.Status == "running" || inst.Status == "installing")
+	reconcilesPorts := inst.Kind == "docker"
+	supportsPortEditing := inst.Kind == "docker" || inst.Kind == "host"
+	needsEdge := reconcilesPorts && (inst.Status == "running" || inst.Status == "installing")
 	var edgeErr string
 	if needsEdge {
 		nodeRepo := repository.NewNodeRepository(con)
@@ -283,10 +288,14 @@ func UpdatePortsHandler(w http.ResponseWriter, r *http.Request) {
 		"ok":          true,
 		"allocations": saved,
 		"kind":        inst.Kind,
-		"supported":   supportsPortMapping,
+		"supported":   supportsPortEditing,
+		"reconciles":  reconcilesPorts,
 	}
-	if !supportsPortMapping {
-		resp["warning"] = "host→instance port mappings are only reconciled for docker instances"
+	switch {
+	case !supportsPortEditing:
+		resp["warning"] = "port mappings are not supported for " + inst.Kind + " instances"
+	case !reconcilesPorts:
+		resp["warning"] = "host services bind ports directly; allocations are recorded for collision checks but not pushed to the node"
 	}
 	if edgeErr != "" {
 		resp["edge_error"] = edgeErr
