@@ -1,4 +1,5 @@
 import client from '@/shared/api/client';
+import { useAuthStore } from '@/shared/stores/authStore';
 
 // The edge serialises os.FileMode as a decimal uint32; show the familiar
 // octal permission string (e.g. 420 -> "0644") in the UI.
@@ -276,13 +277,25 @@ export async function fetchFileBlob(instanceId: number, path: string): Promise<B
   }
 }
 
+export interface UploadProgress {
+  loaded: number;
+  total: number;
+}
+
+export function isAbortError(e: unknown): boolean {
+  const code = (e as any)?.code;
+  const name = (e as any)?.name;
+  return code === 'ERR_CANCELED' || name === 'CanceledError' || name === 'AbortError';
+}
+
 // uploadFile streams raw bytes; targetPath is the FULL destination file
 // path (that is what the edge writes). Long timeout for large files.
 export async function uploadFile(
   instanceId: number,
   targetPath: string,
   file: Blob,
-  onProgress?: (pct: number) => void,
+  onProgress?: (p: UploadProgress) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   try {
     await client.post(
@@ -290,15 +303,17 @@ export async function uploadFile(
       file,
       {
         headers: { 'Content-Type': 'application/octet-stream' },
-        timeout: 600000,
+        timeout: 0,
+        signal,
         onUploadProgress: (ev) => {
-          if (!onProgress || !ev.total) return;
-          onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+          if (!onProgress) return;
+          onProgress({ loaded: ev.loaded || 0, total: ev.total || file.size || 0 });
         },
       },
     );
-    onProgress?.(100);
+    onProgress?.({ loaded: file.size || 0, total: file.size || 0 });
   } catch (e) {
+    if (isAbortError(e)) throw e;
     throw filesError(e, 'Upload failed');
   }
 }
