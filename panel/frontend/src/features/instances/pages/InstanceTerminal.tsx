@@ -280,7 +280,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, PaneProps>(
       attemptRef.current += 1;
       const delay = Math.min(8000, 500 * 2 ** attemptRef.current);
       setStatus('reconnecting');
-      termRef.current?.writeln(`\r\n\x1b[33m• connection lost — retrying in ${Math.round(delay / 1000)}s\x1b[0m`);
+      termRef.current?.writeln(`\r\n\x1b[33mReconnecting ...\x1b[0m`);
       if (retryRef.current) window.clearTimeout(retryRef.current);
       retryRef.current = window.setTimeout(() => {
         if (!disposedRef.current) connectRef.current();
@@ -918,7 +918,8 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
                 >
                   <button type="button" onClick={() => selectTab(tab.id)} className="flex items-center gap-1.5">
                     <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: dotColor }} />
-                    <span>Shell {i + 1}</span>
+                    {icon(<><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M10 20h4" /><path d="M12 16v4" /></>, "w-4 h-4", "currentColor", 1.5)}
+                    <span>{i + 1}</span>
                   </button>
                   {tabs.length > 1 && (
                     <button
