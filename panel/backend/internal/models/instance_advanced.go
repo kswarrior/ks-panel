@@ -57,10 +57,29 @@ type Automation struct {
 	SecretRefs []string         `json:"secret_refs"`
 	TimeoutSec int              `json:"timeout_sec"`
 	Steps      []AutomationStep `json:"steps,omitempty"`
-	LastRunAt  *time.Time       `json:"last_run_at,omitempty"`
-	NextRunAt  *time.Time       `json:"next_run_at,omitempty"`
-	CreatedAt  time.Time        `json:"created_at"`
-	UpdatedAt  time.Time        `json:"updated_at"`
+	// Timezone is an IANA location name (e.g. Europe/Berlin) used to evaluate
+	// Schedule. Empty preserves the historical panel-local behaviour.
+	Timezone string `json:"timezone"`
+	// Paused stops the cron arming without clearing Enabled, so an operator
+	// can suspend a schedule temporarily and resume it with one click.
+	Paused bool `json:"paused"`
+	// MaxRetries / RetryDelaySec retry a failed whole-job execution
+	// (0 retries = the historical single attempt).
+	MaxRetries    int `json:"max_retries"`
+	RetryDelaySec int `json:"retry_delay_sec"`
+	// OverlapPolicy is skip (default: never run the same job twice at the
+	// same time) or allow.
+	OverlapPolicy string     `json:"overlap_policy"`
+	LastRunAt     *time.Time `json:"last_run_at,omitempty"`
+	NextRunAt     *time.Time `json:"next_run_at,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+
+	// Distributed-runner lock state. Never serialised: it is internal
+	// coordination state that changes on every tick.
+	LockToken   string     `json:"-"`
+	LockOwner   string     `json:"-"`
+	LockedUntil *time.Time `json:"-"`
 }
 
 // AutomationStep is one ordered unit inside a multi-step automation job.
@@ -78,6 +97,15 @@ type AutomationStep struct {
 	Payload    string `json:"payload,omitempty"`
 	If         string `json:"if,omitempty"`
 	TimeoutSec int    `json:"timeout_sec,omitempty"`
+	// DelaySec waits before the step runs (0 = run immediately).
+	DelaySec int `json:"delay_sec,omitempty"`
+	// Retries / RetryDelaySec apply to this step only (0 = one attempt).
+	Retries       int `json:"retries,omitempty"`
+	RetryDelaySec int `json:"retry_delay_sec,omitempty"`
+	// AbortOnFailure stops the whole plan after this step fails. Default
+	// false preserves the historical GitHub-style "continue with if-gating"
+	// behaviour for existing rows.
+	AbortOnFailure bool `json:"abort_on_failure,omitempty"`
 }
 
 // Automation job kinds (instance_automation.kind).
@@ -88,6 +116,10 @@ const (
 	AutomationKindPower = "power"
 	// AutomationKindAction invokes a template action (payload = action ID).
 	AutomationKindAction = "action"
+	// AutomationKindBackup creates an instance snapshot through the owning
+	// edge (payload is an optional label prefix). This is a real backup
+	// action, not a shell alias.
+	AutomationKindBackup = "backup"
 )
 
 // AutomationPowerOps is the allow-list for power-job payloads. destroy and
@@ -98,7 +130,7 @@ var AutomationPowerOps = []string{"start", "stop", "restart", "kill"}
 // and old clients keep working.
 func NormalizeAutomationKind(k string) string {
 	switch k {
-	case AutomationKindPower, AutomationKindAction:
+	case AutomationKindPower, AutomationKindAction, AutomationKindBackup:
 		return k
 	default:
 		return AutomationKindShell
@@ -153,22 +185,83 @@ const (
 	AutomationTriggerSchedule AutomationTrigger = "schedule"
 )
 
+// Automation overlaps: skip prevents a second concurrent execution of the
+// same job; allow lets scheduled occurrences overlap when the previous run
+// is still in flight. skip is the safe default.
+const (
+	AutomationOverlapSkip  = "skip"
+	AutomationOverlapAllow = "allow"
+)
+
+// NormalizeAutomationOverlap folds unknown values to the safe skip default.
+func NormalizeAutomationOverlap(v string) string {
+	if v == AutomationOverlapAllow {
+		return AutomationOverlapAllow
+	}
+	return AutomationOverlapSkip
+}
+
+// Automation run statuses persisted in automation_runs.status.
+const (
+	AutomationRunPending   = "pending"
+	AutomationRunRunning   = "running"
+	AutomationRunRetrying  = "retrying"
+	AutomationRunSuccess   = "success"
+	AutomationRunFailed    = "failed"
+	AutomationRunCancelled = "cancelled"
+	AutomationRunSkipped   = "skipped"
+)
+
+// AutomationTaskResult is the persisted per-task outcome of a run. It lets
+// the UI point at the exact failing task instead of making the operator
+// parse the aggregated stderr blob.
+type AutomationTaskResult struct {
+	Index         int    `json:"index"`
+	Name          string `json:"name"`
+	Kind          string `json:"kind"`
+	Status        string `json:"status"` // success|failed|skipped|cancelled
+	Attempts      int    `json:"attempts"`
+	ExitCode      int    `json:"exit_code"`
+	DurationMS    int64  `json:"duration_ms"`
+	Stdout        string `json:"stdout,omitempty"`
+	Stderr        string `json:"stderr,omitempty"`
+	Error         string `json:"error,omitempty"`
+	SkippedReason string `json:"skipped_reason,omitempty"`
+}
+
 // AutomationRun is the captured outcome of one automation job execution. The
 // stdout/stderr/exit_code are captured by the edge and echoed back; the panel
-// stores them verbatim so the per-instance "Recent runs" strip can replay.
+// stores them verbatim (with secret values redacted) so the run history can
+// replay and diagnose every execution.
 type AutomationRun struct {
-	ID         int64      `json:"id"`
-	JobID      int64      `json:"job_id"`
-	InstanceID int64      `json:"instance_id"`
-	Trigger    string     `json:"trigger"`
-	Command    string     `json:"command"`
-	Stdout     string     `json:"stdout,omitempty"`
-	Stderr     string     `json:"stderr,omitempty"`
-	ExitCode   int        `json:"exit_code"`
-	DurationMS int64      `json:"duration_ms,omitempty"`
-	Error      string     `json:"error,omitempty"`
-	StartedAt  time.Time  `json:"started_at"`
-	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	ID int64 `json:"id"`
+	// ExecutionID is a unique, retry-stable idempotency key generated before
+	// the run starts. It survives worker restarts so two workers cannot
+	// accidentally adopt the same execution.
+	ExecutionID string `json:"execution_id"`
+	JobID       int64  `json:"job_id"`
+	InstanceID  int64  `json:"instance_id"`
+	Trigger     string `json:"trigger"`
+	Command     string `json:"command"`
+	Status      string `json:"status"`
+	// Attempt is the 1-based current/final whole-job attempt; MaxAttempts is
+	// 1 + the job's configured retry count at execution time.
+	Attempt     int `json:"attempt"`
+	MaxAttempts int `json:"max_attempts"`
+	// ScheduledFor is the cron instant this run was due for (nil for
+	// manual runs).
+	ScheduledFor    *time.Time             `json:"scheduled_for,omitempty"`
+	Stdout          string                 `json:"stdout,omitempty"`
+	Stderr          string                 `json:"stderr,omitempty"`
+	ExitCode        int                    `json:"exit_code"`
+	DurationMS      int64                  `json:"duration_ms,omitempty"`
+	Error           string                 `json:"error,omitempty"`
+	Steps           []AutomationTaskResult `json:"steps,omitempty"`
+	WorkerID        string                 `json:"-"`
+	LeaseUntil      *time.Time             `json:"-"`
+	CancelRequested bool                   `json:"cancel_requested,omitempty"`
+	StartedAt       time.Time              `json:"started_at"`
+	FinishedAt      *time.Time             `json:"finished_at,omitempty"`
 }
 
 // InstanceSnapshot is a restore point the edge captured for an instance.
