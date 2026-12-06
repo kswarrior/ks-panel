@@ -28,12 +28,16 @@ export interface LivePort {
 export interface PortsSnapshot {
   allocations: InstancePort[];
   live: LivePort[];
+  kind?: string;
+  supported: boolean;
 }
 
 export interface PortsResponse {
   allocations?: InstancePort[];
   live?: LivePort[];
   ports?: LivePort[];
+  kind?: string;
+  supported?: boolean;
 }
 
 // getInstancePorts returns both DB allocations and the driver's live
@@ -43,12 +47,15 @@ export async function getInstancePorts(instanceId: number): Promise<PortsSnapsho
   const res = await client.get<PortsResponse | InstancePort[]>(`/api/instances/${instanceId}/ports`);
   const data: any = res.data;
   if (Array.isArray(data)) {
-    return { allocations: data as InstancePort[], live: [] };
+    return { allocations: data as InstancePort[], live: [], supported: true };
   }
   const allocations = data && Array.isArray(data.allocations) ? (data.allocations as InstancePort[]) : [];
   const liveRaw = data && (Array.isArray(data.live) ? data.live : data.ports);
   const live = Array.isArray(liveRaw) ? (liveRaw as LivePort[]) : [];
-  return { allocations, live };
+  // Older panels don't send `supported`; assume true so the editor keeps
+  // working against them.
+  const supported = !data || typeof data.supported !== 'boolean' ? true : data.supported;
+  return { allocations, live, kind: data?.kind, supported };
 }
 
 export async function listInstancePorts(instanceId: number): Promise<InstancePort[]> {

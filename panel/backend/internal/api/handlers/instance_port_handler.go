@@ -50,6 +50,12 @@ func ListPortsHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Only the docker driver reconciles host→container mappings; the other
+	// drivers intentionally treat UpdatePorts as a no-op (KVM/LXD/Multipass
+	// have no equivalent port-forward primitive, host services bind their
+	// own sockets). Tell the editor so it doesn't offer a control that
+	// silently does nothing.
+	supportsPortMapping := inst.Kind == "docker"
 	// Live ports from edge (cached).
 	ls := refreshLiveState(inst, ec)
 	liveRaw := "[]"
@@ -68,6 +74,8 @@ func ListPortsHandler(w http.ResponseWriter, r *http.Request) {
 			"ports":       livePorts,
 			"live":        livePorts,
 			"allocations": []any{},
+			"kind":        inst.Kind,
+			"supported":   supportsPortMapping,
 		})
 		return
 	}
@@ -83,6 +91,8 @@ func ListPortsHandler(w http.ResponseWriter, r *http.Request) {
 		"ports":       livePorts,
 		"live":        livePorts,
 		"allocations": allocs,
+		"kind":        inst.Kind,
+		"supported":   supportsPortMapping,
 	})
 }
 
@@ -230,8 +240,11 @@ func UpdatePortsHandler(w http.ResponseWriter, r *http.Request) {
 		Message:  fmt.Sprintf("updated ports for instance %q (%d allocations)", inst.Name, len(inputs)),
 	})
 
-	// Live reconcile: only if instance is live (running/installing).
-	needsEdge := inst.Status == "running" || inst.Status == "installing"
+	// Live reconcile: only docker can apply host→container mappings. The
+	// other drivers persist the allocation set but do not act on it, so
+	// calling the edge would only produce a misleading success round-trip.
+	supportsPortMapping := inst.Kind == "docker"
+	needsEdge := supportsPortMapping && (inst.Status == "running" || inst.Status == "installing")
 	var edgeErr string
 	if needsEdge {
 		nodeRepo := repository.NewNodeRepository(con)
@@ -269,6 +282,11 @@ func UpdatePortsHandler(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]any{
 		"ok":          true,
 		"allocations": saved,
+		"kind":        inst.Kind,
+		"supported":   supportsPortMapping,
+	}
+	if !supportsPortMapping {
+		resp["warning"] = "host→instance port mappings are only reconciled for docker instances"
 	}
 	if edgeErr != "" {
 		resp["edge_error"] = edgeErr

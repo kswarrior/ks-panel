@@ -78,6 +78,8 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
 
   const [allocations, setAllocations] = useState<InstancePort[]>([]);
   const [live, setLive] = useState<LivePort[]>([]);
+  const [kind, setKind] = useState('');
+  const [supported, setSupported] = useState(true);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -97,6 +99,8 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
       const snapshot = await getInstancePorts(instanceId);
       setAllocations(snapshot.allocations);
       setLive(snapshot.live);
+      setKind(snapshot.kind ?? '');
+      setSupported(snapshot.supported);
     } catch (e: any) {
       setError(e?.response?.data?.error || e?.message || 'Failed to load ports');
     } finally {
