@@ -622,7 +622,9 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
                       dangerouslySetInnerHTML={{ __html: sanitizeSvgIcon(instance.icon).replace(/<svg /, '<svg width="20" height="20" ') }}
                     />
                   ) : (
-                    <KindIcon kind={instance.kind} className="w-5 h-5" style={{ color: 'var(--ks-info)' }} />
+                    <span style={{ color: 'var(--ks-info)' }}>
+                      <KindIcon kind={instance.kind} className="w-5 h-5" />
+                    </span>
                   )}
                 </div>
                 <div className="min-w-0">
