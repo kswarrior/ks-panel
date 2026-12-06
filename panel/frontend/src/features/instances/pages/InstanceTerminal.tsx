@@ -918,7 +918,11 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
                 >
                   <button type="button" onClick={() => selectTab(tab.id)} className="flex items-center gap-1.5">
                     <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: dotColor }} />
-                    {icon(<><rect x="2" y="4" width="20" height="16" rx="2" /><path d="M10 20h4" /><path d="M12 16v4" /></>, "w-4 h-4", "currentColor", 1.5)}
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5" aria-hidden="true">
+                      <rect x="2" y="4" width="20" height="16" rx="2" />
+                      <path d="M10 20h4" />
+                      <path d="M12 16v4" />
+                    </svg>
                     <span>{i + 1}</span>
                   </button>
                   {tabs.length > 1 && (
