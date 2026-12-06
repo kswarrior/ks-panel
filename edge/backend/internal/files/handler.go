@@ -780,19 +780,13 @@ func workloadError(op, name string, code int, stderr []byte, err error) string {
 	return fmt.Sprintf("%s in %s: %s", op, name, msg)
 }
 
-// listDockerDir lists a directory inside the named container using
-// `docker exec <name> sh -c ls`. We use a single Busybox-friendly
-// invocation (`-lA --time-style=+%s`) so it works on the minimal ubuntu
-// base image the built-in Minecraft template relies on.
-func listDockerDir(ctx context.Context, w http.ResponseWriter, name, path string) {
-	// `ls -lA --time-style=+%s` produces one long line per entry. We
-	// prefix with a sentinel marker the parser splits on so spaces in
-	// filenames survive the shell round-trip.
-	cmd := exec.CommandContext(ctx, "docker", "exec", name,
-		"sh", "-c", "ls -lA --time-style=+%s -- "+shellQuote(path)+" 2>/dev/null")
-	out, err := cmd.Output()
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("ls in %s: %v", name, err))
+// listWorkloadDir lists a directory inside the named workload. We use a
+// single Busybox-friendly invocation (`-lA --time-style=+%s`) so it works on
+// the minimal ubuntu base image the built-in Minecraft template relies on.
+func listWorkloadDir(ctx context.Context, w http.ResponseWriter, ex workloadExec, path string) {
+	out, stderr, code, err := ex.run(ctx, []string{"/bin/sh", "-c", "ls -lA --time-style=+%s -- " + shellQuote(path) + " 2>/dev/null"})
+	if err != nil || code != 0 {
+		writeErr(w, http.StatusBadGateway, workloadError("ls", ex.name, code, stderr, err))
 		return
 	}
 	entries := parseLS(out)
@@ -800,44 +794,58 @@ func listDockerDir(ctx context.Context, w http.ResponseWriter, name, path string
 	_ = json.NewEncoder(w).Encode(map[string]any{"entries": entries, "path": path})
 }
 
-// readDockerFile streams a single file out of the container. We pipe
-// `docker exec <name> cat <path>` straight to the ResponseWriter so even
+// readWorkloadFile streams a single file out of the workload. KVM uses the
+// guest agent's chunked file API (Exec cannot stream stdin and caps captured
+// stdout); every other driver streams `cat` output straight through so even
 // large files (server.jar is ~50 MiB) don't get buffered in panel memory.
-func readDockerFile(ctx context.Context, w http.ResponseWriter, name, path string) {
-	cmd := exec.CommandContext(ctx, "docker", "exec", name,
-		"sh", "-c", "cat -- "+shellQuote(path)+" 2>/dev/null")
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+func readWorkloadFile(ctx context.Context, w http.ResponseWriter, drv drivers.Driver, name, path string) {
+	setDownloadHeaders := func() {
+		// Default to octet-stream — the browser will use the
+		// Content-Disposition filename for the download.
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, baseName(path)))
+	}
+	if fa, ok := drv.(drivers.GuestFileAccess); ok {
+		rc, err := fa.OpenGuestRead(ctx, name, path)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, fmt.Sprintf("read %s: %v", path, err))
+			return
+		}
+		defer rc.Close()
+		setDownloadHeaders()
+		_, _ = io.Copy(w, rc)
 		return
 	}
-	if err := cmd.Start(); err != nil {
+	ex := workloadExec{drv: drv, name: name}
+	sess, err := ex.start(ctx, []string{"cat", "--", path})
+	if err != nil {
 		writeErr(w, http.StatusBadGateway, fmt.Sprintf("exec cat: %v", err))
 		return
 	}
-	defer cmd.Wait()
-	// Default to octet-stream — the browser will use the Content-Disposition
-	// filename for the download. Plain-text files download too; the panel's
-	// "view in browser" flow wraps this same endpoint with a text/plain hint
-	// via a query flag if it ever wants inline rendering.
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, baseName(path)))
-	if _, err := io.Copy(w, stdout); err != nil {
+	defer sess.Close()
+	setDownloadHeaders()
+	stderrCh := make(chan []byte, 1)
+	go func() {
+		b, _ := io.ReadAll(sess.Stderr)
+		stderrCh <- b
+	}()
+	if _, err := io.Copy(w, sess.Stdout); err != nil {
 		// Once bytes are written we can't change the status, so leave the
 		// partial stream and let the client notice the truncation.
+		<-stderrCh
 		return
 	}
+	<-stderrCh
+	_, _ = sess.Wait()
 }
 
-// statDockerPath returns the metadata for a single path inside the
-// container, which the File Manager uses to render the breadcrumb + size
+// statWorkloadPath returns the metadata for a single path inside the
+// workload, which the File Manager uses to render the breadcrumb + size
 // header before offering a download link.
-func statDockerPath(ctx context.Context, w http.ResponseWriter, name, path string) {
-	cmd := exec.CommandContext(ctx, "docker", "exec", name,
-		"sh", "-c", "stat -c '%n|%s|%a|%F|%Y' -- "+shellQuote(path)+" 2>/dev/null")
-	out, err := cmd.Output()
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("stat in %s: %v", name, err))
+func statWorkloadPath(ctx context.Context, w http.ResponseWriter, ex workloadExec, path string) {
+	out, stderr, code, err := ex.run(ctx, []string{"/bin/sh", "-c", "stat -c '%n|%s|%a|%F|%Y' -- " + shellQuote(path) + " 2>/dev/null"})
+	if err != nil || code != 0 {
+		writeErr(w, http.StatusBadGateway, workloadError("stat", ex.name, code, stderr, err))
 		return
 	}
 	e := parseStat(out)
@@ -845,42 +853,40 @@ func statDockerPath(ctx context.Context, w http.ResponseWriter, name, path strin
 	_ = json.NewEncoder(w).Encode(e)
 }
 
-// writeDockerFile replaces the file at `path` inside the container with
+// writeWorkloadFile replaces the file at `path` inside the workload with
 // the request body. We use `sh -c "cat > file"` rather than a temp-file
 // rename so a partial write is at least consistent with what the user
 // expects: the file exists, last-write-wins. The truncate happens because
-// `>` redirects open with O_TRUNC.
-func writeDockerFile(ctx context.Context, w http.ResponseWriter, r *http.Request, name, path string) {
-	cmd := exec.CommandContext(ctx, "docker", "exec", "-i", name,
-		"sh", "-c", "cat > "+shellQuote(path))
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
+// `>` redirects open with O_TRUNC. KVM goes through the guest agent file API
+// because its Exec stdin is not streamable.
+func writeWorkloadFile(ctx context.Context, w http.ResponseWriter, r *http.Request, drv drivers.Driver, name, path string) {
+	if fa, ok := drv.(drivers.GuestFileAccess); ok {
+		wc, err := fa.OpenGuestWrite(ctx, name, path)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", path, err))
+			return
+		}
+		if _, err := io.Copy(wc, r.Body); err != nil {
+			_ = wc.Close()
+			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", path, err))
+			return
+		}
+		if err := wc.Close(); err != nil {
+			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", path, err))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": path})
 		return
 	}
-	if err := cmd.Start(); err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("exec cat: %v", err))
-		return
-	}
-	if _, err := io.Copy(stdin, r.Body); err != nil {
-		_ = cmd.Wait()
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", path, err))
-		return
-	}
-	_ = stdin.Close()
-	if err := cmd.Wait(); err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", path, err))
+	ex := workloadExec{drv: drv, name: name}
+	stderr, code, err := ex.feed(ctx, r.Body, []string{"/bin/sh", "-c", "cat > " + shellQuote(path)})
+	if err != nil || code != 0 {
+		writeErr(w, http.StatusBadGateway, workloadError("write", name, code, stderr, err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": path})
-}
-
-// uploadDockerFile is identical in implementation to writeDockerFile —
-// they share the `cat > path` pattern. Kept as a distinct op so the SPA's
-// route layer can show different success toasts ("uploaded" vs "saved").
-func uploadDockerFile(ctx context.Context, w http.ResponseWriter, r *http.Request, name, path string) {
-	writeDockerFile(ctx, w, r, name, path)
 }
 
 // mkdirDocker creates `path` (and any missing parents) inside the

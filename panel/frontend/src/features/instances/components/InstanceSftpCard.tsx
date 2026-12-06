@@ -329,14 +329,6 @@ const InstanceSftpCard: React.FC<Props> = ({ instanceId }) => {
             </tbody>
           </table>
         </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          {showPassword && password ? (
-            <button type="button" onClick={() => setShowPassword(false)} className="px-3 py-1.5 rounded-md text-sm border border-white/10 bg-white/5 text-white">Hide</button>
-          ) : (
-            <button type="button" onClick={handleReveal} disabled={busy} className="px-3 py-1.5 rounded-md text-sm border border-white/10 bg-white/5 text-white disabled:opacity-50">Reveal password</button>
-          )}
-        </div>
         {!canEdit && (
           <p className="text-xs text-gray-500">You need INSTANCES_EDIT permission to rotate or disable SFTP.</p>
         )}
