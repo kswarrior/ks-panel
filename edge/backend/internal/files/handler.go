@@ -781,16 +781,32 @@ func workloadError(op, name string, code int, stderr []byte, err error) string {
 	return fmt.Sprintf("%s in %s: %s", op, name, msg)
 }
 
-// listWorkloadDir lists a directory inside the named workload. We use a
-// single Busybox-friendly invocation (`-lA --time-style=+%s`) so it works on
-// the minimal ubuntu base image the built-in Minecraft template relies on.
+// listWorkloadDir lists a directory inside the named workload. GNU coreutils
+// ls can print epoch timestamps directly (`--time-style=+%s`), but BusyBox
+// ls (alpine and other minimal images) rejects that flag. Probe for GNU
+// support and fall back to one portable `stat -c` per entry; a marker line
+// tells decodeLS which layout follows.
 func listWorkloadDir(ctx context.Context, w http.ResponseWriter, ex workloadExec, path string) {
-	out, stderr, code, err := ex.run(ctx, []string{"/bin/sh", "-c", "ls -lA --time-style=+%s -- " + shellQuote(path) + " 2>/dev/null"})
+	qp := shellQuote(path)
+	script := "if ls -lA --time-style=+%s -- / >/dev/null 2>&1; then " +
+		"printf 'G\\n'; ls -lA --time-style=+%s -- " + qp + "; " +
+		"elif [ -d " + qp + " ]; then " +
+		"printf 'S\\n'; for f in " + qp + "/* " + qp + "/.[!.]* " + qp + "/..?*; do " +
+		"[ -e \"$f\" ] || [ -L \"$f\" ] || continue; " +
+		"stat -c '%A|%s|%Y|%F|%n' -- \"$f\" 2>/dev/null || true; done; " +
+		"elif [ -e " + qp + " ] || [ -L " + qp + " ]; then " +
+		"printf 'S\\n'; stat -c '%A|%s|%Y|%F|%n' -- " + qp + " 2>/dev/null; " +
+		"else echo 'ls: cannot access' >&2; exit 1; fi"
+	out, stderr, code, err := ex.run(ctx, []string{"/bin/sh", "-c", script})
 	if err != nil || code != 0 {
 		writeErr(w, http.StatusBadGateway, workloadError("ls", ex.name, code, stderr, err))
 		return
 	}
-	entries := parseLS(out)
+	entries, ok := decodeLS(out)
+	if !ok {
+		writeErr(w, http.StatusBadGateway, workloadError("ls", ex.name, code, []byte("unrecognized ls output"), nil))
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"entries": entries, "path": path})
 }
