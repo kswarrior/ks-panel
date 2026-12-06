@@ -4,12 +4,15 @@ import {
   listAutomation,
   createAutomation,
   updateAutomation,
+  validateAutomationSchedule,
 } from '@/features/instances/api/instanceAdvanced';
 import type {
   Automation,
   AutomationKind,
+  AutomationOverlapPolicy,
   AutomationStepIf,
   AutomationUpsert,
+  AutomationSchedulePreview,
 } from '@/features/instances/types/instanceAdvanced';
 import { resolveAutomationControls } from '@/features/instances/utils/automationControls';
 import { useAuthStore } from '@/shared/stores/authStore';
@@ -33,6 +36,10 @@ interface StepDraft {
   payload: string;
   if: AutomationStepIf;
   timeout_sec?: number;
+  delay_sec: number;
+  retries: number;
+  retry_delay_sec: number;
+  abort_on_failure: boolean;
 }
 
 interface JobDraft {
@@ -42,11 +49,26 @@ interface JobDraft {
   command: string;
   powerOp: string;
   actionId: string;
+  backupLabel: string;
   secretRefs: string;
   timeoutSec: number;
   enabled: boolean;
+  paused: boolean;
+  timezone: string;
+  maxRetries: number;
+  retryDelaySec: number;
+  overlapPolicy: AutomationOverlapPolicy;
   steps: StepDraft[];
 }
+
+const TIMEZONES: string[] = (() => {
+  try {
+    const fn = (Intl as any).supportedValuesOf;
+    return typeof fn === 'function' ? (fn('timeZone') as string[]) : [];
+  } catch {
+    return [];
+  }
+})();
 
 function errText(e: any, fallback: string): string {
   const raw = e?.response?.data?.error ?? e?.response?.data ?? e?.message;
@@ -63,9 +85,15 @@ function defaultsFor(editing: Automation | null, allowedKinds: AutomationKind[])
     command: editing?.command ?? '',
     powerOp: editing?.kind === 'power' && POWER_OPS.includes(editing.payload as any) ? editing.payload : 'restart',
     actionId: editing?.kind === 'action' ? (editing.payload ?? '') : '',
+    backupLabel: editing?.kind === 'backup' ? (editing.payload ?? '') : '',
     secretRefs: (editing?.secret_refs ?? []).join(', '),
     timeoutSec: editing && editing.timeout_sec > 0 ? editing.timeout_sec : 300,
     enabled: editing ? !!editing.enabled : true,
+    paused: !!editing?.paused,
+    timezone: editing?.timezone ?? '',
+    maxRetries: editing?.max_retries ?? 0,
+    retryDelaySec: editing?.retry_delay_sec ?? 0,
+    overlapPolicy: editing?.overlap_policy === 'allow' ? 'allow' : 'skip',
     steps: (editing?.steps ?? []).map((s) => ({
       name: s.name || '',
       kind: s.kind || 'shell',
@@ -73,6 +101,10 @@ function defaultsFor(editing: Automation | null, allowedKinds: AutomationKind[])
       payload: s.payload || '',
       if: s.if || 'success',
       timeout_sec: s.timeout_sec,
+      delay_sec: s.delay_sec ?? 0,
+      retries: s.retries ?? 0,
+      retry_delay_sec: s.retry_delay_sec ?? 0,
+      abort_on_failure: !!s.abort_on_failure,
     })),
   };
 }
@@ -97,6 +129,8 @@ const InstanceAutomationEditor: React.FC<{ instanceId: number; config?: string }
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [formError, setFormError] = useState('');
+  const [preview, setPreview] = useState<AutomationSchedulePreview | null>(null);
+  const [previewError, setPreviewError] = useState('');
 
   const backTo = `/instances/${instanceId}/automation`;
 
@@ -137,6 +171,30 @@ const InstanceAutomationEditor: React.FC<{ instanceId: number; config?: string }
     void run();
     return () => { cancelled = true; };
   }, [instanceId, jobId, autoConfig]);
+
+  useEffect(() => {
+    const schedule = draft?.schedule?.trim() ?? '';
+    if (!schedule) {
+      setPreview({ valid: true, on_demand: true, description: 'On demand only', next: [] });
+      setPreviewError('');
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void validateAutomationSchedule(instanceId, schedule, draft?.timezone ?? '', 3)
+        .then((res) => {
+          if (cancelled) return;
+          setPreview(res);
+          setPreviewError(res.valid ? '' : (res.error ?? 'Invalid schedule'));
+        })
+        .catch((e: any) => {
+          if (cancelled) return;
+          setPreview(null);
+          setPreviewError(errText(e, 'Invalid schedule'));
+        });
+    }, 400);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [instanceId, draft?.schedule, draft?.timezone]);
 
   const dirty = draft !== null && JSON.stringify(draft) !== savedSnapshot;
 
@@ -180,6 +238,10 @@ const InstanceAutomationEditor: React.FC<{ instanceId: number; config?: string }
       if (draft.kind === 'shell' && draft.command.trim() === '') return fail('Command is required (or add steps carrying the plan).');
       if (draft.kind === 'action' && draft.actionId.trim() === '') return fail('Action ID is required (or add steps carrying the plan).');
     }
+    if (draft.schedule.trim() && preview && !preview.valid) return fail(preview.error || 'Invalid schedule.');
+    if (draft.schedule.trim() && previewError) return fail(previewError);
+    if (draft.maxRetries < 0 || draft.maxRetries > 10) return fail('Job retries must be 0-10.');
+    if (draft.retryDelaySec < 0 || draft.retryDelaySec > 3600) return fail('Job retry delay must be 0-3600s.');
     const timeout = Math.floor(draft.timeoutSec) > 0 ? Math.floor(draft.timeoutSec) : 300;
     if (timeout > autoConfig.maxTimeoutSec) return fail(`Timeout exceeds the template maximum of ${autoConfig.maxTimeoutSec}s.`);
     if (steps.length > 32) return fail('Too many steps (max 32).');
@@ -191,7 +253,11 @@ const InstanceAutomationEditor: React.FC<{ instanceId: number; config?: string }
       if (step.kind === 'shell' && !step.command.trim()) return fail(`Step ${n}: command is required.`);
       if (step.kind === 'power' && !POWER_OPS.includes(step.payload as any)) return fail(`Step ${n}: pick a power op.`);
       if (step.kind === 'action' && !step.payload.trim()) return fail(`Step ${n}: action ID is required.`);
+      if (step.kind === 'backup' && step.payload.length > 64) return fail(`Step ${n}: backup label too long.`);
       if (step.timeout_sec != null && step.timeout_sec > autoConfig.maxTimeoutSec) return fail(`Step ${n}: timeout exceeds the template maximum.`);
+      if (step.delay_sec < 0 || step.delay_sec > 3600) return fail(`Step ${n}: delay must be 0-3600s.`);
+      if (step.retries < 0 || step.retries > 10) return fail(`Step ${n}: retries must be 0-10.`);
+      if (step.retry_delay_sec < 0 || step.retry_delay_sec > 3600) return fail(`Step ${n}: retry delay must be 0-3600s.`);
     }
     if (draft.enabled && autoConfig.maxActiveJobs > 0 && activeOthers >= autoConfig.maxActiveJobs) {
       return fail(`Too many active jobs (template maximum ${autoConfig.maxActiveJobs}). Disable another job first.`);
@@ -201,9 +267,16 @@ const InstanceAutomationEditor: React.FC<{ instanceId: number; config?: string }
       name,
       command: draft.kind === 'shell' ? draft.command : '',
       kind: draft.kind,
-      payload: draft.kind === 'power' ? draft.powerOp : draft.kind === 'action' ? draft.actionId.trim() : '',
+      payload: draft.kind === 'power' ? draft.powerOp
+        : draft.kind === 'action' ? draft.actionId.trim()
+          : draft.kind === 'backup' ? draft.backupLabel.trim() : '',
       schedule: draft.schedule.trim(),
       enabled: draft.enabled,
+      paused: draft.paused,
+      timezone: draft.timezone,
+      max_retries: Math.max(0, Math.min(10, Math.floor(draft.maxRetries))),
+      retry_delay_sec: Math.max(0, Math.min(3600, Math.floor(draft.retryDelaySec))),
+      overlap_policy: draft.overlapPolicy,
       secret_refs: draft.secretRefs.split(',').map((s) => s.trim()).filter(Boolean),
       timeout_sec: Math.max(1, Math.min(autoConfig.maxTimeoutSec, timeout)),
       steps: steps.map((s) => {
@@ -213,6 +286,10 @@ const InstanceAutomationEditor: React.FC<{ instanceId: number; config?: string }
           command: s.kind === 'shell' ? s.command : '',
           payload: s.kind === 'shell' ? '' : s.payload.trim(),
           if: s.if,
+          delay_sec: Math.max(0, Math.min(3600, Math.floor(s.delay_sec || 0))),
+          retries: Math.max(0, Math.min(10, Math.floor(s.retries || 0))),
+          retry_delay_sec: Math.max(0, Math.min(3600, Math.floor(s.retry_delay_sec || 0))),
+          abort_on_failure: !!s.abort_on_failure,
         };
         if (s.timeout_sec != null && s.timeout_sec > 0) {
           out.timeout_sec = Math.max(1, Math.min(autoConfig.maxTimeoutSec, Math.floor(s.timeout_sec)));
@@ -316,7 +393,42 @@ const InstanceAutomationEditor: React.FC<{ instanceId: number; config?: string }
               placeholder="0 4 * * *"
               className="glass-field w-full mt-1 font-mono"
             />
+            <span className="text-[11px] text-gray-500">Five fields: minute hour day-of-month month day-of-week.</span>
           </label>
+
+          <label className="block text-sm text-gray-300">
+            Timezone
+            <select
+              value={draft.timezone}
+              onChange={(e) => update({ timezone: e.target.value })}
+              className="glass-field w-full mt-1"
+            >
+              <option value="">Panel local time</option>
+              {TIMEZONES.map((tz) => <option key={tz} value={tz}>{tz}</option>)}
+              {draft.timezone && !TIMEZONES.includes(draft.timezone) && (
+                <option value={draft.timezone}>{draft.timezone}</option>
+              )}
+            </select>
+          </label>
+
+          <div className="rounded-lg border border-white/10 bg-black/20 px-3 py-2 text-[11px]">
+            {previewError ? (
+              <span style={{ color: 'var(--ks-bad)' }}>{previewError}</span>
+            ) : preview?.on_demand ? (
+              <span className="text-gray-500">Runs only when you press Run.</span>
+            ) : preview?.valid ? (
+              <>
+                <div className="text-gray-300">{preview.description}</div>
+                {(preview.next ?? []).length > 0 && (
+                  <div className="text-gray-500 mt-1">
+                    Next: {(preview.next ?? []).map((t) => new Date(t).toLocaleString()).join(' · ')}
+                  </div>
+                )}
+              </>
+            ) : (
+              <span className="text-gray-500">Enter a schedule to preview the next runs.</span>
+            )}
+          </div>
 
           <label className="block text-sm text-gray-300">
             Type
@@ -331,6 +443,7 @@ const InstanceAutomationEditor: React.FC<{ instanceId: number; config?: string }
               {autoConfig.allowedKinds.includes('shell') && <option value="shell">Shell command — run my own command</option>}
               {autoConfig.allowedKinds.includes('power') && <option value="power">Power — start / stop / restart / kill</option>}
               {autoConfig.allowedKinds.includes('action') && <option value="action">Template action — run any action</option>}
+              {autoConfig.allowedKinds.includes('backup') && <option value="backup">Backup — create an instance snapshot</option>}
             </select>
           </label>
 
@@ -373,13 +486,26 @@ const InstanceAutomationEditor: React.FC<{ instanceId: number; config?: string }
             </label>
           )}
 
+          {draft.kind === 'backup' && (
+            <label className="block text-sm text-gray-300">
+              Backup label (optional prefix)
+              <input
+                value={draft.backupLabel}
+                onChange={(e) => update({ backupLabel: e.target.value.slice(0, 64) })}
+                placeholder="nightly"
+                className="glass-field w-full mt-1 font-mono"
+              />
+              <span className="text-[11px] text-gray-500">A unique UTC timestamp is appended automatically.</span>
+            </label>
+          )}
+
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm text-gray-300">Steps (optional, run in order)</span>
               {draft.steps.length < 32 && (
                 <button
                   type="button"
-                  onClick={() => update({ steps: [...draft.steps, { name: '', kind: autoConfig.allowedKinds[0] ?? 'shell', command: '', payload: '', if: 'success' }] })}
+                  onClick={() => update({ steps: [...draft.steps, { name: '', kind: autoConfig.allowedKinds[0] ?? 'shell', command: '', payload: '', if: 'success', delay_sec: 0, retries: 0, retry_delay_sec: 0, abort_on_failure: false }] })}
                   className={btnGhost}
                 >
                   Add step
@@ -402,6 +528,28 @@ const InstanceAutomationEditor: React.FC<{ instanceId: number; config?: string }
                   />
                   <button
                     type="button"
+                    disabled={i === 0}
+                    onClick={() => {
+                      const steps = draft.steps.slice();
+                      [steps[i - 1], steps[i]] = [steps[i], steps[i - 1]];
+                      update({ steps });
+                    }}
+                    className="text-gray-400 hover:text-white disabled:opacity-30 px-1.5 py-1"
+                    aria-label={`Move step ${i + 1} up`}
+                  >↑</button>
+                  <button
+                    type="button"
+                    disabled={i === draft.steps.length - 1}
+                    onClick={() => {
+                      const steps = draft.steps.slice();
+                      [steps[i + 1], steps[i]] = [steps[i], steps[i + 1]];
+                      update({ steps });
+                    }}
+                    className="text-gray-400 hover:text-white disabled:opacity-30 px-1.5 py-1"
+                    aria-label={`Move step ${i + 1} down`}
+                  >↓</button>
+                  <button
+                    type="button"
                     onClick={() => update({ steps: draft.steps.filter((_, idx) => idx !== i) })}
                     className="text-gray-400 hover:text-red-300 px-2 py-1"
                     aria-label={`Remove step ${i + 1}`}
@@ -422,6 +570,7 @@ const InstanceAutomationEditor: React.FC<{ instanceId: number; config?: string }
                     {autoConfig.allowedKinds.includes('shell') && <option value="shell">shell</option>}
                     {autoConfig.allowedKinds.includes('power') && <option value="power">power</option>}
                     {autoConfig.allowedKinds.includes('action') && <option value="action">action</option>}
+                    {autoConfig.allowedKinds.includes('backup') && <option value="backup">backup</option>}
                   </select>
                   <select
                     value={step.if}
@@ -461,6 +610,38 @@ const InstanceAutomationEditor: React.FC<{ instanceId: number; config?: string }
                     className="glass-field w-full font-mono"
                   />
                 )}
+                {step.kind === 'backup' && (
+                  <input
+                    value={step.payload}
+                    onChange={(e) => updateStep(i, { payload: e.target.value.slice(0, 64) })}
+                    placeholder="backup label (optional)"
+                    aria-label={`Step ${i + 1} backup label`}
+                    className="glass-field w-full font-mono"
+                  />
+                )}
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px] text-gray-400">
+                  <label>Delay s
+                    <input type="number" min={0} max={3600} value={step.delay_sec}
+                      onChange={(e) => updateStep(i, { delay_sec: Number(e.target.value) || 0 })}
+                      className="glass-field w-full mt-0.5 font-mono" />
+                  </label>
+                  <label>Retries
+                    <input type="number" min={0} max={10} value={step.retries}
+                      onChange={(e) => updateStep(i, { retries: Number(e.target.value) || 0 })}
+                      className="glass-field w-full mt-0.5 font-mono" />
+                  </label>
+                  <label>Retry delay s
+                    <input type="number" min={0} max={3600} value={step.retry_delay_sec}
+                      onChange={(e) => updateStep(i, { retry_delay_sec: Number(e.target.value) || 0 })}
+                      className="glass-field w-full mt-0.5 font-mono" />
+                  </label>
+                  <label className="flex items-center gap-1.5 mt-4">
+                    <input type="checkbox" checked={step.abort_on_failure}
+                      onChange={(e) => updateStep(i, { abort_on_failure: e.target.checked })}
+                      className="w-3.5 h-3.5" />
+                    Abort rest on failure
+                  </label>
+                </div>
               </div>
             ))}
             {draft.steps.length >= 32 && <p className="text-[11px] text-gray-500">Max 32 steps.</p>}
@@ -475,6 +656,27 @@ const InstanceAutomationEditor: React.FC<{ instanceId: number; config?: string }
               className="glass-field w-full mt-1 font-mono"
             />
           </label>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <label className="block text-sm text-gray-300">Job retries
+              <input type="number" min={0} max={10} value={draft.maxRetries}
+                onChange={(e) => update({ maxRetries: Number(e.target.value) || 0 })}
+                className="glass-field w-full mt-1 font-mono" />
+            </label>
+            <label className="block text-sm text-gray-300">Retry delay s
+              <input type="number" min={0} max={3600} value={draft.retryDelaySec}
+                onChange={(e) => update({ retryDelaySec: Number(e.target.value) || 0 })}
+                className="glass-field w-full mt-1 font-mono" />
+            </label>
+            <label className="block text-sm text-gray-300">If already running
+              <select value={draft.overlapPolicy}
+                onChange={(e) => update({ overlapPolicy: e.target.value as AutomationOverlapPolicy })}
+                className="glass-field w-full mt-1">
+                <option value="skip">Skip this occurrence</option>
+                <option value="allow">Allow overlap</option>
+              </select>
+            </label>
+          </div>
 
           <label className="block text-sm text-gray-300">
             Timeout (sec, max {autoConfig.maxTimeoutSec})
@@ -496,6 +698,16 @@ const InstanceAutomationEditor: React.FC<{ instanceId: number; config?: string }
               className="w-4 h-4"
             />
             Enabled
+          </label>
+
+          <label className="flex items-center gap-2 text-sm text-gray-300">
+            <input
+              type="checkbox"
+              checked={draft.paused}
+              onChange={(e) => update({ paused: e.target.checked })}
+              className="w-4 h-4"
+            />
+            Paused (keep the job, stop the schedule)
           </label>
           {autoConfig.maxActiveJobs > 0 && (
             <p className="text-[11px] text-gray-500">

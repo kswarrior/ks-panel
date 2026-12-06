@@ -27,6 +27,7 @@ export function resolveAutomationControls(
   if (cfg.allow_shell !== false) kinds.push('shell');
   if (cfg.allow_power !== false) kinds.push('power');
   if (cfg.allow_actions !== false) kinds.push('action');
+  if (cfg.allow_backup !== false) kinds.push('backup');
   return {
     allowEdit: cfg.allow_edit !== false,
     allowedKinds: kinds,
