@@ -592,8 +592,8 @@ func (d *host) Runner(ctx context.Context, name string) (metrics, processes, por
 // UpdatePorts is a no-op for host: services bind host ports directly, so
 // there is nothing to reconcile. The panel persists the allocation rows
 // for display/collision checks; the edge needs no recreate.
-func (d *host) UpdatePorts(_ context.Context, _ string, _ []PortAllocation) error {
-	return nil
+func (d *host) UpdatePorts(_ context.Context, _ string, _ []PortAllocation) (string, error) {
+	return "", nil
 }
 
 // Snapshot tars the instance dir (excluding the snapshots subdir itself).

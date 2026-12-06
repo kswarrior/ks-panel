@@ -628,8 +628,8 @@ func (w *kvmGuestFileWriter) Close() error {
 // path automation uses. When the agent is absent it falls back to libvirt's
 // host-side counters, leaving processes/ports empty (the panel renders "no
 // data" for them).
-func (d *kvm) UpdatePorts(ctx context.Context, name string, allocs []PortAllocation) error {
-	return nil
+func (d *kvm) UpdatePorts(ctx context.Context, name string, allocs []PortAllocation) (string, error) {
+	return "", nil
 }
 
 func (d *kvm) Runner(ctx context.Context, name string) (metrics, processes, ports, info string, err error) {

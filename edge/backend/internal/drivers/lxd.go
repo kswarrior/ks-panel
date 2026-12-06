@@ -319,8 +319,8 @@ func (d *lxd) Exec(ctx context.Context, name string, tty bool, cols, rows int, c
 	}, nil
 }
 
-func (d *lxd) UpdatePorts(ctx context.Context, name string, allocs []PortAllocation) error {
-	return nil
+func (d *lxd) UpdatePorts(ctx context.Context, name string, allocs []PortAllocation) (string, error) {
+	return "", nil
 }
 
 // Runner gathers live metrics/processes/ports inside an LXD container by

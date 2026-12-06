@@ -22,10 +22,14 @@ type Request struct {
 	Ports []drivers.PortAllocation `json:"ports"`
 }
 
-// Response is what the edge hands back.
+// Response is what the edge hands back. ExternalID is set when the driver
+// re-created the workload as part of the reconcile (docker changes the
+// container id); the panel persists it so later Exec/Inspect calls target
+// the live container instead of the removed one.
 type Response struct {
-	OK    bool   `json:"ok"`
-	Error string `json:"error,omitempty"`
+	OK         bool   `json:"ok"`
+	Error      string `json:"error,omitempty"`
+	ExternalID string `json:"external_id,omitempty"`
 }
 
 // Handler returns an http.Handler authenticated by the given edge token.
@@ -85,13 +89,14 @@ func Handler(token string) http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 		defer cancel()
 		drv := drivers.Registry[req.Kind]
-		if err := drv.UpdatePorts(ctx, req.Name, req.Ports); err != nil {
+		newID, err := drv.UpdatePorts(ctx, req.Name, req.Ports)
+		if err != nil {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(Response{OK: false, Error: err.Error()})
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(Response{OK: true})
+		_ = json.NewEncoder(w).Encode(Response{OK: true, ExternalID: newID})
 	})
 }
 

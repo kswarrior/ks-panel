@@ -209,8 +209,8 @@ func (d *multipass) Exec(ctx context.Context, name string, tty bool, cols, rows 
 	}, nil
 }
 
-func (d *multipass) UpdatePorts(ctx context.Context, name string, allocs []PortAllocation) error {
-	return nil
+func (d *multipass) UpdatePorts(ctx context.Context, name string, allocs []PortAllocation) (string, error) {
+	return "", nil
 }
 
 // Runner gathers live metrics/processes/ports inside a multipass VM by

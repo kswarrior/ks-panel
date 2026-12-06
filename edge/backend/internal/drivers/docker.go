@@ -891,16 +891,16 @@ func dockerBindMountBytes(ctx context.Context, name string) int64 {
 // panel can persist allocations that take effect on the next start.
 // Only the docker driver implements a live reconcile; the three other
 // drivers are expected to no-op.
-func (d *docker) UpdatePorts(ctx context.Context, name string, allocs []PortAllocation) error {
+func (d *docker) UpdatePorts(ctx context.Context, name string, allocs []PortAllocation) (string, error) {
 	if err := binMissing("docker"); err != nil {
-		return err
+		return "", err
 	}
 	status := dockerStatus(ctx, name)
 	if status == "" {
-		return nil
+		return "", nil
 	}
 	if status != "running" {
-		return nil
+		return "", nil
 	}
 	// Live container: inspect to preserve image and a subset of the
 	// original run flags (env, binds, restart, network), then rm and run
@@ -910,13 +910,13 @@ func (d *docker) UpdatePorts(ctx context.Context, name string, allocs []PortAllo
 	out, err := asExec(ctx, "", "docker", "inspect", name)
 	if err != nil {
 		if isAlreadyGoneErr(err) {
-			return nil
+			return "", nil
 		}
-		return err
+		return "", err
 	}
 	var data []map[string]any
 	if err := json.Unmarshal([]byte(out), &data); err != nil || len(data) == 0 {
-		return fmt.Errorf("docker inspect parse failed: %w", err)
+		return "", fmt.Errorf("docker inspect parse failed: %w", err)
 	}
 	raw := data[0]
 	cfg, _ := raw["Config"].(map[string]any)
@@ -933,7 +933,7 @@ func (d *docker) UpdatePorts(ctx context.Context, name string, allocs []PortAllo
 		image = strings.TrimSpace(img)
 	}
 	if image == "" {
-		return fmt.Errorf("cannot determine image for %s", name)
+		return "", fmt.Errorf("cannot determine image for %s", name)
 	}
 	// Resolve the true container name (e.g. /test-ports-3) so a hash-based
 	// lookup (external_id) doesn't create a container named after the hash.
@@ -948,7 +948,7 @@ func (d *docker) UpdatePorts(ctx context.Context, name string, allocs []PortAllo
 	// `docker ps --format` check in verify reflects the new bindings.
 	if _, err := asExec(ctx, "", "docker", "rm", "-f", name); err != nil {
 		if !isAlreadyGoneErr(err) {
-			return fmt.Errorf("docker rm -f: %w", err)
+			return "", fmt.Errorf("docker rm -f: %w", err)
 		}
 	}
 	args := []string{"run", "--name", containerName, "-i"} // -i: keep stdin open for the startup console (see Deploy)
@@ -1030,10 +1030,22 @@ func (d *docker) UpdatePorts(ctx context.Context, name string, allocs []PortAllo
 			}
 		}
 	}
-	if _, err := asExec(ctx, "", "docker", args...); err != nil {
-		return fmt.Errorf("docker run (recreate with new ports): %w", err)
+	runOut, err := asExec(ctx, "", "docker", args...)
+	if err != nil {
+		return "", fmt.Errorf("docker run (recreate with new ports): %w", err)
 	}
-	return nil
+	// `docker run -d` prints the new container id. The previous id is now
+	// dead (the old container was removed), so hand it back to the panel to
+	// persist; otherwise every later Exec/Inspect/Inspect-files call keeps
+	// targeting the removed container. Fall back to an inspect by name when
+	// the CLI prints nothing.
+	newID := trim(runOut)
+	if newID == "" {
+		if id, ierr := asExec(ctx, "", "docker", "inspect", "--format", "{{.Id}}", containerName); ierr == nil {
+			newID = trim(id)
+		}
+	}
+	return newID, nil
 }
 
 // Snapshot creates, restores, or deletes a snapshot of the instance.
@@ -1290,7 +1302,7 @@ func dockerRestoreFromImage(ctx context.Context, name, image string) error {
 	_, _ = asExec(ctx, "", "docker", "stop", name)
 	if _, err := asExec(ctx, "", "docker", "rm", "-f", name); err != nil {
 		if !isAlreadyGoneErr(err) && dockerStatus(ctx, name) != "" {
-			return fmt.Errorf("docker rm -f: %w", err)
+			return "", fmt.Errorf("docker rm -f: %w", err)
 		}
 	}
 	args := []string{"run", "--name", containerName, "-i"} // -i: keep stdin open for the startup console (see Deploy)

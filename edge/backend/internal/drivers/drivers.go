@@ -112,9 +112,11 @@ type Driver interface {
 	// UpdatePorts reconciles the desired host->container port allocations
 	// into the live container. For docker it re-creates the container with
 	// new -p flags when it is running; for stopped / missing containers it
-	// is a no-op (DB-only path). Drivers that don't support ports (kvm,
-	// lxd, multipass, host) return nil without touching the workload.
-	UpdatePorts(ctx context.Context, name string, allocs []PortAllocation) error
+	// is a no-op (DB-only path). Docker returns the re-created container's
+	// new external id (the id changes on recreate) so the panel can persist
+	// it; unchanged/no-op paths return "". Drivers that don't support ports
+	// (kvm, lxd, multipass, host) return "" without touching the workload.
+	UpdatePorts(ctx context.Context, name string, allocs []PortAllocation) (string, error)
 	// Snapshot creates, restores, or deletes a snapshot of the instance.
 	// Action is one of "create", "restore", "delete".
 	// For "create", SnapName is the name of the snapshot to create.
