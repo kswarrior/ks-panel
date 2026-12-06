@@ -415,48 +415,16 @@ func readHostFile(w http.ResponseWriter, hostPath string, info os.FileInfo) {
 // writable (permission denied) so the caller can fall back to docker exec;
 // the caller must not have written a response in that case.
 func writeHostFile(w http.ResponseWriter, r *http.Request, hostPath string) bool {
-	// Make sure the parent directory exists so a brand-new file upload
-	// into a sub-directory the SPA just created succeeds.
-	if err := os.MkdirAll(filepath.Dir(hostPath), 0o755); err != nil {
-		if os.IsPermission(err) {
-			if tryFixPermission(filepath.Dir(hostPath)) {
-				if err2 := os.MkdirAll(filepath.Dir(hostPath), 0o755); err2 == nil {
-					goto openFile
-				}
-			}
-			return false
-		}
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("mkdir parent: %v", err))
-		return true
-	}
-openFile:
-	f, err := os.OpenFile(hostPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	consumed, err := writeHostFileStaged(hostPath, r.Body, 0)
 	if err != nil {
-		if os.IsPermission(err) {
-			if tryFixPermission(hostPath) {
-				if f2, err2 := os.OpenFile(hostPath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644); err2 == nil {
-					defer f2.Close()
-					if _, err := io.Copy(f2, r.Body); err != nil {
-						if os.IsPermission(err) {
-							return false
-						}
-						writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", hostPath, err))
-						return true
-					}
-					w.Header().Set("Content-Type", "application/json")
-					_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": hostPath})
-					return true
-				}
-			}
+		if !consumed && os.IsPermission(err) {
+			// Nothing was read yet: the caller may retry through the
+			// workload driver (e.g. a root-owned bind mount).
 			return false
 		}
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("open %s: %v", hostPath, err))
-		return true
-	}
-	defer f.Close()
-	if _, err := io.Copy(f, r.Body); err != nil {
-		if os.IsPermission(err) {
-			return false
+		if r.Context().Err() != nil {
+			writeErr(w, http.StatusRequestTimeout, "upload interrupted")
+			return true
 		}
 		writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", hostPath, err))
 		return true
