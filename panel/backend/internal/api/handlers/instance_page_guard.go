@@ -14,9 +14,11 @@
 // builtins (first-class tools in the floating instance menu) that work
 // without any library page import. Their routes stay auth + permission
 // gated at registration (VIEW for reads, edit umbrella for writes), and
-// each handler dials only the instance's own edge. Automation is NOT exempt:
-// it is a full custom instance page (instance_pages/pages/automation.json
-// with an edit sub-page) and its routes require the page to be linked.
+// each handler dials only the instance's own edge. Automation is a native
+// control page too: its routes follow instance_controls.show_automation_page
+// (allow-all default), matching the SPA gate in InstanceDetail. A renamed
+// automation page (shortcuts.automation.slug) stays a custom page and keeps
+// the spec.pages whitelist.
 //
 // The guard keeps panel and SPA in lock-step: the same default-mode vs.
 // whitelist-mode rules, including the original_slug branch that lets a
@@ -119,10 +121,9 @@ func fetchGuardInstance(w http.ResponseWriter, r *http.Request) (*sql.DB, *model
 	return con, inst, true
 }
 
-// allowGuardPages runs the ownership scope check and the EMPTY-BY-DEFAULT /
-// WHITELIST page check against an already-loaded instance. On denial it
-// writes the identical structured 403 JSON, listing every slug tried.
-func allowGuardPages(w http.ResponseWriter, r *http.Request, con *sql.DB, inst *models.Instance, pageSlugs ...string) bool {
+// allowGuardScope runs the ownership scope check for a guard request against
+// an already-loaded instance. On denial it writes 403 JSON and returns false.
+func allowGuardScope(w http.ResponseWriter, r *http.Request, con *sql.DB, inst *models.Instance) bool {
 	// Ownership scope: Own without All may only reach own instances.
 	// Legacy callers with neither scope keep the old full-access behaviour.
 	// Fail closed on checker errors so a DB blip never opens another owner's instance.
@@ -138,6 +139,30 @@ func allowGuardPages(w http.ResponseWriter, r *http.Request, con *sql.DB, inst *
 			return false
 		}
 	}
+	return true
+}
+
+// writeGuardPageDenied emits the structured 403 JSON the SPA renders as its
+// "page not enabled for this instance" banner, listing every slug that was
+// tried.
+func writeGuardPageDenied(w http.ResponseWriter, inst *models.Instance, pageSlugs ...string) {
+	writeJSONStatus(w, http.StatusForbidden, map[string]any{
+		"error": "page not enabled for this instance",
+		"page":  strings.Join(pageSlugs, ","),
+		"instance": map[string]any{
+			"id":   inst.ID,
+			"name": inst.Name,
+		},
+	})
+}
+
+// allowGuardPages runs the ownership scope check and the EMPTY-BY-DEFAULT /
+// WHITELIST page check against an already-loaded instance. On denial it
+// writes the identical structured 403 JSON, listing every slug tried.
+func allowGuardPages(w http.ResponseWriter, r *http.Request, con *sql.DB, inst *models.Instance, pageSlugs ...string) bool {
+	if !allowGuardScope(w, r, con, inst) {
+		return false
+	}
 
 	for _, pageSlug := range pageSlugs {
 		// Use the instance's own config (deploy-time snapshot) for page
@@ -147,38 +172,68 @@ func allowGuardPages(w http.ResponseWriter, r *http.Request, con *sql.DB, inst *
 			return true
 		}
 	}
-	writeJSONStatus(w, http.StatusForbidden, map[string]any{
-		"error": "page not enabled for this instance",
-		"page":  strings.Join(pageSlugs, ","),
-		"instance": map[string]any{
-			"id":   inst.ID,
-			"name": inst.Name,
-		},
-	})
+	writeGuardPageDenied(w, inst, pageSlugs...)
 	return false
 }
 
-// guardAutomationPage enforces the instance-page whitelist for the
-// Automation custom page (instance_pages/pages/automation.json). The
-// automation family slug is customizable per template/instance via
-// instance_controls.shortcuts.automation.slug (default "automation"), so a
-// renamed page (automation→jobs) keeps granting its backend routes: the
-// request is allowed when EITHER the canonical "automation" slug OR the
-// configured custom slug is enabled in the instance's deploy-time config
-// snapshot (same EMPTY-BY-DEFAULT / WHITELIST semantics as
-// guardInstancePageAny, including the original_slug branch for legacy
-// renamed rows).
+// guardAutomationPage enforces access to the native Automation page family.
+// The SPA renders /automation from instance_controls.show_automation_page
+// (allow-all default) and does not require a spec.pages row, so the backend
+// must use the same gate; otherwise the page renders but every API call is
+// refused with "page not enabled for this instance". A renamed automation
+// page (shortcuts.automation.slug, e.g. automation→jobs) stays a custom
+// page: when the control is explicitly off, its own enabled spec.pages row
+// keeps granting the shared automation routes.
 func guardAutomationPage(w http.ResponseWriter, r *http.Request) bool {
 	con, inst, ok := fetchGuardInstance(w, r)
 	if !ok {
 		return false
 	}
 	defer con.Close()
-	custom := automationCustomSlug(inst.Config)
-	if custom == "" || custom == "automation" {
-		return allowGuardPages(w, r, con, inst, "automation")
+	if !allowGuardScope(w, r, con, inst) {
+		return false
 	}
-	return allowGuardPages(w, r, con, inst, "automation", custom)
+	if automationPageAllowed(inst.Config) {
+		return true
+	}
+	writeGuardPageDenied(w, inst, "automation")
+	return false
+}
+
+// automationPageAllowed reports whether the instance config grants the
+// Automation page family. The native page is controlled by
+// instance_controls.show_automation_page (missing = allow-all, mirroring
+// resolveInstanceControls in the SPA); a renamed automation page still needs
+// its own enabled spec.pages row when the native control is off.
+func automationPageAllowed(configJSON string) bool {
+	if automationPageControlEnabled(configJSON) {
+		return true
+	}
+	custom := automationCustomSlug(configJSON)
+	return custom != "" && custom != "automation" && instancePageSpecEnabled(configJSON, custom)
+}
+
+// automationPageControlEnabled reads instance_controls.show_automation_page.
+// Missing/garbled config or key = true (allow-all, matching the SPA's
+// resolveInstanceControls defaults for pre-toggle snapshots).
+func automationPageControlEnabled(configJSON string) bool {
+	configJSON = strings.TrimSpace(configJSON)
+	if configJSON == "" {
+		return true
+	}
+	// Configs are stored as canonical YAML (legacy JSON parses identically).
+	root, err := specyaml.Parse(configJSON)
+	if err != nil {
+		return true
+	}
+	ic, _ := root["instance_controls"].(map[string]any)
+	if ic == nil {
+		return true
+	}
+	if v, ok := ic["show_automation_page"].(bool); ok {
+		return v
+	}
+	return true
 }
 
 // automationCustomSlug reads the configured automation family slug from the
