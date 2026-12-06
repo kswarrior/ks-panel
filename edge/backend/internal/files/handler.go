@@ -860,6 +860,28 @@ func statWorkloadPath(ctx context.Context, w http.ResponseWriter, ex workloadExe
 // `>` redirects open with O_TRUNC. KVM goes through the guest agent file API
 // because its Exec stdin is not streamable.
 func writeWorkloadFile(ctx context.Context, w http.ResponseWriter, r *http.Request, drv drivers.Driver, name, filePath string) {
+	// KVM's guest agent file API is the only streamable write path; its Exec
+	// cannot carry stdin, so staged rename is not available there. Write
+	// directly through the agent.
+	if fa, ok := drv.(drivers.GuestFileAccess); ok {
+		wc, err := fa.OpenGuestWrite(ctx, name, filePath)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", filePath, err))
+			return
+		}
+		if _, err := copyCtx(ctx, wc, r.Body); err != nil {
+			_ = wc.Close()
+			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", filePath, err))
+			return
+		}
+		if err := wc.Close(); err != nil {
+			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", filePath, err))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": filePath})
+		return
+	}
 	ex := workloadExec{drv: drv, name: name}
 	// Follow an existing symlink so editing a linked config doesn't replace
 	// the link with a regular file. The temp stays in the target's directory
@@ -874,30 +896,11 @@ func writeWorkloadFile(ctx context.Context, w http.ResponseWriter, r *http.Reque
 	cleanup := func() {
 		_, _, _, _ = ex.run(ctx, []string{"rm", "-f", "--", tmp})
 	}
-	if fa, ok := drv.(drivers.GuestFileAccess); ok {
-		wc, err := fa.OpenGuestWrite(ctx, name, tmp)
-		if err != nil {
-			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", filePath, err))
-			return
-		}
-		if _, err := copyCtx(ctx, wc, r.Body); err != nil {
-			_ = wc.Close()
-			cleanup()
-			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", filePath, err))
-			return
-		}
-		if err := wc.Close(); err != nil {
-			cleanup()
-			writeErr(w, http.StatusBadGateway, fmt.Sprintf("write %s: %v", filePath, err))
-			return
-		}
-	} else {
-		stderr, code, err := ex.feed(ctx, r.Body, []string{"/bin/sh", "-c", "cat > " + shellQuote(tmp)})
-		if err != nil || code != 0 {
-			cleanup()
-			writeErr(w, http.StatusBadGateway, workloadError("write", name, code, stderr, err))
-			return
-		}
+	stderr, code, err := ex.feed(ctx, r.Body, []string{"/bin/sh", "-c", "cat > " + shellQuote(tmp)})
+	if err != nil || code != 0 {
+		cleanup()
+		writeErr(w, http.StatusBadGateway, workloadError("write", name, code, stderr, err))
+		return
 	}
 	if _, stderr, code, err := ex.run(ctx, []string{"mv", "-f", "--", tmp, target}); err != nil || code != 0 {
 		cleanup()
