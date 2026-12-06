@@ -177,11 +177,10 @@ const InstanceAutomation: React.FC<{ instanceId: number; config?: string }> = ({
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="min-w-0">
             <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-heading)' }}>Automation</h2>
-            <p className="text-sm text-gray-400 mt-1">Scheduled and manual jobs for this instance, with run history and YAML transfer.</p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <button type="button" onClick={() => void load()} disabled={loading || importBusy} className={btnGhost}>
-              {loading ? 'Refreshing…' : 'Refresh'}
+            <button type="button" onClick={() => void load()} disabled={loading || importBusy} className={btnGhost} aria-label={loading ? 'Refreshing…' : 'Refresh'}>
+              {loading ? 'Refreshing…' : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M21 12a9 9 0 0 1 9 9 9.75 9.75 0 0 1 6.74-2.74L21 16"/><path d="M16 3h5v5"/></svg>}
             </button>
             {canEdit && (
               <RichMenu
