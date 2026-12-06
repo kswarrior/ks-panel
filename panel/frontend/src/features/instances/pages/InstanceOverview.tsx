@@ -957,8 +957,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
 
       {activeTab === 'activity' && controls.show_activity_tab && (
         <>
-          <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-heading)' }}>Activity</h2>
-          <p className="text-sm text-gray-400 mt-1">Audit trail for this instance only.</p>
+          <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-text-heading)' }}>Activity</h2>
           <div className="glass-card rounded-xl p-6 space-y-4">
             {auditLoading && !audit ? (
               <div className="space-y-2 animate-pulse" aria-hidden="true">
