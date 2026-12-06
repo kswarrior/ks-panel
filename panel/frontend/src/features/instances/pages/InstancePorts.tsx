@@ -182,34 +182,34 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
 
   return (
     <div className="space-y-4">
-      <div className="glass-card rounded-xl p-6 space-y-4">
-        <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div className="min-w-0">
-            <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-heading)' }}>Ports</h2>
-            {!supported && (
-              <p className="text-sm text-gray-400 mt-1">
-                Live listening sockets for this instance. This driver does not support host → container port mappings.
-              </p>
-            )}
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <button type="button" onClick={() => void load()} disabled={loading || saving} className={btnGhost}>
-              {loading ? 'Refreshing…' : 'Refresh'}
-            </button>
-            {canEdit && (
-              <button
-                type="button"
-                onClick={() => { setFormError(''); setModalOpen(true); }}
-                disabled={saving}
-                className={btnPrimary}
-              >
-                Add port
-              </button>
-            )}
-          </div>
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div className="min-w-0">
+          <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-heading)' }}>Ports</h2>
+          {!supported && (
+            <p className="text-sm text-gray-400 mt-1">
+              Live listening sockets for this instance. This driver does not support host → container port mappings.
+            </p>
+          )}
         </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button type="button" onClick={() => void load()} disabled={loading || saving} className={btnGhost} aria-label={loading ? 'Refreshing…' : 'Refresh'}>
+            {loading ? 'Refreshing…' : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M21 12a9 9 0 0 1 9 9 9.75 9.75 0 0 1 6.74-2.74L21 16"/><path d="M16 3h5v5"/></svg>}
+          </button>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => { setFormError(''); setModalOpen(true); }}
+              disabled={saving}
+              className={btnPrimary}
+              aria-label="Add port"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            </button>
+          )}
+        </div>
+      </div>
 
-        {error && (
+      <div className="glass-card rounded-xl p-6 space-y-4">
           <div className="ks-card" role="alert" style={{ borderColor: 'var(--ks-bad-line)', color: 'var(--ks-bad)', fontSize: 12 }}>
             {error}
           </div>

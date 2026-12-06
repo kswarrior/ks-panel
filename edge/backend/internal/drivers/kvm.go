@@ -316,9 +316,8 @@ func (d *kvm) guestAgent(ctx context.Context, name string, timeout time.Duration
 	if envelope.Error != nil {
 		return nil, fmt.Errorf("kvm guest agent: %s: %s", envelope.Error.Class, envelope.Error.Desc)
 	}
-	if len(envelope.Return) == 0 {
-		return nil, fmt.Errorf("kvm guest agent returned no result")
-	}
+	// Void commands (guest-file-close) may legitimately return no `return`
+	// value; callers that need a payload unmarshal it and fail loudly there.
 	return envelope.Return, nil
 }
 
