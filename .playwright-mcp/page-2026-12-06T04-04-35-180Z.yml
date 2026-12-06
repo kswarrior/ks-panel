@@ -1,0 +1,66 @@
+- generic [ref=f8e2]:
+  - generic [ref=f8e3]:
+    - button "Close sidebar"
+    - complementary "Main navigation" [ref=f8e4]:
+      - generic [ref=f8e5]: KS Panel
+      - navigation [ref=f8e10]:
+        - paragraph [ref=f8e11]: Overview
+        - button "System" [ref=f8e13] [cursor=pointer]
+        - link "Security" [ref=f8e22] [cursor=pointer]:
+          - /url: /security
+        - link "Activity" [ref=f8e28] [cursor=pointer]:
+          - /url: /activity
+        - link "Database" [ref=f8e33] [cursor=pointer]:
+          - /url: /database
+        - paragraph [ref=f8e40]: Management
+        - link "Users" [ref=f8e41] [cursor=pointer]:
+          - /url: /users
+        - link "Roles" [ref=f8e49] [cursor=pointer]:
+          - /url: /roles
+        - link "Settings" [ref=f8e54] [cursor=pointer]:
+          - /url: /settings
+        - link "API Keys" [ref=f8e60] [cursor=pointer]:
+          - /url: /api-keys
+        - paragraph [ref=f8e65]: Infrastructure
+        - link "Nodes" [ref=f8e66] [cursor=pointer]:
+          - /url: /nodes
+        - link "Templates" [ref=f8e80] [cursor=pointer]:
+          - /url: /templates
+        - link "Instance Pages" [ref=f8e86] [cursor=pointer]:
+          - /url: /instance-pages
+        - link "All Instances" [ref=f8e92] [cursor=pointer]:
+          - /url: /instances
+        - paragraph [ref=f8e102]: Extensions
+        - link "Mods" [ref=f8e103] [cursor=pointer]:
+          - /url: /mods
+        - link "Applications" [ref=f8e108] [cursor=pointer]:
+          - /url: /applications
+        - link "Stacks" [ref=f8e116] [cursor=pointer]:
+          - /url: /stacks
+        - paragraph [ref=f8e123]: Appearance
+        - link "Themes" [ref=f8e124] [cursor=pointer]:
+          - /url: /themes
+        - paragraph [ref=f8e133]: Support
+        - link "Tickets" [ref=f8e134] [cursor=pointer]:
+          - /url: /tickets
+        - link "Notifications" [ref=f8e142] [cursor=pointer]:
+          - /url: /notifications
+      - button "Collapse sidebar" [expanded] [ref=f8e150] [cursor=pointer]:
+        - generic: KS Warrior
+    - generic [ref=f8e151]:
+      - banner [ref=f8e152]:
+        - generic [ref=f8e153]:
+          - generic [ref=f8e154]:
+            - button "Toggle sidebar" [ref=f8e155] [cursor=pointer]
+            - navigation "Breadcrumb" [ref=f8e158]:
+              - button "Templates" [ref=f8e164] [cursor=pointer]
+              - generic [ref=f8e165]: /
+              - generic [ref=f8e166]: Detail
+          - generic [ref=f8e167]:
+            - button "Notifications" [ref=f8e168] [cursor=pointer]
+            - button "Profile menu" [ref=f8e175] [cursor=pointer]:
+              - img "kshosting" [ref=f8e176]:
+                - generic [ref=f8e177]: KS
+      - main [ref=f8e179]:
+        - status "Loading" [ref=f8e183]
+  - button "Open AI assistant" [ref=f8e188] [cursor=pointer]
