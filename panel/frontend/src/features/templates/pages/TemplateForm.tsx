@@ -641,25 +641,9 @@ const TemplateForm: React.FC = () => {
                   <p className="text-xs text-emerald-400 border border-emerald-700/30 bg-emerald-950/20 rounded px-3 py-2">Host templates need no image — the service runs directly on the edge host.</p>
                 </div>
               ) : (
-              <div>
-                <GlassField label="Image" htmlFor="image">
-                  <input id="image" value={form.image} onChange={(e) => setForm({ ...form, image: e.target.value })} placeholder="e.g. itzg/minecraft-server:latest or {{IMAGE}}" required />
-                </GlassField>
-                <p className="text-[11px] text-gray-500 mt-1">Default runtime. {'{{IMAGE}}'} / {'${IMAGE}'} / {'$(IMAGE)'} + a select env var also works, but named runtimes below are the first-class multi-image map.</p>
-              </div>
-              )}
-              {form.kind !== 'host' && (
-              <TemplateImagesSection
-                images={form.images}
-                onImageUpdate={(i, patch) => setForm((f) => { const im = [...f.images]; im[i] = { ...im[i], ...patch }; return { ...f, images: im }; })}
-                onImageAdd={() => setForm((f) => ({ ...f, images: [...f.images, { name: '', image: '', description: '', is_default: f.images.length === 0 && !f.image.trim() } as TemplateImage] }))}
-                onImageDelete={(i) => setForm((f) => ({ ...f, images: f.images.filter((_, j) => j !== i) }))}
-                onImageDefault={(i) => setForm((f) => ({ ...f, images: f.images.map((r, j) => ({ ...r, is_default: j === i ? !r.is_default : false })), default_image: '' }))}
-                sectionCls={sectionCls}
-                labelCls={labelCls}
-                monoCls={monoCls}
-                addBtn={addBtn}
-              />
+                <p className="text-xs text-gray-500 border border-dashed border-white/10 rounded-md px-3 py-2">
+                  Image and additional runtimes are configured in <strong>Section B · Infra &amp; Environment</strong>.
+                </p>
               )}
               <GlassField label="Category" htmlFor="category">
                 <TagPicker value={form.category} options={['game', 'web', 'database', 'proxy', 'bot', 'other']} placeholder="game" onChange={(v) => setForm({ ...form, category: v })} onAdd={(v) => setForm({ ...form, category: v })} onDelete={() => setForm({ ...form, category: '' })} />
