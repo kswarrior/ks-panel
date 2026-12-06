@@ -1,0 +1,140 @@
+- generic [ref=e2]:
+  - generic [ref=e40]:
+    - complementary "Main navigation" [ref=e41]:
+      - generic [ref=e42]: KS Panel
+      - navigation [ref=e47]:
+        - paragraph [ref=e48]: Overview
+        - button "System" [ref=e50] [cursor=pointer]
+        - link "Security" [ref=e59] [cursor=pointer]:
+          - /url: /security
+        - link "Activity" [ref=e65] [cursor=pointer]:
+          - /url: /activity
+        - link "Database" [ref=e70] [cursor=pointer]:
+          - /url: /database
+        - paragraph [ref=e77]: Management
+        - link "Users" [ref=e78] [cursor=pointer]:
+          - /url: /users
+        - link "Roles" [ref=e86] [cursor=pointer]:
+          - /url: /roles
+        - link "Settings" [ref=e91] [cursor=pointer]:
+          - /url: /settings
+        - link "API Keys" [ref=e97] [cursor=pointer]:
+          - /url: /api-keys
+        - paragraph [ref=e102]: Infrastructure
+        - link "Nodes" [ref=e103] [cursor=pointer]:
+          - /url: /nodes
+        - link "Templates" [ref=e117] [cursor=pointer]:
+          - /url: /templates
+        - link "Instance Pages" [ref=e123] [cursor=pointer]:
+          - /url: /instance-pages
+        - link "All Instances" [ref=e129] [cursor=pointer]:
+          - /url: /instances
+        - paragraph [ref=e139]: Extensions
+        - link "Mods" [ref=e140] [cursor=pointer]:
+          - /url: /mods
+        - link "Applications" [ref=e145] [cursor=pointer]:
+          - /url: /applications
+        - link "Stacks" [ref=e153] [cursor=pointer]:
+          - /url: /stacks
+        - paragraph [ref=e160]: Appearance
+        - link "Themes" [ref=e161] [cursor=pointer]:
+          - /url: /themes
+        - paragraph [ref=e170]: Support
+        - link "Tickets" [ref=e171] [cursor=pointer]:
+          - /url: /tickets
+        - link "Notifications" [ref=e179] [cursor=pointer]:
+          - /url: /notifications
+      - button "Collapse sidebar" [expanded] [ref=e187] [cursor=pointer]:
+        - generic: KS Warrior
+    - generic [ref=e188]:
+      - banner [ref=e189]:
+        - generic [ref=e190]:
+          - navigation "Breadcrumb" [ref=e192]:
+            - generic [ref=e193]: Instances
+          - generic [ref=e203]:
+            - button "Panel update available (v1.0.345)" [ref=e204] [cursor=pointer]
+            - button "Notifications, live" [ref=e209] [cursor=pointer]
+            - button "Profile menu" [ref=e216] [cursor=pointer]:
+              - img "kshosting" [ref=e217]:
+                - generic [ref=e218]: KS
+      - main [ref=e220]:
+        - generic [ref=e221]:
+          - generic [ref=e223]:
+            - generic [ref=e224]:
+              - generic [ref=e225]:
+                - button "Search instances" [ref=e226] [cursor=pointer]
+                - searchbox [ref=e231]
+              - button "Open filters" [ref=e233] [cursor=pointer]
+              - link "Instance Statistics" [ref=e236] [cursor=pointer]:
+                - /url: /instances/stats
+              - link "Instance schedules" [ref=e238] [cursor=pointer]:
+                - /url: /instances/schedules
+              - button "Deploy new instance" [ref=e241] [cursor=pointer]
+            - button "Hide actions" [expanded] [ref=e243] [cursor=pointer]
+          - status "3 of 3 instances shown" [ref=e249]:
+            - button "Display settings" [ref=e250] [cursor=pointer]
+            - generic [ref=e256]:
+              - strong [ref=e257]: "3"
+              - generic [ref=e258]: of
+              - strong [ref=e259]: "3"
+            - generic [ref=e261]: instances shown
+            - generic [ref=e263]: 2 running · 1 stopped
+          - generic [ref=e264]:
+            - 'button "new #3 · d2a8648fb75b9ec6249c611e931f79ef4841490134f036987de1bde6244e0f35 Stopped local-edge Minecraft kshosting Created Dec 6, 2026" [ref=e265] [cursor=pointer]':
+              - generic [ref=e266]:
+                - generic [ref=e267]:
+                  - generic [ref=e273]:
+                    - heading "new" [level=3] [ref=e274]
+                    - paragraph [ref=e275]: "#3 · d2a8648fb75b9ec6249c611e931f79ef4841490134f036987de1bde6244e0f35"
+                  - 'generic "Status: Stopped" [ref=e276]': Stopped
+                - generic [ref=e280]:
+                  - generic "Node" [ref=e281]: local-edge
+                  - generic "Template" [ref=e287]: Minecraft
+                  - generic "Owner" [ref=e290]: kshosting
+                - generic [ref=e294]:
+                  - generic [ref=e295]: Created Dec 6, 2026
+                  - generic [ref=e296]:
+                    - button "Edit" [ref=e297]
+                    - button "Start" [ref=e301]
+                    - button "Stop" [disabled] [ref=e304]
+                    - button "Restart" [disabled] [ref=e307]
+                    - button "Destroy" [ref=e312]
+            - 'button "rftgh #2 · 34c3577cb5873a4ffee6049d95561a7d38e1f3082970046ecaaf8c3a42c5a40f 15m 28s local-edge Minecraft kshosting Created Dec 6, 2026" [ref=e315] [cursor=pointer]':
+              - generic [ref=e316]:
+                - generic [ref=e317]:
+                  - generic [ref=e323]:
+                    - heading "rftgh" [level=3] [ref=e324]
+                    - paragraph [ref=e325]: "#2 · 34c3577cb5873a4ffee6049d95561a7d38e1f3082970046ecaaf8c3a42c5a40f"
+                  - generic [ref=e326]: 15m 28s
+                - generic [ref=e330]:
+                  - generic "Node" [ref=e331]: local-edge
+                  - generic "Template" [ref=e337]: Minecraft
+                  - generic "Owner" [ref=e340]: kshosting
+                - generic [ref=e344]:
+                  - generic [ref=e345]: Created Dec 6, 2026
+                  - generic [ref=e346]:
+                    - button "Edit" [ref=e347]
+                    - button "Start" [disabled] [ref=e351]
+                    - button "Stop" [ref=e354]
+                    - button "Restart" [ref=e357]
+                    - button "Destroy" [ref=e362]
+            - 'button "Audit Docker #1 · 02657e2ed0ee6b35c98efd5e6a271998ff870bddd1e4ea1c436b168d719e96d2 1m 37s local-edge audit-docker kshosting Created Dec 6, 2026" [ref=e365] [cursor=pointer]':
+              - generic [ref=e366]:
+                - generic [ref=e367]:
+                  - generic [ref=e373]:
+                    - heading "Audit Docker" [level=3] [ref=e374]
+                    - paragraph [ref=e375]: "#1 · 02657e2ed0ee6b35c98efd5e6a271998ff870bddd1e4ea1c436b168d719e96d2"
+                  - generic [ref=e376]: 1m 37s
+                - generic [ref=e380]:
+                  - generic "Node" [ref=e381]: local-edge
+                  - generic "Template" [ref=e387]: audit-docker
+                  - generic "Owner" [ref=e390]: kshosting
+                - generic [ref=e394]:
+                  - generic [ref=e395]: Created Dec 6, 2026
+                  - generic [ref=e396]:
+                    - button "Edit" [ref=e397]
+                    - button "Start" [disabled] [ref=e401]
+                    - button "Stop" [ref=e404]
+                    - button "Restart" [ref=e407]
+                    - button "Destroy" [ref=e412]
+  - button "Open AI assistant" [ref=e415] [cursor=pointer]
