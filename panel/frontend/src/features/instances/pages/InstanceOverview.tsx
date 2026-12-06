@@ -648,7 +648,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
           </div>
 
           {/* Info Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             {/* Container */}
             <InfoTile
               label="Container"
@@ -702,6 +702,25 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
                   <rect x="3" y="3" width="18" height="18" rx="2" />
                   <line x1="3" y1="9" x2="21" y2="9" />
                   <line x1="9" y1="21" x2="9" y2="9" />
+                </svg>
+              }
+            />
+
+            {/* Owner */}
+            <InfoTile
+              label="Owner"
+              value={instance.owner_name ? (
+                <span className="text-white font-medium">{instance.owner_name}</span>
+              ) : (
+                <span className="text-gray-400">—</span>
+              )}
+              hint="Instance owner"
+              accent="#fbbf24"
+              title={instance.owner_name ? `Owner: ${instance.owner_name}` : 'No owner assigned'}
+              icon={
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5" aria-hidden="true">
+                  <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                  <circle cx="12" cy="7" r="4" />
                 </svg>
               }
             />
