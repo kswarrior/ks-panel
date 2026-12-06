@@ -687,6 +687,8 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
   const [findQuery, setFindQuery] = useState('');
   const [findInfo, setFindInfo] = useState<FindResult>({ index: 0, total: 0 });
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [escTab, setEscTab] = useState(true);
   const nextId = useRef(2);
   const handles = useRef<Record<number, TerminalPaneHandle | null>>({});
   const active = tabs.find((t) => t.id === activeId) ?? tabs[0];
