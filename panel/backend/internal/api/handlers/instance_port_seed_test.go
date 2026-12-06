@@ -47,7 +47,11 @@ func TestSeedInstancePortsRoundTrip(t *testing.T) {
 
 	// Non-docker kinds must not seed.
 	seedInstancePorts(con, 1, "lxd", cfg)
-	if n, _ := con.QueryRow(`SELECT COUNT(*) FROM instance_ports`).Scan(new(int)); n != 0 {
+	var n int
+	if err := con.QueryRow(`SELECT COUNT(*) FROM instance_ports`).Scan(&n); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if n != 0 {
 		t.Fatalf("lxd seeded %d rows, want 0", n)
 	}
 
