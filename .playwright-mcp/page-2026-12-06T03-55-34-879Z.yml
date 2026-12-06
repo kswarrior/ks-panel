@@ -1,0 +1,175 @@
+- generic [ref=f1e2]:
+  - generic [ref=f1e3]:
+    - complementary "Main navigation" [ref=f1e4]:
+      - generic [ref=f1e5]: KS Panel
+      - navigation [ref=f1e10]:
+        - paragraph [ref=f1e11]: Overview
+        - button "System" [ref=f1e13] [cursor=pointer]
+        - link "Security" [ref=f1e22] [cursor=pointer]:
+          - /url: /security
+        - link "Activity" [ref=f1e28] [cursor=pointer]:
+          - /url: /activity
+        - link "Database" [ref=f1e33] [cursor=pointer]:
+          - /url: /database
+        - paragraph [ref=f1e40]: Management
+        - link "Users" [ref=f1e41] [cursor=pointer]:
+          - /url: /users
+        - link "Roles" [ref=f1e49] [cursor=pointer]:
+          - /url: /roles
+        - link "Settings" [ref=f1e54] [cursor=pointer]:
+          - /url: /settings
+        - link "API Keys" [ref=f1e60] [cursor=pointer]:
+          - /url: /api-keys
+        - paragraph [ref=f1e65]: Infrastructure
+        - link "Nodes" [ref=f1e66] [cursor=pointer]:
+          - /url: /nodes
+        - link "Templates" [ref=f1e80] [cursor=pointer]:
+          - /url: /templates
+        - link "Instance Pages" [ref=f1e86] [cursor=pointer]:
+          - /url: /instance-pages
+        - link "All Instances" [ref=f1e92] [cursor=pointer]:
+          - /url: /instances
+        - paragraph [ref=f1e102]: Extensions
+        - link "Mods" [ref=f1e103] [cursor=pointer]:
+          - /url: /mods
+        - link "Applications" [ref=f1e108] [cursor=pointer]:
+          - /url: /applications
+        - link "Stacks" [ref=f1e116] [cursor=pointer]:
+          - /url: /stacks
+        - paragraph [ref=f1e123]: Appearance
+        - link "Themes" [ref=f1e124] [cursor=pointer]:
+          - /url: /themes
+        - paragraph [ref=f1e133]: Support
+        - link "Tickets" [ref=f1e134] [cursor=pointer]:
+          - /url: /tickets
+        - link "Notifications" [ref=f1e142] [cursor=pointer]:
+          - /url: /notifications
+      - button "Collapse sidebar" [expanded] [ref=f1e150] [cursor=pointer]:
+        - generic: KS Warrior
+    - generic [ref=f1e151]:
+      - banner [ref=f1e152]:
+        - generic [ref=f1e153]:
+          - navigation "Breadcrumb" [ref=f1e155]:
+            - button "Instances" [ref=f1e165] [cursor=pointer]
+            - generic [ref=f1e166]: /
+            - generic [ref=f1e167]: New Instance
+          - generic [ref=f1e168]:
+            - button "Notifications, live" [ref=f1e193] [cursor=pointer]
+            - button "Profile menu" [ref=f1e176] [cursor=pointer]:
+              - img "kshosting" [ref=f1e177]:
+                - generic [ref=f1e178]: KS
+      - main [ref=f1e180]:
+        - generic [ref=f1e195]:
+          - generic [ref=f1e196]:
+            - button "Undo last edit" [ref=f1e419] [cursor=pointer]
+            - button "Redo" [disabled]
+            - button "Deploy" [ref=f1e197] [cursor=pointer]
+          - button "Hide form actions" [expanded] [ref=f1e198] [cursor=pointer]
+        - generic [ref=f1e203]:
+          - navigation "Template form sections" [ref=f1e333]:
+            - tab "General Name, image, kind, category" [selected] [ref=f1e334] [cursor=pointer]:
+              - generic [ref=f1e338]:
+                - generic [ref=f1e339]: General
+                - generic [ref=f1e340]: Name, image, kind, category
+            - tab "Environment Ports, mounts, limits, caps" [ref=f1e341] [cursor=pointer]:
+              - generic [ref=f1e345]:
+                - generic [ref=f1e346]: Environment
+                - generic [ref=f1e347]: Ports, mounts, limits, caps
+            - tab "Env Variables Variables exposed to users" [ref=f1e348] [cursor=pointer]:
+              - generic [ref=f1e352]:
+                - generic [ref=f1e353]: Env Variables
+                - generic [ref=f1e354]: Variables exposed to users
+            - tab "Actions Custom run actions" [ref=f1e355] [cursor=pointer]:
+              - generic [ref=f1e359]:
+                - generic [ref=f1e360]: Actions
+                - generic [ref=f1e361]: Custom run actions
+            - tab "Install Install steps" [ref=f1e362] [cursor=pointer]:
+              - generic [ref=f1e367]:
+                - generic [ref=f1e368]: Install
+                - generic [ref=f1e369]: Install steps
+            - tab "Runtime Advanced runtime config" [ref=f1e370] [cursor=pointer]:
+              - generic [ref=f1e374]:
+                - generic [ref=f1e375]: Runtime
+                - generic [ref=f1e376]: Advanced runtime config
+            - tab "Labels & Devices Labels and device mounts" [ref=f1e377] [cursor=pointer]:
+              - generic [ref=f1e383]:
+                - generic [ref=f1e384]: Labels & Devices
+                - generic [ref=f1e385]: Labels and device mounts
+            - tab "Healthcheck Health check config" [ref=f1e386] [cursor=pointer]:
+              - generic [ref=f1e390]:
+                - generic [ref=f1e391]: Healthcheck
+                - generic [ref=f1e392]: Health check config
+            - tab "Auto Start" [ref=f1e393] [cursor=pointer]
+            - tab "Pages Instance pages selection" [ref=f1e396] [cursor=pointer]:
+              - generic [ref=f1e400]:
+                - generic [ref=f1e401]: Pages
+                - generic [ref=f1e402]: Instance pages selection
+            - tab "Instance Controls Menu + More allow-list" [ref=f1e403] [cursor=pointer]:
+              - generic [ref=f1e408]:
+                - generic [ref=f1e409]: Instance Controls
+                - generic [ref=f1e410]: Menu + More allow-list
+            - tab "Spec Preview Serialized template spec" [ref=f1e411] [cursor=pointer]:
+              - generic [ref=f1e416]:
+                - generic [ref=f1e417]: Spec Preview
+                - generic [ref=f1e418]: Serialized template spec
+          - generic [ref=f1e209]:
+            - generic [ref=f1e210]:
+              - generic [ref=f1e211]:
+                - heading "General" [level=3] [ref=f1e212]
+                - paragraph [ref=f1e213]: Icon, names, owner, node and template — everything the deployment runs on.
+              - generic [ref=f1e214]:
+                - generic [ref=f1e215]:
+                  - generic [ref=f1e216]: Icon
+                  - button "Edit icon & colour" [ref=f1e217] [cursor=pointer]
+                - generic [ref=f1e225]:
+                  - generic [ref=f1e226]: Display name (optional)
+                  - textbox "New instance" [ref=f1e227]
+              - generic [ref=f1e228]:
+                - generic [ref=f1e229]:
+                  - generic [ref=f1e230]: Instance name
+                  - textbox "e.g. game-01" [ref=f1e231]
+                - generic [ref=f1e232]:
+                  - generic [ref=f1e233]: Owner
+                  - generic [ref=f1e241]:
+                    - button "kshosting𝑨𝒅𝒎𝒊𝒏𝒊𝒔𝒕𝒓𝒂𝒕𝒐𝒓" [ref=f1e251] [cursor=pointer]
+                    - button "Clear selection" [ref=f1e252] [cursor=pointer]
+                  - paragraph [ref=f1e256]: kshosting@ksmail.com
+            - generic [ref=f1e258]:
+              - generic [ref=f1e259]:
+                - generic [ref=f1e260]:
+                  - generic [ref=f1e261]:
+                    - heading "Template" [level=4] [ref=f1e262]
+                    - paragraph [ref=f1e267]: Pick the blueprint that defines this instance.
+                  - generic [ref=f1e268]: 1 available
+                - generic [ref=f1e270]:
+                  - button "MinecraftDocker" [ref=f1e427] [cursor=pointer]
+                  - button "Clear selection" [ref=f1e428] [cursor=pointer]
+                - paragraph [ref=f1e432]: eclipse-temurin:21-jre
+              - generic [ref=f1e280]:
+                - generic [ref=f1e281]:
+                  - generic [ref=f1e282]:
+                    - heading "Node" [level=4] [ref=f1e283]
+                    - paragraph [ref=f1e296]: Where the instance runs — the node must advertise this template's driver.
+                  - generic [ref=f1e297]: 1 available
+                - textbox "Search nodes by name or address…" [ref=f1e315]
+            - generic [ref=f1e434]:
+              - generic [ref=f1e435]:
+                - generic [ref=f1e436]:
+                  - heading "Runtime Image" [level=4] [ref=f1e437]
+                  - paragraph [ref=f1e438]: This template ships 2 named runtimes — pick the one for this deployment.
+                - generic [ref=f1e439]: 2 runtimes
+              - radiogroup "Runtime image" [ref=f1e440]:
+                - radio "Java 21 default eclipse-temurin:21-jre Eclipse Temurin 21 JRE (LTS, default) ✓" [checked] [ref=f1e441] [cursor=pointer]:
+                  - generic [ref=f1e443]:
+                    - generic [ref=f1e444]:
+                      - generic [ref=f1e445]: Java 21
+                      - generic [ref=f1e446]: default
+                    - code [ref=f1e447]: eclipse-temurin:21-jre
+                    - generic [ref=f1e448]: Eclipse Temurin 21 JRE (LTS, default)
+                  - generic [ref=f1e449]: ✓
+                - radio "Java 17 eclipse-temurin:17-jre Eclipse Temurin 17 JRE (older plugins)" [ref=f1e450] [cursor=pointer]:
+                  - generic [ref=f1e452]:
+                    - generic [ref=f1e453]: Java 17
+                    - code [ref=f1e455]: eclipse-temurin:17-jre
+                    - generic [ref=f1e456]: Eclipse Temurin 17 JRE (older plugins)
+  - button "Open AI assistant" [ref=f1e189] [cursor=pointer]
