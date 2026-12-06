@@ -639,6 +639,7 @@ export const emptyForm: TemplateFormState = {
   advanced: {
     startup_command: '',
     startup_terminal_id: '',
+    startup_timeout: '',
     stop_command: '',
     stop_signal: '',
     working_dir: '',
