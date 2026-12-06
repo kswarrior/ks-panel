@@ -139,6 +139,17 @@ type ExecSession struct {
 	Close func() error
 }
 
+// GuestFileAccess is implemented by drivers that need a native file
+// transport instead of piping `cat` through Exec. KVM's guest agent cannot
+// stream stdin to a running exec and caps captured stdout per command, so it
+// serves File Manager reads/writes through guest-file-open/read/write
+// instead. Drivers whose Exec already streams stdio (docker, lxd,
+// multipass) do not need to implement this.
+type GuestFileAccess interface {
+	OpenGuestRead(ctx context.Context, name, path string) (io.ReadCloser, error)
+	OpenGuestWrite(ctx context.Context, name, path string) (io.WriteCloser, error)
+}
+
 // Registry maps kind → Driver. Built once in init() so the lifecycle
 // endpoint can look up the right backend without a switch in hot path.
 var Registry = map[string]Driver{}

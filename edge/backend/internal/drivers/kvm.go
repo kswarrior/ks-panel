@@ -226,64 +226,31 @@ func (d *kvm) Destroy(ctx context.Context, name string) (Result, error) {
 	return Result{ExternalID: name, Status: "destroyed"}, nil
 }
 
-// Exec spawns `virsh console NAME` against the QEMU/KVM domain so the
-// operator can log into the guest via the serial console (cloud images
-// expose ttyS0 by default). We wrap the local process in a pty so resize
-// and ANSI behave identically to a real SSH/console client.
+// Exec runs commands inside the guest. The TTY path keeps the interactive
+// `virsh console` bridge the terminal page uses (cloud images expose ttyS0
+// by default). The non-TTY path goes through the QEMU guest agent so one-shot
+// commands (automation, install steps, page actions, File Manager) can run
+// with captured stdout/stderr instead of being injected into a serial console
+// that never executes them.
 func (d *kvm) Exec(ctx context.Context, name string, tty bool, cols, rows int, command []string) (*ExecSession, error) {
 	if err := binMissing("virsh"); err != nil {
 		return nil, err
 	}
-	// The serial console is interactive-only: it cannot run a captured
-	// one-shot command. Fail closed on the non-TTY path (execrpc /
-	// install / page-action automation) so those callers surface a clear
-	// error instead of hanging on a console that never runs their script.
-	// The TTY path (terminal bridge) keeps the console, where ignoring
-	// the requested shell is correct — the console IS the terminal.
 	if !tty {
-		return nil, fmt.Errorf("command execution is not supported for kvm instances (serial console is interactive only)")
+		return d.execGuestAgent(ctx, name, command)
 	}
-	_ = command
 
 	cmd := exec.CommandContext(ctx, "virsh", "console", name)
-	if tty {
-		size := &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}
-		master, err := pty.StartWithSize(cmd, size)
-		if err != nil {
-			return nil, fmt.Errorf("virsh console: %w", err)
-		}
-		resize := func(c, r int) error {
-			if c <= 0 || r <= 0 {
-				return nil
-			}
-			return pty.Setsize(master, &pty.Winsize{Cols: uint16(c), Rows: uint16(r)})
-		}
-		waitCh := make(chan error, 1)
-		go func() { waitCh <- cmd.Wait() }()
-		wait := func() (int, error) {
-			err := <-waitCh
-			if err != nil {
-				if ee, ok := err.(*exec.ExitError); ok {
-					return ee.ExitCode(), err
-				}
-				return -1, err
-			}
-			return 0, nil
-		}
-		return &ExecSession{
-			Stdin: master, Stdout: master, Stderr: master,
-			Resize: resize, Wait: wait,
-			Close: func() error { return master.Close() },
-		}, nil
-	}
-	// Non-TTY: plain pipes, routed through startPiped so the parent's
-	// stdout/stderr write ends are closed right after Start — otherwise
-	// io.ReadAll on sess.Stdout blocks forever waiting on an EOF that
-	// only arrives once GC closes the leaked write fds. Mirrors the fix
-	// applied to the docker / lxd / multipass non-TTY Exec paths.
-	stdin, stdout, stderr, err := startPiped(cmd)
+	size := &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)}
+	master, err := pty.StartWithSize(cmd, size)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("virsh console: %w", err)
+	}
+	resize := func(c, r int) error {
+		if c <= 0 || r <= 0 {
+			return nil
+		}
+		return pty.Setsize(master, &pty.Winsize{Cols: uint16(c), Rows: uint16(r)})
 	}
 	waitCh := make(chan error, 1)
 	go func() { waitCh <- cmd.Wait() }()
@@ -298,10 +265,355 @@ func (d *kvm) Exec(ctx context.Context, name string, tty bool, cols, rows int, c
 		return 0, nil
 	}
 	return &ExecSession{
-		Stdin: stdin, Stdout: stdout, Stderr: stderr,
-		Resize: func(int, int) error { return nil },
-		Wait:   wait, Close: func() error { stdin.Close(); stdout.Close(); stderr.Close(); return nil },
+		Stdin: master, Stdout: master, Stderr: master,
+		Resize: resize, Wait: wait,
+		Close: func() error { return master.Close() },
 	}, nil
+}
+
+// guestAgentCommandTimeout bounds one virsh qemu-agent-command round-trip.
+// The guest agent executes commands asynchronously, so guest-exec itself
+// returns quickly; the longer budget covers a busy agent or a momentarily
+// unreachable libvirt socket without pinning the edge goroutine forever.
+const (
+	guestAgentCommandTimeout = 30 * time.Second
+	guestAgentPollInterval   = 100 * time.Millisecond
+	guestAgentFileChunk      = 1 << 20 // 1 MiB per guest-file-* request
+)
+
+// guestAgent sends one QEMU Guest Agent protocol command through libvirt and
+// unwraps the {"return": ...} / {"error": ...} envelope. virsh prints the raw
+// reply on stdout; we locate the JSON object because libvirt may prepend
+// warnings (e.g. "Domain is not running") to it.
+func (d *kvm) guestAgent(ctx context.Context, name string, timeout time.Duration, command any) (json.RawMessage, error) {
+	payload, err := json.Marshal(command)
+	if err != nil {
+		return nil, fmt.Errorf("kvm guest agent request: %w", err)
+	}
+	secs := int(timeout / time.Second)
+	if secs < 1 {
+		secs = 1
+	}
+	out, err := asExec(ctx, "", "virsh", "qemu-agent-command", name, "--timeout", strconv.Itoa(secs), string(payload))
+	if err != nil {
+		return nil, fmt.Errorf("kvm guest agent unavailable (install qemu-guest-agent in the guest and add the org.qemu.guest_agent.0 virtio channel): %w", err)
+	}
+	start := strings.Index(out, "{")
+	end := strings.LastIndex(out, "}")
+	if start < 0 || end < start {
+		return nil, fmt.Errorf("kvm guest agent returned an unrecognized reply: %s", strings.TrimSpace(out))
+	}
+	var envelope struct {
+		Return json.RawMessage `json:"return"`
+		Error  *struct {
+			Class string `json:"class"`
+			Desc  string `json:"desc"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(out[start:end+1]), &envelope); err != nil {
+		return nil, fmt.Errorf("kvm guest agent reply: %w", err)
+	}
+	if envelope.Error != nil {
+		return nil, fmt.Errorf("kvm guest agent: %s: %s", envelope.Error.Class, envelope.Error.Desc)
+	}
+	if len(envelope.Return) == 0 {
+		return nil, fmt.Errorf("kvm guest agent returned no result")
+	}
+	return envelope.Return, nil
+}
+
+// kvmGuestExecStatus is the subset of GuestExecStatus we need.
+type kvmGuestExecStatus struct {
+	Exited       bool   `json:"exited"`
+	ExitCode     *int   `json:"exitcode"`
+	Signal       *int   `json:"signal"`
+	OutData      string `json:"out-data"`
+	ErrData      string `json:"err-data"`
+	OutTruncated bool   `json:"out-truncated"`
+	ErrTruncated bool   `json:"err-truncated"`
+}
+
+// execGuestAgent starts a guest-exec, polls guest-exec-status until the
+// process exits, and exposes the captured streams through ExecSession. The
+// guest agent has no streaming stdin, so Stdin fails closed; callers that
+// need to push bytes (File Manager uploads) use GuestFileAccess instead.
+func (d *kvm) execGuestAgent(ctx context.Context, name string, command []string) (*ExecSession, error) {
+	if len(command) == 0 {
+		command = []string{"/bin/sh"}
+	}
+	raw, err := d.guestAgent(ctx, name, guestAgentCommandTimeout, map[string]any{
+		"execute": "guest-exec",
+		"arguments": map[string]any{
+			"path":           command[0],
+			"arg":            command[1:],
+			"capture-output": true,
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var started struct {
+		PID int `json:"pid"`
+	}
+	if err := json.Unmarshal(raw, &started); err != nil {
+		return nil, fmt.Errorf("kvm guest agent guest-exec: %w", err)
+	}
+	if started.PID <= 0 {
+		return nil, fmt.Errorf("kvm guest agent guest-exec returned an invalid pid")
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	stdoutR, stdoutW := io.Pipe()
+	stderrR, stderrW := io.Pipe()
+	exitCh := make(chan struct{})
+	var (
+		exitCode int
+		waitErr  error
+	)
+	go func() {
+		defer stdoutW.Close()
+		defer stderrW.Close()
+		for {
+			select {
+			case <-runCtx.Done():
+				waitErr = runCtx.Err()
+				close(exitCh)
+				return
+			case <-time.After(guestAgentPollInterval):
+			}
+			raw, err := d.guestAgent(runCtx, name, 10*time.Second, map[string]any{
+				"execute":   "guest-exec-status",
+				"arguments": map[string]any{"pid": started.PID},
+			})
+			if err != nil {
+				waitErr = err
+				close(exitCh)
+				return
+			}
+			var st kvmGuestExecStatus
+			if err := json.Unmarshal(raw, &st); err != nil {
+				waitErr = fmt.Errorf("kvm guest agent guest-exec-status: %w", err)
+				close(exitCh)
+				return
+			}
+			if !st.Exited {
+				continue
+			}
+			if st.OutTruncated || st.ErrTruncated {
+				waitErr = fmt.Errorf("kvm guest agent truncated command output")
+			}
+			switch {
+			case st.ExitCode != nil:
+				exitCode = *st.ExitCode
+			case st.Signal != nil:
+				exitCode = 128 + *st.Signal
+			default:
+				exitCode = -1
+			}
+			// Signal Wait before draining so a caller that never reads the
+			// pipes cannot deadlock it; readers see EOF when the writers
+			// below finish and the deferred closes run.
+			close(exitCh)
+			writeGuestB64(stdoutW, st.OutData)
+			writeGuestB64(stderrW, st.ErrData)
+			return
+		}
+	}()
+
+	return &ExecSession{
+		Stdin:  kvmNoStdin{},
+		Stdout: stdoutR,
+		Stderr: stderrR,
+		Resize: func(int, int) error { return nil },
+		Wait: func() (int, error) {
+			<-exitCh
+			return exitCode, waitErr
+		},
+		Close: func() error {
+			cancel()
+			_ = stdoutR.Close()
+			_ = stderrR.Close()
+			return nil
+		},
+	}, nil
+}
+
+// kvmNoStdin makes the guest-agent limitation explicit rather than silently
+// dropping bytes a caller thinks it sent.
+type kvmNoStdin struct{}
+
+func (kvmNoStdin) Write([]byte) (int, error) {
+	return 0, fmt.Errorf("kvm guest agent exec does not support stdin")
+}
+func (kvmNoStdin) Close() error { return nil }
+
+func writeGuestB64(w io.Writer, s string) {
+	if s == "" {
+		return
+	}
+	b, err := base64.StdEncoding.DecodeString(s)
+	if err != nil {
+		return
+	}
+	_, _ = w.Write(b)
+}
+
+// OpenGuestRead opens a guest file for chunked reads through the guest agent.
+// The File Manager uses this instead of piping `cat` through Exec so files
+// larger than the agent's single-command capture limit still stream fully.
+func (d *kvm) OpenGuestRead(ctx context.Context, name, path string) (io.ReadCloser, error) {
+	raw, err := d.guestAgent(ctx, name, guestAgentCommandTimeout, map[string]any{
+		"execute":   "guest-file-open",
+		"arguments": map[string]any{"path": path, "mode": "r"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var handle int
+	if err := json.Unmarshal(raw, &handle); err != nil {
+		return nil, fmt.Errorf("kvm guest agent guest-file-open: %w", err)
+	}
+	return &kvmGuestFileReader{drv: d, name: name, ctx: ctx, handle: handle}, nil
+}
+
+// OpenGuestWrite opens (truncating) a guest file for chunked writes.
+func (d *kvm) OpenGuestWrite(ctx context.Context, name, path string) (io.WriteCloser, error) {
+	raw, err := d.guestAgent(ctx, name, guestAgentCommandTimeout, map[string]any{
+		"execute":   "guest-file-open",
+		"arguments": map[string]any{"path": path, "mode": "w"},
+	})
+	if err != nil {
+		return nil, err
+	}
+	var handle int
+	if err := json.Unmarshal(raw, &handle); err != nil {
+		return nil, fmt.Errorf("kvm guest agent guest-file-open: %w", err)
+	}
+	return &kvmGuestFileWriter{drv: d, name: name, ctx: ctx, handle: handle}, nil
+}
+
+type kvmGuestFileReader struct {
+	drv    *kvm
+	name   string
+	ctx    context.Context
+	handle int
+	buf    []byte
+	eof    bool
+	closed bool
+}
+
+func (r *kvmGuestFileReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	for {
+		if len(r.buf) > 0 {
+			n := copy(p, r.buf)
+			r.buf = r.buf[n:]
+			return n, nil
+		}
+		if r.eof {
+			return 0, io.EOF
+		}
+		raw, err := r.drv.guestAgent(r.ctx, r.name, guestAgentCommandTimeout, map[string]any{
+			"execute":   "guest-file-read",
+			"arguments": map[string]any{"handle": r.handle, "count": guestAgentFileChunk},
+		})
+		if err != nil {
+			return 0, err
+		}
+		var res struct {
+			Count  int    `json:"count"`
+			BufB64 string `json:"buf-b64"`
+			EOF    bool   `json:"eof"`
+		}
+		if err := json.Unmarshal(raw, &res); err != nil {
+			return 0, fmt.Errorf("kvm guest agent guest-file-read: %w", err)
+		}
+		r.eof = res.EOF
+		if res.BufB64 == "" {
+			if r.eof {
+				return 0, io.EOF
+			}
+			return 0, io.ErrUnexpectedEOF
+		}
+		data, err := base64.StdEncoding.DecodeString(res.BufB64)
+		if err != nil {
+			return 0, fmt.Errorf("kvm guest agent guest-file-read: %w", err)
+		}
+		if res.Count > 0 && int(res.Count) < len(data) {
+			data = data[:res.Count]
+		}
+		r.buf = data
+	}
+}
+
+func (r *kvmGuestFileReader) Close() error {
+	if r.closed {
+		return nil
+	}
+	r.closed = true
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := r.drv.guestAgent(ctx, r.name, 10*time.Second, map[string]any{
+		"execute":   "guest-file-close",
+		"arguments": map[string]any{"handle": r.handle},
+	})
+	return err
+}
+
+type kvmGuestFileWriter struct {
+	drv    *kvm
+	name   string
+	ctx    context.Context
+	handle int
+	closed bool
+}
+
+func (w *kvmGuestFileWriter) Write(p []byte) (int, error) {
+	total := 0
+	for len(p) > 0 {
+		n := len(p)
+		if n > guestAgentFileChunk {
+			n = guestAgentFileChunk
+		}
+		raw, err := w.drv.guestAgent(w.ctx, w.name, guestAgentCommandTimeout, map[string]any{
+			"execute": "guest-file-write",
+			"arguments": map[string]any{
+				"handle":  w.handle,
+				"buf-b64": base64.StdEncoding.EncodeToString(p[:n]),
+			},
+		})
+		if err != nil {
+			return total, err
+		}
+		var res struct {
+			Count int `json:"count"`
+		}
+		if err := json.Unmarshal(raw, &res); err != nil {
+			return total, fmt.Errorf("kvm guest agent guest-file-write: %w", err)
+		}
+		if res.Count <= 0 {
+			return total, io.ErrShortWrite
+		}
+		total += res.Count
+		p = p[res.Count:]
+	}
+	return total, nil
+}
+
+func (w *kvmGuestFileWriter) Close() error {
+	if w.closed {
+		return nil
+	}
+	w.closed = true
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := w.drv.guestAgent(ctx, w.name, 10*time.Second, map[string]any{
+		"execute":   "guest-file-close",
+		"arguments": map[string]any{"handle": w.handle},
+	})
+	return err
 }
 
 // Runner gathers host-visible VM metrics via `virsh`. KVM guests don't expose
@@ -315,6 +627,13 @@ func (d *kvm) UpdatePorts(ctx context.Context, name string, allocs []PortAllocat
 func (d *kvm) Runner(ctx context.Context, name string) (metrics, processes, ports, info string, err error) {
 	if err := binMissing("virsh"); err != nil {
 		return "{}", "[]", "[]", "{}", err
+	}
+
+	// Prefer the QEMU guest agent: /proc inside the VM gives real CPU,
+	// memory, process and listening-socket data. Fall back to libvirt's
+	// host-side counters when the agent is not installed or connected.
+	if m, p, po, i, gerr := gatherViaShell(ctx, name, d); gerr == nil && normalizeJSON(m) != "" {
+		return m, p, po, i, nil
 	}
 
 	var memUsed, memTotal int64
