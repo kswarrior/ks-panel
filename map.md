@@ -106,7 +106,7 @@ Role: small Go agent that runs ON each node/host. Panel calls it; it executes dr
 * `edge/backend/internal/config/` — JSON config load + defaults + validation.
 * `edge/backend/internal/drivers/` — Virtualization drivers (docker, kvm, lxd, multipass) + registry + inspect helpers. Add a new hypervisor here.
 * `edge/backend/internal/exec/` + `internal/execrpc/` + `internal/execstage/` + `internal/hostexec/` — One-shot exec inside container vs on host filesystem + shared env/file-staging builder.
-* `edge/backend/internal/files/` + `internal/sftp/` — File read/write/list + SFTP.
+* `edge/backend/internal/files/` + `internal/sftp/` — File read/write/list/stat/search, monolithic folder download (tar.gz), disk usage, atomic staged writes, archive/extract (sync + cancellable async jobs), host-path fast path; plus SFTP.
 * `edge/backend/internal/pageaction/` — Executes instance-page allow-listed actions (shell/read_file/write_file/list_files/docker/kvm/lxd). Called by panel `handlers/instance_page_handler` via `internal/edge/`.
 * `edge/backend/internal/lifecycle/` + `internal/install/` + `internal/snapshot/` — Create/start/stop/delete, install steps, snapshots.
 * `edge/backend/internal/inspect/` + `internal/ports/` + `internal/telemetry/` + `internal/health/` + `internal/heartbeat/` — Live processes/metrics/ports, telemetry push, health + heartbeat endpoints.
