@@ -113,19 +113,19 @@ const InfoTile: React.FC<{
   const body = (
     <>
       <div
-        className="shrink-0 w-10 h-10 rounded-lg flex items-center justify-center border border-white/10 bg-white/[0.03]"
+        className="shrink-0 w-10 h-10 rounded-lg flex items-center justify-center border border-white/10 bg-white/5"
         style={{ color: accent }}
         aria-hidden="true"
       >
         {icon}
       </div>
       <div className="min-w-0 flex-1">
-        <div className="text-[17px] font-semibold text-white leading-tight truncate">{value}</div>
-        <div className="text-[11px] uppercase tracking-wide text-gray-500 mt-0.5">{label}</div>
-        {hint && <div className="text-[11px] text-gray-500 truncate mt-0.5" title={hint}>{hint}</div>}
+        <div style={{ color: 'var(--ks-text-heading)', fontSize: '17px', fontWeight: '600', lineHeight: '1.2' }} className="truncate">{value}</div>
+        <div style={{ color: 'var(--ks-text-body)', opacity: 0.65, fontSize: '11px', textTransform: 'uppercase', letterSpacing: '0.05em', marginTop: '6px' }}>{label}</div>
+        {hint && <div style={{ color: 'var(--ks-text-body)', opacity: 0.65, fontSize: '11px', marginTop: '6px' }} className="truncate" title={hint}>{hint}</div>}
       </div>
       {onClick && (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 shrink-0 text-gray-600" aria-hidden="true"><path d="M9 18l6-6-6-6" /></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 shrink-0" style={{ color: 'var(--ks-muted)' }} aria-hidden="true"><path d="M9 18l6-6-6-6" /></svg>
       )}
     </>
   );
