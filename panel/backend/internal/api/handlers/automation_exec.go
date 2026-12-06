@@ -369,15 +369,27 @@ func fireStepsJob(fctx AutomationFireCtx) (AutomationFireResult, error) {
 		var res AutomationFireResult
 		for attempt := 1; attempt <= maxAttempts; attempt++ {
 			sk := models.NormalizeAutomationKind(st.Kind)
+			var ferr error
 			switch sk {
 			case models.AutomationKindPower:
-				res, _ = firePowerJob(fctx, st.Payload)
+				res, ferr = firePowerJob(fctx, st.Payload)
 			case models.AutomationKindAction:
-				res, _ = fireActionJob(fctx, st.Payload)
+				res, ferr = fireActionJob(fctx, st.Payload)
 			case models.AutomationKindBackup:
-				res, _ = fireBackupJob(fctx, st.Payload)
+				res, ferr = fireBackupJob(fctx, st.Payload)
 			default:
-				res, _ = fireShellCommand(fctx, st.Command, stepTimeout)
+				res, ferr = fireShellCommand(fctx, st.Command, stepTimeout)
+			}
+			if ferr != nil {
+				// A per-step denial (e.g. the template toggled off a power
+				// op or template actions) must fail the step, never fall
+				// through as an empty success result.
+				if res.Error == "" {
+					res.Error = ferr.Error()
+				}
+				if res.ExitCode == 0 {
+					res.ExitCode = -1
+				}
 			}
 			task.Attempts = attempt
 			task.ExitCode = res.ExitCode
