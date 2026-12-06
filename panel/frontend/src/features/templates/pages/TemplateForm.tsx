@@ -640,11 +640,7 @@ const TemplateForm: React.FC = () => {
                   <span className="block text-sm font-medium text-gray-300 mb-1 ks-label">Image</span>
                   <p className="text-xs text-emerald-400 border border-emerald-700/30 bg-emerald-950/20 rounded px-3 py-2">Host templates need no image — the service runs directly on the edge host.</p>
                 </div>
-              ) : (
-                <p className="text-xs text-gray-500 border border-dashed border-white/10 rounded-md px-3 py-2">
-                  Image and additional runtimes are configured in <strong>Section B · Infra &amp; Environment</strong>.
-                </p>
-              )}
+              ) : null}
               <GlassField label="Category" htmlFor="category">
                 <TagPicker value={form.category} options={['game', 'web', 'database', 'proxy', 'bot', 'other']} placeholder="game" onChange={(v) => setForm({ ...form, category: v })} onAdd={(v) => setForm({ ...form, category: v })} onDelete={() => setForm({ ...form, category: '' })} />
               </GlassField>
