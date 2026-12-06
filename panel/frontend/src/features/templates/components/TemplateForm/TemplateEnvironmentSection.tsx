@@ -19,6 +19,12 @@ export interface EnvironmentSectionProps {
   image: string;
   kind: DriverKind;
   onImageChange?: (value: string) => void;
+  // Multi-image
+  images: TemplateImage[];
+  onImageUpdate: (i: number, patch: Partial<TemplateImage>) => void;
+  onImageAdd: () => void;
+  onImageDelete: (i: number) => void;
+  onImageDefault: (i: number) => void;
   // Ports
   ports: PortMappingInput[];
   onPortUpdate: (i: number, patch: Partial<PortMappingInput>) => void;
@@ -46,6 +52,11 @@ export const TemplateEnvironmentSection: React.FC<EnvironmentSectionProps> = ({
   image,
   kind,
   onImageChange,
+  images,
+  onImageUpdate,
+  onImageAdd,
+  onImageDelete,
+  onImageDefault,
   ports,
   onPortUpdate,
   onPortAdd,
