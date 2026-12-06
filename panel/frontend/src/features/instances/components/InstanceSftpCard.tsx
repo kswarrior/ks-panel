@@ -214,9 +214,17 @@ const InstanceSftpCard: React.FC<Props> = ({ instanceId }) => {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-heading)' }}>SFTP access</h2>
-        {!info.enabled && (
-          <span className="ks-badge" style={{ color: 'var(--ks-bad)' }}>Suspended — auth blocked</span>
-        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          {!info.enabled && (
+            <span className="ks-badge" style={{ color: 'var(--ks-bad)' }}>Suspended — auth blocked</span>
+          )}
+          {canEdit && (
+            <>
+              <button type="button" onClick={handleRotate} disabled={busy} className="px-3 py-1.5 rounded-md text-sm border border-white/10 bg-white/5 text-white disabled:opacity-50">Rotate</button>
+              <button type="button" onClick={handleDisable} disabled={busy} className="px-3 py-1.5 rounded-md text-sm bg-red-800 text-white hover:bg-red-700 disabled:opacity-50">Disable</button>
+            </>
+          )}
+        </div>
       </div>
 
       <div className="glass-card rounded-xl p-6 space-y-4">
@@ -319,12 +327,6 @@ const InstanceSftpCard: React.FC<Props> = ({ instanceId }) => {
             <button type="button" onClick={() => setShowPassword(false)} className="px-3 py-1.5 rounded-md text-sm border border-white/10 bg-white/5 text-white">Hide</button>
           ) : (
             <button type="button" onClick={handleReveal} disabled={busy} className="px-3 py-1.5 rounded-md text-sm border border-white/10 bg-white/5 text-white disabled:opacity-50">Reveal password</button>
-          )}
-          {canEdit && (
-            <>
-              <button type="button" onClick={handleRotate} disabled={busy} className="px-3 py-1.5 rounded-md text-sm border border-white/10 bg-white/5 text-white disabled:opacity-50">Rotate</button>
-              <button type="button" onClick={handleDisable} disabled={busy} className="px-3 py-1.5 rounded-md text-sm bg-red-800 text-white hover:bg-red-700 disabled:opacity-50">Disable</button>
-            </>
           )}
         </div>
         {!canEdit && (

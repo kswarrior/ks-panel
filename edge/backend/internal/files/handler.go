@@ -27,6 +27,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -38,6 +39,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/example/ksedge/internal/drivers"
 )
 
 // writeOps is the set of ops that require a request body. The dispatcher
@@ -118,8 +121,9 @@ func Handler(token string) http.Handler {
 			hostInstanceDispatcher(w, r, op, name, path)
 			return
 		}
-		if kind != "docker" {
-			http.Error(w, "file manager only supports docker and host instances today", http.StatusBadRequest)
+		drv, ok := drivers.Registry[kind]
+		if !ok {
+			http.Error(w, "unsupported instance kind: "+kind, http.StatusBadRequest)
 			return
 		}
 
@@ -151,33 +155,34 @@ func Handler(token string) http.Handler {
 			}
 		}
 
+		ex := workloadExec{drv: drv, name: name}
 		switch op {
 		case "list", "":
-			listDockerDir(ctx, w, name, path)
+			listWorkloadDir(ctx, w, ex, path)
 		case "read":
-			readDockerFile(ctx, w, name, path)
+			readWorkloadFile(ctx, w, drv, name, path)
 		case "stat":
-			statDockerPath(ctx, w, name, path)
+			statWorkloadPath(ctx, w, ex, path)
 		case "search":
-			searchDocker(ctx, w, name, path, searchQuery(r), searchLimit(r))
+			searchWorkload(ctx, w, ex, path, searchQuery(r), searchLimit(r))
 		case "write":
-			writeDockerFile(ctx, w, r, name, path)
+			writeWorkloadFile(ctx, w, r, drv, name, path)
 		case "upload":
-			uploadDockerFile(ctx, w, r, name, path)
+			writeWorkloadFile(ctx, w, r, drv, name, path)
 		case "mkdir":
-			mkdirDocker(ctx, w, name, path)
+			mkdirWorkload(ctx, w, ex, path)
 		case "rename":
-			renameDocker(ctx, w, r, name, path, q.Get("to"))
+			renameWorkload(ctx, w, r, ex, path, q.Get("to"))
 		case "copy":
-			copyDocker(ctx, w, r, name, path, q.Get("to"))
+			copyWorkload(ctx, w, r, ex, path, q.Get("to"))
 		case "archive":
-			archiveDocker(ctx, w, r, name, path, q.Get("to"))
+			archiveWorkload(ctx, w, r, ex, path, q.Get("to"))
 		case "extract":
-			extractDocker(ctx, w, r, name, path, q.Get("to"))
+			extractWorkload(ctx, w, r, ex, path, q.Get("to"))
 		case "delete":
-			deleteDocker(ctx, w, name, path)
+			deleteWorkload(ctx, w, ex, path)
 		case "chmod":
-			chmodDocker(ctx, w, name, path, q.Get("mode"))
+			chmodWorkload(ctx, w, ex, path, q.Get("mode"))
 		default:
 			http.Error(w, "unknown op: "+op, http.StatusBadRequest)
 		}
