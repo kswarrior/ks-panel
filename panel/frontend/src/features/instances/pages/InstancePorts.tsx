@@ -197,6 +197,15 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          <select
+            value={viewMode}
+            onChange={(e) => setViewMode(e.target.value as 'mappings' | 'sockets')}
+            className="glass-field w-auto max-w-xs font-mono text-sm"
+            aria-label="Ports view"
+          >
+            <option value="mappings">Host → container mappings</option>
+            <option value="sockets">Listening sockets</option>
+          </select>
           <button type="button" onClick={() => void load()} disabled={loading || saving} className={btnGhost} aria-label={loading ? 'Refreshing…' : 'Refresh'}>
             {loading ? 'Refreshing…' : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M21 12a9 9 0 0 1 9 9 9.75 9.75 0 0 1 6.74-2.74L21 16"/><path d="M16 3h5v5"/></svg>}
           </button>
@@ -211,15 +220,6 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             </button>
           )}
-          <select
-            value={viewMode}
-            onChange={(e) => setViewMode(e.target.value as 'mappings' | 'sockets')}
-            className="glass-field w-auto max-w-xs font-mono text-sm"
-            aria-label="Ports view"
-          >
-            <option value="mappings">Host → container mappings</option>
-            <option value="sockets">Listening sockets</option>
-          </select>
         </div>
       </div>
 
