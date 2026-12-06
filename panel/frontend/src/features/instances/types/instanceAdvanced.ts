@@ -23,7 +23,7 @@ export interface SecretUpsert {
   description?: string;
 }
 
-export type AutomationKind = 'shell' | 'power' | 'action';
+export type AutomationKind = 'shell' | 'power' | 'action' | 'backup';
 
 /** Step condition, GitHub-Actions style: success = run only when every
  * previous step succeeded (default); failure = run only when a previous
@@ -37,7 +37,26 @@ export interface AutomationStep {
   payload?: string;
   if?: AutomationStepIf;
   timeout_sec?: number;
+  /** Wait before this step runs (0 = immediately). */
+  delay_sec?: number;
+  /** Per-step retries (0 = one attempt). */
+  retries?: number;
+  retry_delay_sec?: number;
+  /** Stop the remaining plan when this step fails (default false keeps
+   * GitHub-style if-gating for existing jobs). */
+  abort_on_failure?: boolean;
 }
+
+export type AutomationOverlapPolicy = 'skip' | 'allow';
+
+export type AutomationRunStatus =
+  | 'pending'
+  | 'running'
+  | 'retrying'
+  | 'success'
+  | 'failed'
+  | 'cancelled'
+  | 'skipped';
 
 export interface Automation {
   id: number;
@@ -58,6 +77,14 @@ export interface Automation {
   /** Ordered multi-step plan (empty = legacy single-shot: the top-level
    * kind/payload/command fire once). */
   steps?: AutomationStep[];
+  /** IANA timezone for schedule evaluation ('' = panel local time). */
+  timezone?: string;
+  /** Temporarily suspend the cron arming without disabling the job. */
+  paused?: boolean;
+  /** Whole-job retry policy after a failed attempt. */
+  max_retries?: number;
+  retry_delay_sec?: number;
+  overlap_policy?: AutomationOverlapPolicy;
   last_run_at?: string;
   next_run_at?: string;
   created_at: string;
@@ -74,19 +101,46 @@ export interface AutomationUpsert {
   secret_refs?: string[];
   timeout_sec?: number;
   steps?: AutomationStep[];
+  timezone?: string;
+  paused?: boolean;
+  max_retries?: number;
+  retry_delay_sec?: number;
+  overlap_policy?: AutomationOverlapPolicy;
+}
+
+export interface AutomationTaskResult {
+  index: number;
+  name: string;
+  kind: AutomationKind;
+  status: 'success' | 'failed' | 'skipped' | 'cancelled';
+  attempts: number;
+  exit_code: number;
+  duration_ms: number;
+  stdout?: string;
+  stderr?: string;
+  error?: string;
+  skipped_reason?: string;
 }
 
 export interface AutomationRun {
   id: number;
+  execution_id?: string;
   job_id: number;
   instance_id: number;
   trigger: 'schedule' | 'manual';
   command: string;
+  /** Empty on legacy rows = success (historical meaning). */
+  status?: AutomationRunStatus;
+  attempt?: number;
+  max_attempts?: number;
+  scheduled_for?: string;
   stdout: string;
   stderr: string;
   exit_code: number;
   duration_ms: number;
   error?: string;
+  steps?: AutomationTaskResult[];
+  cancel_requested?: boolean;
   started_at: string;
   finished_at?: string;
 }
@@ -94,10 +148,20 @@ export interface AutomationRun {
 /** Result of a manual "Run now" trigger. Mirrors the backend response. */
 export interface AutomationRunResult {
   run_id: number;
+  status?: AutomationRunStatus;
   exit_code: number;
   duration_ms: number;
   stdout: string;
   stderr: string;
+  error?: string;
+}
+
+export interface AutomationSchedulePreview {
+  valid: boolean;
+  description?: string;
+  next?: string[];
+  timezone?: string;
+  on_demand?: boolean;
   error?: string;
 }
 

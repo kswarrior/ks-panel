@@ -6,6 +6,8 @@ import type {
   AutomationUpsert,
   AutomationRun,
   AutomationRunResult,
+  AutomationSchedulePreview,
+  AutomationRunStatus,
   InstanceSnapshot,
   InstanceAuditRow,
   ProcessRow,
@@ -70,13 +72,61 @@ export async function deleteAutomation(instanceId: number, jobId: number): Promi
   await client.delete(`${base(instanceId)}/automation/${jobId}`);
 }
 
+export interface AutomationRunFilters {
+  limit?: number;
+  offset?: number;
+  job_id?: number;
+  status?: AutomationRunStatus | '';
+  trigger?: 'schedule' | 'manual' | '';
+  q?: string;
+  from?: string;
+  to?: string;
+}
+
 export async function listAutomationRuns(
   instanceId: number,
-  limit?: number,
+  filters?: number | AutomationRunFilters,
 ): Promise<AutomationRun[]> {
-  const qs = limit ? `?limit=${limit}` : '';
+  const f: AutomationRunFilters = typeof filters === 'number' ? { limit: filters } : (filters ?? {});
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(f)) {
+    if (value !== undefined && value !== null && String(value) !== '') {
+      params.set(key, String(value));
+    }
+  }
+  const qs = params.toString();
   const res = await client.get<AutomationRun[]>(
-    `${base(instanceId)}/automation/runs${qs}`,
+    `${base(instanceId)}/automation/runs${qs ? `?${qs}` : ''}`,
+  );
+  return res.data;
+}
+
+export async function getAutomationRun(instanceId: number, runId: number): Promise<AutomationRun> {
+  const res = await client.get<AutomationRun>(`${base(instanceId)}/automation/runs/${runId}`);
+  return res.data;
+}
+
+export async function cancelAutomationRun(instanceId: number, runId: number): Promise<void> {
+  await client.post(`${base(instanceId)}/automation/runs/${runId}/cancel`);
+}
+
+export async function pauseAutomation(instanceId: number, jobId: number): Promise<void> {
+  await client.post(`${base(instanceId)}/automation/${jobId}/pause`);
+}
+
+export async function resumeAutomation(instanceId: number, jobId: number): Promise<void> {
+  await client.post(`${base(instanceId)}/automation/${jobId}/resume`);
+}
+
+export async function validateAutomationSchedule(
+  instanceId: number,
+  schedule: string,
+  timezone: string,
+  count = 3,
+): Promise<AutomationSchedulePreview> {
+  const res = await client.post<AutomationSchedulePreview>(
+    `${base(instanceId)}/automation/validate`,
+    { schedule, timezone, count },
   );
   return res.data;
 }
