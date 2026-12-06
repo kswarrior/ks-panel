@@ -689,12 +689,20 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [escTab, setEscTab] = useState(true);
+  const [isMobile, setIsMobile] = useState(false);
   const nextId = useRef(2);
   const handles = useRef<Record<number, TerminalPaneHandle | null>>({});
   const active = tabs.find((t) => t.id === activeId) ?? tabs[0];
   const handle = () => handles.current[active?.id ?? 0];
   const status = statuses[active?.id ?? 0] ?? 'connecting';
   const meta = STATUS_META[status];
+
+  useEffect(() => {
+    const check = () => setIsMobile(window.innerWidth < 768);
+    check();
+    window.addEventListener('resize', check);
+    return () => window.removeEventListener('resize', check);
+  }, []);
 
   const addTab = useCallback(() => {
     const id = nextId.current++;
