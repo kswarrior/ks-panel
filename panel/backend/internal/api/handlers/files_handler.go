@@ -449,8 +449,16 @@ httpFallback:
 	}
 
 	edgeTimeout := 5 * time.Minute
-	if op == "download" {
+	switch op {
+	case "download", "upload", "write":
+		// Browser transfers are unbounded on the axios side (timeout: 0) and
+		// the edge allows 30 minutes for upload/write and 60 for download.
+		// The panel hop must not be the shortest timeout in that chain.
 		edgeTimeout = 60 * time.Minute
+	case "archive", "extract", "copy":
+		// Sync variants of the archive ops walk whole trees on the edge under
+		// a 10-minute budget; async jobs are polled via op=job instead.
+		edgeTimeout = 15 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), edgeTimeout)
 	defer cancel()
