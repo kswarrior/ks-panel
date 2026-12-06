@@ -145,7 +145,6 @@ export const TemplateEnvironmentSection: React.FC<EnvironmentSectionProps> = ({
             onImageAdd={onImageAdd}
             onImageDelete={onImageDelete}
             onImageDefault={onImageDefault}
-            sectionCls={sectionCls}
             labelCls={labelCls}
             monoCls={monoCls}
             addBtn={addBtn}
