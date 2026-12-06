@@ -220,6 +220,8 @@ export interface Advanced {
   // Terminal binding for the Startup command's main-process terminal
   // (attach-by-ID, like actions[].terminal_id). Empty = no terminal.
   startup_terminal_id: string;
+  // Startup timeout in seconds (0 = no timeout).
+  startup_timeout: string;
   stop_command: string;
   stop_signal: string;
   working_dir: string;
@@ -462,6 +464,7 @@ export function emptyEditor(): EditorState {
     advanced: {
       startup_command: '',
       startup_terminal_id: '',
+      startup_timeout: '',
       stop_command: '',
       stop_signal: '',
       working_dir: '',
