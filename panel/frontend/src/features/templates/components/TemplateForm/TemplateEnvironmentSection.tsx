@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { glassFieldClass } from '@/shared/components/ui/Field';
-import type { PortMapping, Mount, ResourceLimits, FeatureCaps, DriverKind } from '@/features/templates/types/templateForm';
+import type { PortMapping, Mount, ResourceLimits, FeatureCaps, DriverKind, TemplateImage } from '@/features/templates/types/templateForm';
+import { TemplateImagesSection } from './TemplateImagesSection';
 
 export interface PortMappingInput {
   host: string;
