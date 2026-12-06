@@ -302,24 +302,33 @@ func ListAutomationHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 type automationStepRequest struct {
-	Name       string `json:"name"`
-	Kind       string `json:"kind"`
-	Command    string `json:"command"`
-	Payload    string `json:"payload"`
-	If         string `json:"if"`
-	TimeoutSec int    `json:"timeout_sec"`
+	Name           string `json:"name"`
+	Kind           string `json:"kind"`
+	Command        string `json:"command"`
+	Payload        string `json:"payload"`
+	If             string `json:"if"`
+	TimeoutSec     int    `json:"timeout_sec"`
+	DelaySec       int    `json:"delay_sec"`
+	Retries        int    `json:"retries"`
+	RetryDelaySec  int    `json:"retry_delay_sec"`
+	AbortOnFailure bool   `json:"abort_on_failure"`
 }
 
 type automationUpsertRequest struct {
-	Name       string                  `json:"name"`
-	Command    string                  `json:"command"`
-	Kind       string                  `json:"kind"`
-	Payload    string                  `json:"payload"`
-	Schedule   string                  `json:"schedule"`
-	Enabled    bool                    `json:"enabled"`
-	SecretRefs []string                `json:"secret_refs"`
-	TimeoutSec int                     `json:"timeout_sec"`
-	Steps      []automationStepRequest `json:"steps"`
+	Name          string                  `json:"name"`
+	Command       string                  `json:"command"`
+	Kind          string                  `json:"kind"`
+	Payload       string                  `json:"payload"`
+	Schedule      string                  `json:"schedule"`
+	Enabled       bool                    `json:"enabled"`
+	Paused        bool                    `json:"paused"`
+	SecretRefs    []string                `json:"secret_refs"`
+	TimeoutSec    int                     `json:"timeout_sec"`
+	Steps         []automationStepRequest `json:"steps"`
+	Timezone      string                  `json:"timezone"`
+	MaxRetries    int                     `json:"max_retries"`
+	RetryDelaySec int                     `json:"retry_delay_sec"`
+	OverlapPolicy string                  `json:"overlap_policy"`
 }
 
 // validateAutomationUpsert enforces the per-kind payload shape and the
@@ -352,10 +361,28 @@ func validateAutomationUpsert(con *sql.DB, instanceID int64, req automationUpser
 		if req.Payload == "" && !hasSteps {
 			return "", http.StatusBadRequest, "action id is required for action jobs"
 		}
+	case models.AutomationKindBackup:
+		if len(req.Payload) > 64 {
+			return "", http.StatusBadRequest, "backup label too long (max 64)"
+		}
 	default:
 		if req.Command == "" && !hasSteps {
 			return "", http.StatusBadRequest, "command is required for shell jobs"
 		}
+	}
+	if req.Timezone != "" {
+		if _, err := cron.ResolveLocation(req.Timezone); err != nil {
+			return "", http.StatusBadRequest, err.Error()
+		}
+	}
+	if req.MaxRetries < 0 || req.MaxRetries > 10 {
+		return "", http.StatusBadRequest, "max_retries must be 0-10"
+	}
+	if req.RetryDelaySec < 0 || req.RetryDelaySec > 3600 {
+		return "", http.StatusBadRequest, "retry_delay_sec must be 0-3600"
+	}
+	if req.OverlapPolicy != "" && req.OverlapPolicy != models.AutomationOverlapSkip && req.OverlapPolicy != models.AutomationOverlapAllow {
+		return "", http.StatusBadRequest, "overlap_policy must be skip or allow"
 	}
 	inst, err := repository.NewInstanceRepository(con).Get(instanceID)
 	if err != nil {
@@ -414,6 +441,10 @@ func validateAutomationUpsert(con *sql.DB, instanceID int64, req automationUpser
 				return "", http.StatusBadRequest, fmt.Sprintf("step %d: action id is required for action steps", i+1)
 			}
 			actionIDs = append(actionIDs, st.Payload)
+		case models.AutomationKindBackup:
+			if len(st.Payload) > 64 {
+				return "", http.StatusBadRequest, fmt.Sprintf("step %d: backup label too long (max 64)", i+1)
+			}
 		default:
 			if st.Command == "" {
 				return "", http.StatusBadRequest, fmt.Sprintf("step %d: command is required for shell steps", i+1)
@@ -421,6 +452,15 @@ func validateAutomationUpsert(con *sql.DB, instanceID int64, req automationUpser
 		}
 		if st.TimeoutSec > maxTimeout {
 			return "", http.StatusBadRequest, fmt.Sprintf("step %d: timeout %ds exceeds template maximum %ds", i+1, st.TimeoutSec, maxTimeout)
+		}
+		if st.DelaySec < 0 || st.DelaySec > 3600 {
+			return "", http.StatusBadRequest, fmt.Sprintf("step %d: delay must be 0-3600s", i+1)
+		}
+		if st.Retries < 0 || st.Retries > 10 {
+			return "", http.StatusBadRequest, fmt.Sprintf("step %d: retries must be 0-10", i+1)
+		}
+		if st.RetryDelaySec < 0 || st.RetryDelaySec > 3600 {
+			return "", http.StatusBadRequest, fmt.Sprintf("step %d: retry delay must be 0-3600s", i+1)
 		}
 	}
 	if kind == models.AutomationKindAction || len(actionIDs) > 0 {
@@ -462,12 +502,16 @@ func automationStepsToModel(in []automationStepRequest) []models.AutomationStep 
 	out := make([]models.AutomationStep, 0, len(in))
 	for _, st := range in {
 		out = append(out, models.AutomationStep{
-			Name:       st.Name,
-			Kind:       models.NormalizeAutomationKind(st.Kind),
-			Command:    st.Command,
-			Payload:    st.Payload,
-			If:         models.NormalizeAutomationIf(st.If),
-			TimeoutSec: st.TimeoutSec,
+			Name:           st.Name,
+			Kind:           models.NormalizeAutomationKind(st.Kind),
+			Command:        st.Command,
+			Payload:        st.Payload,
+			If:             models.NormalizeAutomationIf(st.If),
+			TimeoutSec:     st.TimeoutSec,
+			DelaySec:       st.DelaySec,
+			Retries:        st.Retries,
+			RetryDelaySec:  st.RetryDelaySec,
+			AbortOnFailure: st.AbortOnFailure,
 		})
 	}
 	return out
@@ -517,15 +561,18 @@ func CreateAutomationHandler(w http.ResponseWriter, r *http.Request) {
 	jobID, err := repo.Create(repository.AutomationUpsertInput{
 		InstanceID: id, Name: req.Name, Command: req.Command, Kind: kind, Payload: req.Payload,
 		Schedule: req.Schedule, Enabled: req.Enabled, SecretRefs: req.SecretRefs, TimeoutSec: req.TimeoutSec,
-		Steps: automationStepsToModel(req.Steps),
+		Steps: automationStepsToModel(req.Steps), Timezone: req.Timezone, Paused: req.Paused,
+		MaxRetries: req.MaxRetries, RetryDelaySec: req.RetryDelaySec, OverlapPolicy: req.OverlapPolicy,
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	// Pre-arm next_run_at so the scheduler picks it up on the next minute.
-	if req.Schedule != "" && req.Enabled {
-		next := cronNext(req.Schedule, time.Now())
+	// Paused jobs keep a null next_run_at and are invisible to Due until
+	// resumed.
+	if req.Schedule != "" && req.Enabled && !req.Paused {
+		next := cronNextIn(req.Schedule, req.Timezone, time.Now())
 		_ = repo.ScheduleNext(jobID, next)
 	}
 	auditInst(r, id, "automation.create", fmt.Sprintf("created %s job %q (%s)", kind, req.Name, scheduleLabel(req.Schedule)))
@@ -588,13 +635,14 @@ func UpdateAutomationHandler(w http.ResponseWriter, r *http.Request) {
 	if err := repo.Update(jobID, repository.AutomationUpsertInput{
 		InstanceID: id, Name: req.Name, Command: req.Command, Kind: kind, Payload: req.Payload,
 		Schedule: req.Schedule, Enabled: req.Enabled, SecretRefs: req.SecretRefs, TimeoutSec: req.TimeoutSec,
-		Steps: automationStepsToModel(req.Steps),
+		Steps: automationStepsToModel(req.Steps), Timezone: req.Timezone, Paused: req.Paused,
+		MaxRetries: req.MaxRetries, RetryDelaySec: req.RetryDelaySec, OverlapPolicy: req.OverlapPolicy,
 	}); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if req.Schedule != "" && req.Enabled {
-		_ = repo.ScheduleNext(jobID, cronNext(req.Schedule, time.Now()))
+	if req.Schedule != "" && req.Enabled && !req.Paused {
+		_ = repo.ScheduleNext(jobID, cronNextIn(req.Schedule, req.Timezone, time.Now()))
 	}
 	auditInst(r, id, "automation.update", fmt.Sprintf("updated %s job %q", kind, req.Name))
 	w.WriteHeader(http.StatusNoContent)
@@ -744,17 +792,20 @@ func TriggerRunHandler(w http.ResponseWriter, r *http.Request) {
 // — MarkRan/ScheduleNext persist zero as year-1, which Due matches on
 // every tick (per-minute refire loop). Mirrors scheduler.nextRun.
 func cronNext(schedule string, from time.Time) time.Time {
+	return cronNextIn(schedule, "", from)
+}
+
+// cronNextIn evaluates a schedule in the job's timezone (empty = panel
+// local, preserving legacy behaviour).
+func cronNextIn(schedule, timezone string, from time.Time) time.Time {
 	if schedule == "" {
 		return time.Time{}
 	}
-	s, err := cron.Parse(schedule)
-	if err != nil {
+	n, err := cron.NextIn(schedule, timezone, from)
+	if err != nil || n.IsZero() {
 		return from.AddDate(100, 0, 0)
 	}
-	if n := s.Next(from); !n.IsZero() {
-		return n
-	}
-	return from.AddDate(100, 0, 0)
+	return n
 }
 
 // scheduleLabel renders a friendly readout of a cron expression for audit
