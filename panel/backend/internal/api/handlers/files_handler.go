@@ -59,7 +59,7 @@ type sqlDB = *sql.DB
 // large server.jar; here we keep a longer-but-bounded client so we never
 // hold a connection forever.
 var filesProxyHTTPClient = &http.Client{
-	Timeout: 10 * time.Minute,
+	Timeout: 60 * time.Minute,
 }
 
 // tlsServerNameFiles strips the port from an address for SNI (mirrors edge.Client helper).
@@ -80,7 +80,7 @@ func httpClientForNode(node *models.Node) *http.Client {
 		return filesProxyHTTPClient
 	}
 	return &http.Client{
-		Timeout: 10 * time.Minute,
+		Timeout: 60 * time.Minute,
 		Transport: &http.Transport{
 			TLSClientConfig: &tls.Config{
 				ServerName:         tlsServerNameFiles(node.Address),
@@ -98,6 +98,7 @@ var supportedFileOps = map[string]bool{
 	"write": true, "upload": true, "mkdir": true,
 	"rename": true, "delete": true, "chmod": true,
 	"copy": true, "archive": true, "extract": true,
+	"download": true, "usage": true, "job": true, "jobcancel": true,
 }
 
 // InstanceFilesHandler proxies ?op=… queries to the edge. Bound at
@@ -128,7 +129,7 @@ func InstanceFilesHandler(w http.ResponseWriter, r *http.Request) {
 	// plain-text files (e.g. eula.txt) come back labelled JSON, which the SPA
 	// then tried to res.json() into a SyntaxError.
 	ct := ""
-	if op == "list" || op == "stat" || op == "search" {
+	if op == "list" || op == "stat" || op == "search" || op == "usage" || op == "job" || op == "jobcancel" {
 		ct = "application/json"
 	}
 	// Mod engine hooks: file mutations fire pre/post:file.<op>. The pre hook
@@ -233,7 +234,7 @@ func proxyToEdge(w http.ResponseWriter, r *http.Request, id int64, op, path, con
 	// Forward query params the edge cares about (rename/copy's `to`,
 	// chmod's `mode`, search's `q`/`query`/`limit`). Anything else falls
 	// through as part of the request body (archive's {names} list).
-	for _, k := range []string{"to", "mode", "q", "query", "limit"} {
+	for _, k := range []string{"to", "mode", "q", "query", "limit", "job", "async"} {
 		if v := r.URL.Query().Get(k); v != "" {
 			q.Set(k, v)
 		}
@@ -268,8 +269,10 @@ func proxyToEdge(w http.ResponseWriter, r *http.Request, id int64, op, path, con
 		// to == "" for archive-with-body-names or extract-to-default: the
 		// source-only host_path above still lets the edge serve off the
 		// bind mount; destinations derived server-side stay in-jail.
-	} else if hp := hostPathForInstance(con, inst, path); hp != "" {
-		q.Set("host_path", hp)
+	} else if op != "job" && op != "jobcancel" {
+		if hp := hostPathForInstance(con, inst, path); hp != "" {
+			q.Set("host_path", hp)
+		}
 	}
 	scheme := "http"
 	if node.UseTLS {
@@ -320,7 +323,7 @@ func proxyToEdge(w http.ResponseWriter, r *http.Request, id int64, op, path, con
 		useTunnelFirst = filesRoute.PreferTunnel && connected
 		// Binary payloads cannot ride the tunnel — dual modes always have
 		// a dialable address, so send them over HTTP (port).
-		if op == "read" || op == "write" || op == "upload" {
+		if op == "read" || op == "write" || op == "upload" || op == "download" {
 			useTunnelFirst = false
 		}
 	}
@@ -328,7 +331,7 @@ func proxyToEdge(w http.ResponseWriter, r *http.Request, id int64, op, path, con
 	// below: the edge listens on 127.0.0.1:<port> on the same host, so a
 	// loopback dial succeeds even while the tunnel is up. reverse_tunnel
 	// has no dialable address and correctly stays on the 501 path.
-	isLocalWSSBinary := mode == "local_wss" && (op == "read" || op == "write" || op == "upload")
+	isLocalWSSBinary := mode == "local_wss" && (op == "read" || op == "write" || op == "upload" || op == "download")
 	if isTunnelMode && connected && useTunnelFirst && !isLocalWSSBinary {
 		tunnelPath := "/api/edge/files?" + q.Encode()
 		// Binary payloads (read/write/upload) are not yet fully tunneled
@@ -338,7 +341,7 @@ func proxyToEdge(w http.ResponseWriter, r *http.Request, id int64, op, path, con
 		// ops we return a structured hint so the SPA can surface a useful
 		// banner instead of a generic dial failure to 127.0.0.1:4040.
 		// (local_wss bypasses this block above via isLocalWSSBinary.)
-		if op == "read" {
+		if op == "read" || op == "download" {
 			writeJSONStatus(w, http.StatusNotImplemented, map[string]any{
 				"error": "file download via WSS tunnel not yet supported for binary files",
 				"hint":  "use direct or local_port mode for binary downloads, or rely on host_path mounts where the panel reads directly",
@@ -445,7 +448,11 @@ httpFallback:
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	edgeTimeout := 5 * time.Minute
+	if op == "download" {
+		edgeTimeout = 60 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), edgeTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, method, target, body)
@@ -468,7 +475,7 @@ httpFallback:
 		// when fallback is on and the tunnel is up. Body-bearing and
 		// binary transfers skip the retry (no safe replay).
 		if (mode == "both" || mode == "local_both") && filesRoute.Fallback && body == nil &&
-			tunnel.Global().IsConnected(node.ID) && op != "read" && op != "write" && op != "upload" {
+			tunnel.Global().IsConnected(node.ID) && op != "read" && op != "write" && op != "upload" && op != "download" {
 			tunnelPath := "/api/edge/files?" + q.Encode()
 			if status, respBody, terr := tunnel.Global().Send(node.ID, method, tunnelPath, nil, 5*time.Minute); terr == nil {
 				if status < 400 {
