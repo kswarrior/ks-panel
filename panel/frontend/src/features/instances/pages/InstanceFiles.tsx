@@ -1,15 +1,12 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  archivePaths,
   cancelFileJob,
   chmodPath,
   classifyEntry,
   copyPath,
   deletePath,
-  downloadFile,
   downloadPath,
   entryNameError,
-  extractArchive,
   fetchDiskUsage,
   fetchFileBlob,
   formatBytes,
@@ -25,6 +22,7 @@ import {
   searchFiles,
   startArchiveJob,
   startExtractJob,
+  statPath,
   uploadFile,
   uploadFromUrl,
   writeFile,
@@ -558,8 +556,8 @@ const InstanceFiles: React.FC<{ instanceId: number }> = ({ instanceId }) => {
     const contentToSave = tab.content;
     let modTime = tab.modTime;
     try {
-      const st = await statSafe(instanceId, tab.path);
-      if (st && tab.modTime && st.mod_time && st.mod_time !== tab.modTime) {
+      const st = await statPath(instanceId, tab.path);
+      if (tab.modTime && st.mod_time && st.mod_time !== tab.modTime) {
         const ok = await confirm({
           title: 'File changed on disk',
           message: `${tab.name} was modified outside the editor since you opened it. Overwrite those changes?`,
@@ -569,7 +567,7 @@ const InstanceFiles: React.FC<{ instanceId: number }> = ({ instanceId }) => {
         if (!ok) return;
       }
       await writeFile(instanceId, tab.path, contentToSave);
-      modTime = st?.mod_time ?? modTime;
+      modTime = st.mod_time || modTime;
       setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, savedContent: contentToSave, modTime } : t)));
       toast(`${tab.name} saved`, 'success');
       void load(dirRef.current);
@@ -593,9 +591,9 @@ const InstanceFiles: React.FC<{ instanceId: number }> = ({ instanceId }) => {
     }
     setEditorLoading(true);
     try {
-      const st = await statSafe(instanceId, tab.path);
-      const content = await readFileForEditor(instanceId, tab.path, st?.size);
-      setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, content, savedContent: content, modTime: st?.mod_time ?? t.modTime } : t)));
+      const st = await statPath(instanceId, tab.path);
+      const content = await readFileForEditor(instanceId, tab.path, st.size);
+      setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, content, savedContent: content, modTime: st.mod_time || t.modTime } : t)));
       toast(`${tab.name} reloaded`, 'success');
     } catch (e) {
       toast(errText(e, 'Failed to reload file'), 'error');
