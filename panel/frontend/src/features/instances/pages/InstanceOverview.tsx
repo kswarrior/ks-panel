@@ -778,10 +778,9 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
           </div>
 
           {/* Lifecycle Timeline */}
-          <div className="ks-card relative overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-r from-white/[0.02] via-transparent to-white/[0.02]" />
-            <div className="relative p-5">
-              <h3 className="text-xs uppercase tracking-wider text-gray-500 mb-4 flex items-center gap-2">
+          <div className="ks-card">
+            <div className="p-5">
+              <h3 className="text-xs uppercase tracking-wider mb-4 flex items-center gap-2" style={{ color: 'var(--ks-text-body)', opacity: 0.65 }}>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" style={{ color: 'var(--ks-info)' }} aria-hidden="true">
                   <rect x="3" y="4" width="18" height="18" rx="2" />
                   <line x1="16" y1="2" x2="16" y2="6" />
@@ -791,19 +790,19 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
                 Lifecycle
               </h3>
               <div className="flex flex-col sm:flex-row gap-4">
-                <div className="flex-1 relative pl-6 sm:pl-8 border-l border-white/10">
-                  <div className="absolute left-[-5px] top-1 w-2.5 h-2.5 rounded-full bg-violet-400 border-2 border-black" />
-                  <div className="ks-mono text-lg font-semibold text-white leading-tight" title={fmtDate(instance.created_at)}>
+                <div className="flex-1 relative pl-6 sm:pl-8 border-l" style={{ borderColor: 'var(--ks-card-border)' }}>
+                  <div className="absolute left-[-5px] top-1 w-2.5 h-2.5 rounded-full" style={{ backgroundColor: 'var(--ks-purple)' }} />
+                  <div className="ks-mono text-lg font-semibold leading-tight" style={{ color: 'var(--ks-text-heading)' }} title={fmtDate(instance.created_at)}>
                     {fmtDate(instance.created_at)}
                   </div>
-                  <div className="text-[11px] uppercase tracking-wide text-gray-500 mt-1">Created</div>
+                  <div className="text-[11px] uppercase tracking-wide mt-1" style={{ color: 'var(--ks-text-body)', opacity: 0.65 }}>Created</div>
                 </div>
-                <div className="flex-1 relative pl-6 sm:pl-8 border-l border-white/10">
-                  <div className="absolute left-[-5px] top-1 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-black" />
-                  <div className="ks-mono text-lg font-semibold text-white leading-tight" title={fmtDate(instance.updated_at)}>
+                <div className="flex-1 relative pl-6 sm:pl-8 border-l" style={{ borderColor: 'var(--ks-card-border)' }}>
+                  <div className="absolute left-[-5px] top-1 w-2.5 h-2.5 rounded-full" style={{ backgroundColor: 'var(--ks-ok)' }} />
+                  <div className="ks-mono text-lg font-semibold leading-tight" style={{ color: 'var(--ks-text-heading)' }} title={fmtDate(instance.updated_at)}>
                     {fmtDate(instance.updated_at)}
                   </div>
-                  <div className="text-[11px] uppercase tracking-wide text-gray-500 mt-1">Updated</div>
+                  <div className="text-[11px] uppercase tracking-wide mt-1" style={{ color: 'var(--ks-text-body)', opacity: 0.65 }}>Updated</div>
                 </div>
               </div>
             </div>
@@ -812,8 +811,8 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
           {/* Quick Actions */}
           {(canOpenNode || canOpenTemplate) && (
             <div className="ks-card p-4">
-              <h3 className="text-xs uppercase tracking-wider text-gray-500 mb-3 flex items-center gap-2">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+              <h3 className="text-xs uppercase tracking-wider mb-3 flex items-center gap-2" style={{ color: 'var(--ks-text-body)', opacity: 0.65 }}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" style={{ color: 'var(--ks-info)' }} aria-hidden="true">
                   <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
                   <polyline points="15 3 21 3 21 9" />
                   <line x1="10" y1="14" x2="21" y2="3" />
@@ -825,7 +824,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
                   <button
                     type="button"
                     onClick={() => navigate(`/node/${instance.node_id}`)}
-                    className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-200 bg-white/5 border border-white/10 rounded-lg hover:bg-white/10 hover:border-white/20 hover:text-white transition-all duration-150"
+                    className="ks-btn-ghost px-3 py-2 text-sm font-medium"
                   >
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
                       <rect x="2" y="3" width="20" height="14" rx="2" />
@@ -839,7 +838,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
                   <button
                     type="button"
                     onClick={() => navigate(`/template/${instance.template_id}`)}
-                    className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-200 bg-white/5 border border-white/10 rounded-lg hover:bg-white/10 hover:border-white/20 hover:text-white transition-all duration-150"
+                    className="ks-btn-ghost px-3 py-2 text-sm font-medium"
                   >
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
                       <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
