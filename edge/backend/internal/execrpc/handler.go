@@ -163,14 +163,19 @@ func Handler(token string) http.Handler {
 		// Drain stderr before Wait(): the channel slot buffers it so the
 		// child's stderr pipe never fills and wedges stdout.
 		stderrRes := <-stderrCh
-		exitCode := 0
-		if code, werr := sess.Wait(); werr != nil {
-			// A non-zero exit is a normal script outcome, not an edge
-			// error: surface the code without polluting stderr with
-			// Go's "exit status N" string (the panel already renders
-			// ExitCode). Only append wait-time errors that carry real
-			// signal (context kill, I/O failure) — mirroring hostexec.
-			exitCode = code
+		// A non-zero exit is a normal script outcome, not an edge error:
+		// surface the code without polluting stderr with Go's "exit
+		// status N" string (the panel already renders ExitCode). Not all
+		// drivers wrap a non-zero exit in an error (the KVM guest agent
+		// reports the code directly), so always take the returned code.
+		// Only append wait-time errors that carry real signal (context
+		// kill, I/O failure) — mirroring hostexec.
+		code, werr := sess.Wait()
+		exitCode := code
+		if exitCode < 0 {
+			exitCode = 0
+		}
+		if werr != nil {
 			if _, ok := werr.(*exec.ExitError); !ok {
 				if stderrRes.err == nil && werr != io.EOF {
 					stderrRes.b = append(stderrRes.b, []byte("\n"+werr.Error())...)
