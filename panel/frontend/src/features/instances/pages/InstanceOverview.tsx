@@ -607,70 +607,198 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
       )}
 
       {activeTab === 'details' && controls.show_details_tab && (
-        /* One datum per card — the old Controls / Status cards duplicated
-           the floating menu, and the old Info card stacked every fact in
-           one list. Each tile below owns exactly one fact. */
-        <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
-          <InfoTile
-            label="Container"
-            value={<span className="ks-mono">{instance.name}</span>}
-            hint="edge workload name"
-            accent="#a78bfa"
-            title={instance.name}
-            icon={tileIcon(<><path d="M20 12l-8 8-9-9V4h7z" /><circle cx="7.5" cy="7.5" r="1" /></>)}
-          />
-          <InfoTile
-            label="Node"
-            value={instance.node_name || `#${instance.node_id ?? '?'}`}
-            hint="hosting edge"
-            accent="var(--ks-ok)"
-            title={canOpenNode && controls.allow_node_link ? `Open node ${instance.node_name || instance.node_id}` : `Node: ${instance.node_name || instance.node_id}`}
-            onClick={canOpenNode && controls.allow_node_link && Number.isFinite(instance.node_id) ? () => navigate(`/node/${instance.node_id}`) : undefined}
-            icon={tileIcon(<><rect x="2" y="3" width="20" height="6" rx="2" /><rect x="2" y="13" width="20" height="8" rx="2" /><line x1="6" y1="6" x2="6.01" y2="6" /><line x1="6" y1="17" x2="6.01" y2="17" /></>)}
-          />
-          <InfoTile
-            label="Template"
-            value={instance.template_name || 'deleted'}
-            hint="deployed from"
-            accent="#c4b5fd"
-            title={canOpenTemplate && controls.allow_template_link && instance.template_id ? `Open template ${instance.template_name}` : `Template: ${instance.template_name || 'deleted'}`}
-            onClick={canOpenTemplate && controls.allow_template_link && instance.template_id ? () => navigate(`/template/${instance.template_id}`) : undefined}
-            icon={tileIcon(<><rect x="3" y="3" width="18" height="18" rx="2" /><line x1="3" y1="9" x2="21" y2="9" /><line x1="9" y1="21" x2="9" y2="9" /></>)}
-          />
-          <InfoTile
-            label="External ID"
-            value={<span className="ks-mono">{copied ? 'Copied!' : (instance.external_id || '—')}</span>}
-            hint={instance.external_id ? (copied ? 'copied to clipboard' : controls.allow_external_id_copy ? 'driver-side ID — click to copy' : 'driver-side ID') : 'driver-side ID'}
-            accent="var(--ks-faint)"
-            title={instance.external_id ? (copied ? 'Copied!' : controls.allow_external_id_copy ? `Click to copy: ${instance.external_id}` : instance.external_id) : 'No external ID yet'}
-            onClick={instance.external_id && controls.allow_external_id_copy ? () => void onCopyId() : undefined}
-            icon={tileIcon(<><line x1="4" y1="9" x2="20" y2="9" /><line x1="4" y1="15" x2="20" y2="15" /><line x1="10" y1="3" x2="8" y2="21" /><line x1="16" y1="3" x2="14" y2="21" /></>)}
-          />
-          {/* Lifecycle — Created + Updated share one card, side by side. */}
-          <div className="ks-card flex items-center gap-3 col-span-2 animate-slide-up" title="Lifecycle timestamps">
-            <div
-              className="shrink-0 w-10 h-10 rounded-lg flex items-center justify-center border border-white/10 bg-white/[0.03]"
-              style={{ color: 'var(--ks-info)' }}
-              aria-hidden="true"
-            >
-              {tileIcon(<><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></>)}
-            </div>
-            <div className="min-w-0 flex-1 flex items-stretch gap-3">
-              <div className="min-w-0 flex-1">
-                <div className="ks-mono text-[15px] font-semibold text-white leading-tight truncate" title={fmtDate(instance.created_at)}>
-                  {fmtDate(instance.created_at)}
+        <div className="space-y-4 animate-fade-in">
+          {/* Instance Identity Header */}
+          <div className="ks-card relative overflow-hidden">
+            <div className="absolute inset-0 bg-gradient-to-br from-white/[0.03] via-transparent to-white/[0.02]" />
+            <div className="absolute top-0 right-0 w-72 h-72 bg-gradient-to-bl from-violet-500/10 via-transparent to-transparent rounded-full blur-3xl" />
+            <div className="relative p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="shrink-0 w-14 h-14 rounded-2xl flex items-center justify-center bg-gradient-to-br from-violet-500/30 to-purple-600/30 border border-white/10">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-7 h-7 text-violet-300" aria-hidden="true">
+                    <path d="M20 12l-8 8-9-9V4h7z" />
+                    <circle cx="7.5" cy="7.5" r="1" />
+                  </svg>
                 </div>
-                <div className="text-[11px] uppercase tracking-wide text-gray-500 mt-0.5">Created</div>
+                <div>
+                  <h2 className="text-xl font-semibold text-white tracking-tight">{instance.display_name || instance.name}</h2>
+                  <div className="flex items-center gap-2 mt-1">
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${STATUS_DOT[status] || 'bg-gray-500'} text-white`}>
+                      <span className="w-1.5 h-1.5 rounded-full bg-current animate-pulse" />
+                      {STATUS_LABEL[status] || status || '—'}
+                    </span>
+                    <span className="text-xs text-gray-500 px-2.5 py-1 rounded-full bg-white/5 border border-white/10">{instance.kind}</span>
+                  </div>
+                </div>
               </div>
-              <div className="w-px shrink-0 bg-white/10" aria-hidden="true" />
-              <div className="min-w-0 flex-1">
-                <div className="ks-mono text-[15px] font-semibold text-white leading-tight truncate" title={fmtDate(instance.updated_at)}>
-                  {fmtDate(instance.updated_at)}
+              {instance.template_name && (
+                <div className="text-right sm:text-left">
+                  <p className="text-xs uppercase tracking-wide text-gray-500">Template</p>
+                  <p className="font-medium text-white truncate max-w-[200px]">{instance.template_name}</p>
                 </div>
-                <div className="text-[11px] uppercase tracking-wide text-gray-500 mt-0.5">Updated</div>
+              )}
+            </div>
+          </div>
+
+          {/* Info Grid */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {/* Container */}
+            <InfoTile
+              label="Container"
+              value={<span className="ks-mono text-base">{instance.name}</span>}
+              hint="Edge workload name"
+              accent="#a78bfa"
+              title={instance.name}
+              icon={
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5" aria-hidden="true">
+                  <path d="M20 12l-8 8-9-9V4h7z" />
+                  <circle cx="7.5" cy="7.5" r="1" />
+                </svg>
+              }
+            />
+
+            {/* Node */}
+            <InfoTile
+              label="Node"
+              value={instance.node_name ? (
+                <>
+                  <span className="text-white font-medium">{instance.node_name}</span>
+                  <span className="text-gray-500 text-xs ml-1">(#{instance.node_id})</span>
+                </>
+              ) : (
+                <span className="ks-mono text-gray-400">#{instance.node_id ?? '?'}</span>
+              )}
+              hint="Hosting edge node"
+              accent="var(--ks-ok)"
+              title={canOpenNode && controls.allow_node_link ? `Open node ${instance.node_name || instance.node_id}` : `Node: ${instance.node_name || instance.node_id}`}
+              onClick={canOpenNode && controls.allow_node_link && Number.isFinite(instance.node_id) ? () => navigate(`/node/${instance.node_id}`) : undefined}
+              icon={
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5" aria-hidden="true">
+                  <rect x="2" y="3" width="20" height="6" rx="2" />
+                  <rect x="2" y="13" width="20" height="8" rx="2" />
+                  <line x1="6" y1="6" x2="6.01" y2="6" />
+                  <line x1="6" y1="17" x2="6.01" y2="17" />
+                </svg>
+              }
+            />
+
+            {/* Template */}
+            <InfoTile
+              label="Template"
+              value={instance.template_name || 'deleted'}
+              hint="Deployed from"
+              accent="#c4b5fd"
+              title={canOpenTemplate && controls.allow_template_link && instance.template_id ? `Open template ${instance.template_name}` : `Template: ${instance.template_name || 'deleted'}`}
+              onClick={canOpenTemplate && controls.allow_template_link && instance.template_id ? () => navigate(`/template/${instance.template_id}`) : undefined}
+              icon={
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="2" />
+                  <line x1="3" y1="9" x2="21" y2="9" />
+                  <line x1="9" y1="21" x2="9" y2="9" />
+                </svg>
+              }
+            />
+
+            {/* External ID */}
+            <InfoTile
+              label="External ID"
+              value={
+                <span className="ks-mono text-xs break-all">
+                  {copied ? 'Copied!' : (instance.external_id || '—')}
+                </span>
+              }
+              hint={instance.external_id ? (copied ? 'copied to clipboard' : controls.allow_external_id_copy ? 'driver-side ID — click to copy' : 'driver-side ID') : 'driver-side ID'}
+              accent="var(--ks-faint)"
+              title={instance.external_id ? (copied ? 'Copied!' : controls.allow_external_id_copy ? `Click to copy: ${instance.external_id}` : instance.external_id) : 'No external ID yet'}
+              onClick={instance.external_id && controls.allow_external_id_copy ? () => void onCopyId() : undefined}
+              icon={
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5" aria-hidden="true">
+                  <line x1="4" y1="9" x2="20" y2="9" />
+                  <line x1="4" y1="15" x2="20" y2="15" />
+                  <line x1="10" y1="3" x2="8" y2="21" />
+                  <line x1="16" y1="3" x2="14" y2="21" />
+                </svg>
+              }
+            />
+          </div>
+
+          {/* Lifecycle Timeline */}
+          <div className="ks-card relative overflow-hidden">
+            <div className="absolute inset-0 bg-gradient-to-r from-white/[0.02] via-transparent to-white/[0.02]" />
+            <div className="relative p-5">
+              <h3 className="text-xs uppercase tracking-wider text-gray-500 mb-4 flex items-center gap-2">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" style={{ color: 'var(--ks-info)' }} aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="18" rx="2" />
+                  <line x1="16" y1="2" x2="16" y2="6" />
+                  <line x1="8" y1="2" x2="8" y2="6" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                </svg>
+                Lifecycle
+              </h3>
+              <div className="flex flex-col sm:flex-row gap-4">
+                <div className="flex-1 relative pl-6 sm:pl-8 border-l border-white/10">
+                  <div className="absolute left-[-5px] top-1 w-2.5 h-2.5 rounded-full bg-violet-400 border-2 border-black" />
+                  <div className="ks-mono text-lg font-semibold text-white leading-tight" title={fmtDate(instance.created_at)}>
+                    {fmtDate(instance.created_at)}
+                  </div>
+                  <div className="text-[11px] uppercase tracking-wide text-gray-500 mt-1">Created</div>
+                </div>
+                <div className="flex-1 relative pl-6 sm:pl-8 border-l border-white/10">
+                  <div className="absolute left-[-5px] top-1 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-black" />
+                  <div className="ks-mono text-lg font-semibold text-white leading-tight" title={fmtDate(instance.updated_at)}>
+                    {fmtDate(instance.updated_at)}
+                  </div>
+                  <div className="text-[11px] uppercase tracking-wide text-gray-500 mt-1">Updated</div>
+                </div>
               </div>
             </div>
           </div>
+
+          {/* Quick Actions */}
+          {(canOpenNode || canOpenTemplate) && (
+            <div className="ks-card p-4">
+              <h3 className="text-xs uppercase tracking-wider text-gray-500 mb-3 flex items-center gap-2">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                  <polyline points="15 3 21 3 21 9" />
+                  <line x1="10" y1="14" x2="21" y2="3" />
+                </svg>
+                Quick Links
+              </h3>
+              <div className="flex flex-wrap gap-2">
+                {canOpenNode && controls.allow_node_link && Number.isFinite(instance.node_id) && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/node/${instance.node_id}`)}
+                    className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-200 bg-white/5 border border-white/10 rounded-lg hover:bg-white/10 hover:border-white/20 hover:text-white transition-all duration-150"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+                      <rect x="2" y="3" width="20" height="14" rx="2" />
+                      <path d="M8 21h8" />
+                      <path d="M12 17v4" />
+                    </svg>
+                    Open Node
+                  </button>
+                )}
+                {canOpenTemplate && controls.allow_template_link && instance.template_id && (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/template/${instance.template_id}`)}
+                    className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-gray-200 bg-white/5 border border-white/10 rounded-lg hover:bg-white/10 hover:border-white/20 hover:text-white transition-all duration-150"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true">
+                      <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
+                      <polyline points="14 2 14 8 20 8" />
+                      <line x1="16" y1="13" x2="8" y2="13" />
+                      <line x1="16" y1="17" x2="8" y2="17" />
+                      <polyline points="10 9 9 9 8 9" />
+                    </svg>
+                    Open Template
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 
