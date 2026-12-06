@@ -140,7 +140,7 @@ const STATUS_META: Record<PaneStatus, { label: string; color: string; dot: strin
 };
 
 const TerminalPane = forwardRef<TerminalPaneHandle, PaneProps>(
-  ({ instanceId, sessionKey, active, fontSize, onStatus, onShortcut, onContextMenu }, ref) => {
+  ({ instanceId, sessionKey, active, fontSize, onStatus, onShortcut, onContextMenu, escTab }, ref) => {
     const hostRef = useRef<HTMLDivElement | null>(null);
     const termRef = useRef<Terminal | null>(null);
     const fitRef = useRef<FitAddon | null>(null);
@@ -594,7 +594,7 @@ const TerminalPane = forwardRef<TerminalPaneHandle, PaneProps>(
           if (!term) return;
           const app = term.modes.applicationCursorKeysMode;
           const seq: Record<SpecialKey, string> = {
-            esc: '\x1b',
+            esc: escTab ? '\t' : '\x1b',
             tab: '\t',
             interrupt: '\x03',
             eof: '\x04',
