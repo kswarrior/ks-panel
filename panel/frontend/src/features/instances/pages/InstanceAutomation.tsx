@@ -270,7 +270,6 @@ const InstanceAutomation: React.FC<{ instanceId: number; config?: string }> = ({
           jobs.length === 0 ? (
             <div className="text-center py-10">
               <p className="text-sm text-gray-300">No automation jobs yet.</p>
-              <p className="text-xs text-gray-500 mt-1">Create a job to schedule a command, power op or template action.</p>
             </div>
           ) : (
             <div className="grid gap-3 grid-cols-1 xl:grid-cols-2">
