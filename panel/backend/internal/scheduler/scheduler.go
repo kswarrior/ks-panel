@@ -16,6 +16,7 @@ import (
 	"log"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -446,92 +447,293 @@ func pruneSnapshots(dbCon *sql.DB, ec *edge.Client, inst *models.Instance, keepL
 	}
 }
 
-// runJob executes a single automation job. It resolves the instance + node
-// + token, dispatches per kind through the shared handlers executor, and
-// records the run's stdout/stderr/exit-code into automation_runs. Honest
-// errors are logged but never propagate — a transient DB blip must not
-// crash the scheduler.
-func runJob(ctx context.Context, job models.Automation, dbCon *sql.DB,
+// effectiveJobTimeout is the per-run ceiling used for the claim lease and
+// the overall attempt watchdog. It mirrors the executor's
+// min(job timeout, template max) without importing handlers internals.
+func effectiveJobTimeout(job models.Automation) int {
+	to := job.TimeoutSec
+	if to <= 0 {
+		to = 300
+	}
+	if to < 1 {
+		to = 1
+	}
+	return to
+}
+
+// runJob executes a single claimed automation job. The run row is created
+// before the first task so a panel crash leaves an honest "running" row that
+// RecoverExpired can close out. Whole-job retries advance the same row.
+func runJob(ctx context.Context, job models.Automation, lockToken string, dbCon *sql.DB,
 	instRepo *repository.InstanceRepository, nodeRepo *repository.NodeRepository,
 	automationRepo *repository.AutomationRepository, auditRepo *repository.InstanceAuditRepository,
 ) {
-	// Respect cancellation before touching DB or dialing edge.
+	// The claim is always released: success, failure, denial or cancellation.
+	defer func() { _ = automationRepo.ReleaseLock(job.ID, lockToken) }()
+
+	rearm := func() {
+		_ = automationRepo.MarkRan(job.ID, repository.NextDue(job.Schedule, job.Timezone, time.Now()))
+	}
+	failRun := func(command, msg string) {
+		id, cerr := automationRepo.CreateRun(repository.RunCreateInput{
+			JobID: job.ID, InstanceID: job.InstanceID, Trigger: string(models.AutomationTriggerSchedule),
+			Command: command, Status: models.AutomationRunFailed, Attempt: 1, MaxAttempts: 1,
+			ScheduledFor: job.NextRunAt, WorkerID: workerID,
+		})
+		if cerr != nil {
+			log.Printf("automation scheduler: create failed run for job #%d: %v", job.ID, cerr)
+			return
+		}
+		_ = automationRepo.FinishRun(id, repository.RunFinishInput{
+			Status: models.AutomationRunFailed, ExitCode: -1, Error: msg,
+		})
+	}
+
+	// Respect shutdown before touching DB or dialing edge.
 	select {
 	case <-ctx.Done():
 		return
 	default:
 	}
-	// job is already models.Automation; resolve instance + node + token.
+
 	inst, err := instRepo.Get(job.InstanceID)
 	if err != nil {
-		// Instance gone — record a failed run and bail.
-		_, _ = automationRepo.RecordRun(repository.AutomationRunInput{
-			JobID: job.ID, InstanceID: job.InstanceID, Trigger: "schedule",
-			Command: job.Command, Error: "instance not found", StartedAt: time.Now(), FinishedAt: time.Now(),
-		})
-		_ = automationRepo.MarkRan(job.ID, nextRun(job.Schedule, time.Now()))
+		failRun(job.Command, "instance not found")
+		rearm()
 		return
 	}
 	if suspended, _, serr := instRepo.IsInstanceSuspended(job.InstanceID); serr != nil || suspended {
 		log.Printf("automation scheduler: skipping job #%d for suspended instance #%d", job.ID, job.InstanceID)
-		_ = automationRepo.MarkRan(job.ID, nextRun(job.Schedule, time.Now()))
+		rearm()
 		return
 	}
 	node, err := nodeRepo.GetNode(inst.NodeID)
 	if err != nil {
-		_, _ = automationRepo.RecordRun(repository.AutomationRunInput{
-			JobID: job.ID, InstanceID: job.InstanceID, Trigger: "schedule",
-			Command: job.Command, Error: "node not found", StartedAt: time.Now(), FinishedAt: time.Now(),
-		})
-		_ = automationRepo.MarkRan(job.ID, nextRun(job.Schedule, time.Now()))
+		failRun(job.Command, "node not found")
+		rearm()
 		return
 	}
 	token, err := nodeRepo.PlainToken(inst.NodeID)
 	if err != nil || token == "" {
-		_, _ = automationRepo.RecordRun(repository.AutomationRunInput{
-			JobID: job.ID, InstanceID: job.InstanceID, Trigger: "schedule",
-			Command: job.Command, Error: "node has no edge token", StartedAt: time.Now(), FinishedAt: time.Now(),
+		failRun(job.Command, "node has no edge token")
+		rearm()
+		return
+	}
+
+	// Overlap policy: skip is the default; allow permits a second execution
+	// while the previous one is still leased.
+	if models.NormalizeAutomationOverlap(job.OverlapPolicy) != models.AutomationOverlapAllow {
+		active, aerr := automationRepo.ActiveRunExists(job.ID, time.Now())
+		if aerr == nil && active {
+			id, cerr := automationRepo.CreateRun(repository.RunCreateInput{
+				JobID: job.ID, InstanceID: job.InstanceID, Trigger: string(models.AutomationTriggerSchedule),
+				Command: job.Command, Status: models.AutomationRunSkipped, Attempt: 1, MaxAttempts: 1,
+				ScheduledFor: job.NextRunAt, WorkerID: workerID,
+			})
+			if cerr == nil {
+				_ = automationRepo.FinishRun(id, repository.RunFinishInput{
+					Status: models.AutomationRunSkipped, ExitCode: 0,
+					Error: "skipped: previous run of this job is still active (overlap_policy=skip)",
+				})
+			}
+			rearm()
+			return
+		}
+	}
+
+	runID, err := automationRepo.CreateRun(repository.RunCreateInput{
+		JobID: job.ID, InstanceID: job.InstanceID, Trigger: string(models.AutomationTriggerSchedule),
+		Command: job.Command, Status: models.AutomationRunRunning, Attempt: 1,
+		MaxAttempts:  1 + maxInt(job.MaxRetries, 0),
+		ScheduledFor: job.NextRunAt, WorkerID: workerID,
+		LeaseUntil: timePtr(time.Now().Add(3 * time.Minute)),
+	})
+	if err != nil {
+		log.Printf("automation scheduler: create run for job #%d: %v", job.ID, err)
+		rearm()
+		return
+	}
+
+	// A user cancel aborts the in-flight edge call at the next context
+	// checkpoint and stops the plan between tasks.
+	jobCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-jobCtx.Done():
+				return
+			case <-ticker.C:
+				if automationRepo.CancelRequested(runID) {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	defer func() {
+		cancel()
+		<-watchDone
+	}()
+
+	// Lease renewal keeps the run and job from being recovered mid-execution.
+	renewDone := make(chan struct{})
+	go func() {
+		defer close(renewDone)
+		ticker := time.NewTicker(25 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-jobCtx.Done():
+				return
+			case <-ticker.C:
+				_ = automationRepo.RenewLock(job.ID, lockToken, time.Now().Add(time.Duration(effectiveJobTimeout(job)+180)*time.Second))
+				_ = automationRepo.TouchRunLease(runID, 90*time.Second)
+			}
+		}
+	}()
+	defer func() {
+		cancel()
+		<-renewDone
+	}()
+
+	maxAttempts := 1 + maxInt(job.MaxRetries, 0)
+	var (
+		taskMu    sync.Mutex
+		tasks     []models.AutomationTaskResult
+		lastRes   handlers.AutomationFireResult
+		combined  []string
+		runStart  = time.Now()
+		attemptNo = 1
+	)
+	onTask := func(task models.AutomationTaskResult) {
+		taskMu.Lock()
+		tasks = append(tasks, task)
+		snapshot := append([]models.AutomationTaskResult(nil), tasks...)
+		taskMu.Unlock()
+		_ = automationRepo.UpdateRunProgress(runID, snapshot)
+	}
+
+	var fireErr error
+	for attemptNo = 1; attemptNo <= maxAttempts; attemptNo++ {
+		taskMu.Lock()
+		tasks = nil
+		taskMu.Unlock()
+		if attemptNo > 1 {
+			_ = automationRepo.UpdateRunAttempt(runID, attemptNo, 90*time.Second)
+			wait := time.Duration(job.RetryDelaySec) * time.Second
+			if !sleepUntilCancelled(jobCtx, wait, func() bool { return automationRepo.CancelRequested(runID) }) {
+				break
+			}
+		}
+		started := time.Now()
+		res, derr := handlers.FireAutomationJob(handlers.AutomationFireCtx{
+			Ctx: jobCtx, Con: dbCon, Inst: inst, Node: node, Token: token, Job: job, Actor: "system",
+			RunID: runID, Cancelled: func() bool { return automationRepo.CancelRequested(runID) },
+			OnTask: onTask,
 		})
-		_ = automationRepo.MarkRan(job.ID, nextRun(job.Schedule, time.Now()))
-		return
+		finished := time.Now()
+		lastRes = res
+		fireErr = derr
+		line := fmt.Sprintf("-- attempt %d/%d: exit=%d, %dms", attemptNo, maxAttempts, res.ExitCode, finished.Sub(started).Milliseconds())
+		if res.Error != "" {
+			line += " (" + res.Error + ")"
+		}
+		combined = append(combined, line)
+		if res.Stdout != "" {
+			combined = append(combined, res.Stdout)
+		}
+		if derr != nil {
+			break
+		}
+		if res.ExitCode == 0 && res.Error == "" {
+			break
+		}
+		if attemptNo < maxAttempts && !sleepUntilCancelled(jobCtx, time.Duration(job.RetryDelaySec)*time.Second,
+			func() bool { return automationRepo.CancelRequested(runID) }) {
+			break
+		}
 	}
 
-	// Dispatch per job kind through the shared executor (shell runs to
-	// completion; power issues a lifecycle op; action invokes the template
-	// workflow and the run row is the invocation receipt).
-	started := time.Now()
-	res, derr := handlers.FireAutomationJob(handlers.AutomationFireCtx{
-		Ctx: ctx, Con: dbCon, Inst: inst, Node: node, Token: token, Job: job, Actor: "system",
-	})
 	finished := time.Now()
-	if derr != nil {
-		// Template controls refuse (kind toggle or op/action gate): skip
-		// silently like a suspended instance, but re-arm so the job does
-		// not hot-loop every tick.
-		log.Printf("automation scheduler: skipping job #%d for instance #%d (%v)", job.ID, job.InstanceID, derr)
-		_ = automationRepo.MarkRan(job.ID, nextRun(job.Schedule, time.Now()))
+	status := models.AutomationRunSuccess
+	if fireErr != nil {
+		status = models.AutomationRunSkipped
+	} else if automationRepo.CancelRequested(runID) || jobCtx.Err() != nil && ctx.Err() == nil {
+		status = models.AutomationRunCancelled
+	} else if lastRes.ExitCode != 0 || lastRes.Error != "" {
+		status = models.AutomationRunFailed
+	}
+	errMsg := lastRes.Error
+	if fireErr != nil {
+		errMsg = fireErr.Error()
+	}
+	if status == models.AutomationRunCancelled {
+		errMsg = "run cancelled"
+	}
+	taskMu.Lock()
+	finalTasks := append([]models.AutomationTaskResult(nil), tasks...)
+	taskMu.Unlock()
+	_ = automationRepo.FinishRun(runID, repository.RunFinishInput{
+		Status: status, Stdout: truncate(strings.Join(combined, "\n"), 64*1024),
+		Stderr: truncate(lastRes.Stderr, 64*1024), ExitCode: lastRes.ExitCode,
+		DurationMS: finished.Sub(runStart).Milliseconds(), Error: errMsg,
+		Steps: finalTasks, Attempt: attemptNo,
+	})
+
+	if fireErr != nil {
+		// Template controls refuse the job: keep the row as skipped, log the
+		// reason, and re-arm so it cannot hot-loop every minute.
+		log.Printf("automation scheduler: skipping job #%d for instance #%d (%v)", job.ID, job.InstanceID, fireErr)
+		rearm()
 		return
 	}
-
-	// Record run row.
-	_, _ = automationRepo.RecordRun(repository.AutomationRunInput{
-		JobID: job.ID, InstanceID: job.InstanceID, Trigger: "schedule",
-		Command: res.RunCommand, Stdout: truncate(res.Stdout, 64*1024),
-		Stderr:     truncate(res.Stderr, 64*1024),
-		ExitCode:   res.ExitCode,
-		DurationMS: finished.Sub(started).Milliseconds(),
-		Error:      res.Error,
-		StartedAt:  started, FinishedAt: finished,
-	})
 
 	_, _ = auditRepo.Append(repository.AuditInput{
 		InstanceID: job.InstanceID, Actor: "system",
 		Action: "automation.run",
-		Detail: fmt.Sprintf("scheduled job %q fired (exit=%d, %dms)", job.Name, res.ExitCode, finished.Sub(started).Milliseconds()),
+		Detail: fmt.Sprintf("scheduled job %q fired (status=%s, exit=%d, attempt=%d/%d, %dms)",
+			job.Name, status, lastRes.ExitCode, attemptNo, maxAttempts, finished.Sub(runStart).Milliseconds()),
 	})
 
-	// Re-arm next_run_at from the cron expression.
-	_ = automationRepo.MarkRan(job.ID, nextRun(job.Schedule, finished))
+	// Re-arm next_run_at from the cron expression in the job's timezone.
+	_ = automationRepo.MarkRan(job.ID, repository.NextDue(job.Schedule, job.Timezone, finished))
+}
+
+func timePtr(t time.Time) *time.Time { return &t }
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// sleepUntilCancelled waits for d, returning false when ctx/cancelled ends.
+func sleepUntilCancelled(ctx context.Context, d time.Duration, cancelled func() bool) bool {
+	if d <= 0 {
+		return ctx.Err() == nil && !cancelled()
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			return !cancelled()
+		case <-tick.C:
+			if cancelled() {
+				return false
+			}
+		}
+	}
 }
 
 func truncate(s string, n int) string {
@@ -539,23 +741,4 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n] + "\n…(truncated)"
-}
-
-func nextRun(schedule string, from time.Time) time.Time {
-	if schedule == "" {
-		// On-demand jobs: no recurring next slot, the manual run is one-off.
-		return time.Time{}
-	}
-	sched, err := cron.Parse(schedule)
-	if err != nil {
-		// Corrupt row that slipped past API validation: park far in the
-		// future instead of zero — MarkRan persists zero as year-1, which
-		// Due matches on every tick (per-minute refire loop).
-		return from.AddDate(100, 0, 0)
-	}
-	if n := sched.Next(from); !n.IsZero() {
-		return n
-	}
-	// Parses but never occurs (e.g. Feb 30): same fail-closed parking.
-	return from.AddDate(100, 0, 0)
 }
