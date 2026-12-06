@@ -846,13 +846,55 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
           <button type="button" className={button} onClick={() => handle()?.reconnect()} title="Reconnect" aria-label="Reconnect">
             {icon(<><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></>)}
           </button>
-          <button type="button" className={button} onClick={() => handle()?.download()} title="Download output" aria-label="Download output">
-            {icon(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></>)}
-          </button>
-          <div className="hidden items-center rounded-lg border border-white/10 bg-white/[0.04] sm:flex">
-            <button type="button" className="px-2 py-1.5 text-[11px] text-gray-400 hover:text-white" onClick={() => setFontSize((n) => Math.max(9, n - 1))} aria-label="Smaller font">A−</button>
-            <span className="w-7 text-center text-[10px] tabular-nums text-gray-500">{fontSize}</span>
-            <button type="button" className="px-2 py-1.5 text-[11px] text-gray-400 hover:text-white" onClick={() => setFontSize((n) => Math.min(28, n + 1))} aria-label="Larger font">A+</button>
+          <div className="relative">
+            <button
+              type="button"
+              className={button}
+              onClick={() => setToolsOpen((v) => !v)}
+              title="Tools"
+              aria-label="Tools"
+              aria-expanded={toolsOpen}
+            >
+              {icon(<><circle cx="12" cy="12" r="3" /><circle cx="19" cy="5" r="3" /><circle cx="5" cy="19" r="3" /></>)}
+            </button>
+            {toolsOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-[78]"
+                  onMouseDown={() => setToolsOpen(false)}
+                  onContextMenu={(e) => { e.preventDefault(); setToolsOpen(false); }}
+                />
+                <div
+                  className="fixed z-[79] w-56 rounded-lg border border-white/15 bg-neutral-900 p-1 shadow-2xl backdrop-blur"
+                  style={{ right: 8, top: 52 }}
+                  role="menu"
+                >
+                  <div className="px-2 py-1.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2 px-1 py-1 rounded">
+                      <span className="text-xs text-gray-400">Font size</span>
+                      <div className="flex items-center gap-1">
+                        <button type="button" className="p-0.5 rounded text-gray-400 hover:text-white" onClick={() => setFontSize((n) => Math.max(9, n - 1))} aria-label="Smaller font">−</button>
+                        <span className="w-7 text-center text-[11px] tabular-nums text-gray-300">{fontSize}</span>
+                        <button type="button" className="p-0.5 rounded text-gray-400 hover:text-white" onClick={() => setFontSize((n) => Math.min(28, n + 1))} aria-label="Larger font">+</button>
+                      </div>
+                    </div>
+                    <MenuSep />
+                    <MenuItem label="Download output" onClick={() => { handle()?.download(); setToolsOpen(false); }} />
+                    <div className="flex items-center justify-between px-1 py-1 rounded">
+                      <span className="text-xs text-gray-300">Esc sends Tab</span>
+                      <button
+                        type="button"
+                        onClick={() => setEscTab((v) => !v)}
+                        className={`relative w-9 h-5 rounded-full transition ${escTab ? 'bg-emerald-500' : 'bg-neutral-700'}`}
+                        aria-pressed={escTab}
+                      >
+                        <span className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition ${escTab ? 'translate-x-full' : ''}`} />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
           <button type="button" className={button} onClick={() => setMaximized((v) => !v)} title={maximized ? 'Restore' : 'Maximize'} aria-label={maximized ? 'Restore terminal size' : 'Maximize terminal'}>
             {maximized
