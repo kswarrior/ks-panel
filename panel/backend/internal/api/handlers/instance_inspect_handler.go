@@ -814,10 +814,10 @@ func validateSnapshotName(name string) error {
 // ----- Per-instance audit ---------------------------------------------------
 
 func ListInstanceAuditHandler(w http.ResponseWriter, r *http.Request) {
-	// The audit feed is used by the Home page (slug ".") as well as the
-	// dedicated Audit page (slug "audit"). Allow both so custom pages that
-	// replace the built-in Home page can still fetch the audit log.
-	if !guardInstancePageAny(w, r, "audit", "home", ".") {
+	// The audit feed backs the native Activity tab (gated by
+	// instance_controls.show_activity_tab, allow-all default) and is also
+	// used by custom Home/Audit pages (slugs ".", "home", "audit").
+	if !guardActivityPage(w, r) {
 		return
 	}
 	idStr := chi.URLParam(r, "id")

@@ -265,13 +265,15 @@ func guardActivityPage(w http.ResponseWriter, r *http.Request) bool {
 
 // activityPageAllowed reports whether the instance config grants the native
 // Activity feed: instance_controls.show_activity_tab defaults to true; when
-// it is explicitly off, an enabled spec.pages row for activity/audit/home
-// still grants access (mirroring the custom-page path).
+// it is explicitly off, an enabled spec.pages row for a custom audit/home
+// page still grants access. The native "activity" slug stays control-only:
+// the SPA never renders it as a custom nav entry (builtin meta wins), so a
+// row for it must not widen the gate.
 func activityPageAllowed(configJSON string) bool {
 	if activityPageControlEnabled(configJSON) {
 		return true
 	}
-	for _, slug := range []string{"activity", "audit", "home", "."} {
+	for _, slug := range []string{"audit", "home", "."} {
 		if instancePageSpecEnabled(configJSON, slug) {
 			return true
 		}
