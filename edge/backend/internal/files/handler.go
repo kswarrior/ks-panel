@@ -674,6 +674,112 @@ type Entry struct {
 	ModTime int64  `json:"mod_time"`
 }
 
+// workloadExec runs commands inside a workload through its driver. Using the
+// driver's Exec instead of a hard-coded `docker exec` lets the File Manager
+// serve docker, lxd, multipass and kvm through one path; each driver owns its
+// CLI (and KVM owns the guest-agent transport).
+type workloadExec struct {
+	drv  drivers.Driver
+	name string
+}
+
+// run executes command and returns stdout, stderr and the exit code. A
+// non-zero exit is returned as code (not an error) so callers can map known
+// sentinel strings to HTTP statuses, mirroring the old CombinedOutput logic.
+func (e workloadExec) run(ctx context.Context, command []string) (stdout, stderr []byte, code int, err error) {
+	sess, err := e.drv.Exec(ctx, e.name, false, 0, 0, command)
+	if err != nil {
+		return nil, nil, -1, err
+	}
+	defer sess.Close()
+	if sess.Stdin != nil {
+		_ = sess.Stdin.Close()
+	}
+	type streamResult struct {
+		b   []byte
+		err error
+	}
+	stdoutCh := make(chan streamResult, 1)
+	stderrCh := make(chan streamResult, 1)
+	go func() {
+		b, err := io.ReadAll(sess.Stdout)
+		stdoutCh <- streamResult{b, err}
+	}()
+	go func() {
+		b, err := io.ReadAll(sess.Stderr)
+		stderrCh <- streamResult{b, err}
+	}()
+	out := <-stdoutCh
+	errOut := <-stderrCh
+	code, werr := sess.Wait()
+	if werr != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(werr, &exitErr) {
+			return out.b, errOut.b, code, werr
+		}
+	}
+	return out.b, errOut.b, code, nil
+}
+
+// start opens a streaming command session. The caller owns Close.
+func (e workloadExec) start(ctx context.Context, command []string) (*drivers.ExecSession, error) {
+	sess, err := e.drv.Exec(ctx, e.name, false, 0, 0, command)
+	if err != nil {
+		return nil, err
+	}
+	if sess.Stdin != nil {
+		_ = sess.Stdin.Close()
+	}
+	return sess, nil
+}
+
+// feed runs command with body as stdin.
+func (e workloadExec) feed(ctx context.Context, body io.Reader, command []string) (stderr []byte, code int, err error) {
+	sess, err := e.drv.Exec(ctx, e.name, false, 0, 0, command)
+	if err != nil {
+		return nil, -1, err
+	}
+	defer sess.Close()
+	stderrCh := make(chan []byte, 1)
+	go func() {
+		b, _ := io.ReadAll(sess.Stderr)
+		stderrCh <- b
+	}()
+	go io.Copy(io.Discard, sess.Stdout)
+	if sess.Stdin == nil {
+		return nil, -1, fmt.Errorf("driver does not expose stdin")
+	}
+	_, copyErr := io.Copy(sess.Stdin, body)
+	closeErr := sess.Stdin.Close()
+	stderr = <-stderrCh
+	code, werr := sess.Wait()
+	if copyErr != nil {
+		return stderr, code, fmt.Errorf("write: %w", copyErr)
+	}
+	if closeErr != nil {
+		return stderr, code, fmt.Errorf("close stdin: %w", closeErr)
+	}
+	if werr != nil {
+		var exitErr *exec.ExitError
+		if !errors.As(werr, &exitErr) {
+			return stderr, code, werr
+		}
+	}
+	return stderr, code, nil
+}
+
+// workloadError renders a consistent message for failed commands.
+func workloadError(op, name string, code int, stderr []byte, err error) string {
+	if err != nil {
+		return fmt.Sprintf("%s in %s: %v", op, name, err)
+	}
+	msg := strings.TrimSpace(string(stderr))
+	if msg == "" {
+		msg = fmt.Sprintf("exit status %d", code)
+	}
+	return fmt.Sprintf("%s in %s: %s", op, name, msg)
+}
+
 // listDockerDir lists a directory inside the named container using
 // `docker exec <name> sh -c ls`. We use a single Busybox-friendly
 // invocation (`-lA --time-style=+%s`) so it works on the minimal ubuntu

@@ -288,10 +288,10 @@ const InstanceSftpCard: React.FC<Props> = ({ instanceId }) => {
                   {showPassword && password ? (
                     <span>{password}</span>
                   ) : (
-                    <span className="text-gray-500">•••• (vaulted — use Reveal)</span>
+                    <span className="text-gray-500">•••• (vaulted)</span>
                   )}
                 </td>
-                <td className="px-2 py-2 text-right">
+                <td className="px-2 py-2 text-right flex gap-1">
                   {showPassword && password ? (
                     <button
                       type="button"
@@ -302,6 +302,14 @@ const InstanceSftpCard: React.FC<Props> = ({ instanceId }) => {
                       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                     </button>
                   ) : null}
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="rounded-md p-1 hover:bg-white/5 text-gray-400 hover:text-white transition-colors"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3 h-3" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                  </button>
                 </td>
               </tr>
               <tr>
