@@ -1803,10 +1803,10 @@ func extractWorkload(ctx context.Context, w http.ResponseWriter, r *http.Request
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": dest})
 }
 
-// searchDocker implements op=search inside the container: one `find` to
+// searchWorkload implements op=search inside the workload: one `find` to
 // enumerate (capped), substring filter in Go (no shell-injected globs),
 // then a single batched `stat` for the surviving hits so sizes/dates render.
-func searchDocker(ctx context.Context, w http.ResponseWriter, name, dir, query string, limit int) {
+func searchWorkload(ctx context.Context, w http.ResponseWriter, ex workloadExec, dir, query string, limit int) {
 	query = strings.TrimSpace(query)
 	if query == "" {
 		writeErr(w, http.StatusBadRequest, "search requires a 'q' parameter")
@@ -1815,11 +1815,9 @@ func searchDocker(ctx context.Context, w http.ResponseWriter, name, dir, query s
 	if limit <= 0 || limit > 200 {
 		limit = 100
 	}
-	findCmd := exec.CommandContext(ctx, "docker", "exec", name,
-		"sh", "-c", "find "+shellQuote(dir)+" -maxdepth 6 -print 2>/dev/null | head -n 5000")
-	raw, err := findCmd.Output()
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("search in %s: %v", name, err))
+	raw, stderr, code, err := ex.run(ctx, []string{"/bin/sh", "-c", "find " + shellQuote(dir) + " -maxdepth 6 -print 2>/dev/null | head -n 5000"})
+	if err != nil || code != 0 {
+		writeErr(w, http.StatusBadGateway, workloadError("search", ex.name, code, stderr, err))
 		return
 	}
 	lower := strings.ToLower(query)
@@ -1853,9 +1851,8 @@ func searchDocker(ctx context.Context, w http.ResponseWriter, name, dir, query s
 	}
 	out := []hit{}
 	if len(candidates) > 0 {
-		args := append([]string{"exec", name, "stat", "-c", "%n|%s|%F|%Y", "--"}, candidates...)
-		statCmd := exec.CommandContext(ctx, "docker", args...)
-		statOut, _ := statCmd.Output()
+		args := append([]string{"stat", "-c", "%n|%s|%F|%Y", "--"}, candidates...)
+		statOut, _, _, _ := ex.run(ctx, args)
 		for _, ln := range strings.Split(strings.TrimSpace(string(statOut)), "\n") {
 			ln = strings.TrimRight(ln, "\r")
 			if ln == "" {
