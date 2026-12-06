@@ -38,6 +38,8 @@ import type { OverviewSectionDef } from '../components/OverviewSectionSelect';
 import { useOverviewSectionStore } from '../stores/overviewSectionStore';
 import { resolveInstanceControls } from '../utils/instanceControls';
 import { resolveRedirectTarget } from '@/shared/utils/instancePages';
+import { sanitizeSvgIcon } from '@/shared/utils/sanitizeSvgIcon';
+import { KindIcon } from '../components/InstanceFormComponents';
 
 const STATUS_DOT: Record<string, string> = {
   running: 'bg-emerald-400',
