@@ -603,12 +603,13 @@ func runJob(ctx context.Context, job models.Automation, lockToken string, dbCon 
 
 	maxAttempts := 1 + maxInt(job.MaxRetries, 0)
 	var (
-		taskMu    sync.Mutex
-		tasks     []models.AutomationTaskResult
-		lastRes   handlers.AutomationFireResult
-		combined  []string
-		runStart  = time.Now()
-		attemptNo = 1
+		taskMu      sync.Mutex
+		tasks       []models.AutomationTaskResult
+		lastRes     handlers.AutomationFireResult
+		combined    []string
+		runStart    = time.Now()
+		attemptNo   = 1
+		attemptsRun = 1
 	)
 	onTask := func(task models.AutomationTaskResult) {
 		taskMu.Lock()
@@ -637,6 +638,7 @@ func runJob(ctx context.Context, job models.Automation, lockToken string, dbCon 
 			OnTask: onTask,
 		})
 		finished := time.Now()
+		attemptsRun = attemptNo
 		lastRes = res
 		fireErr = derr
 		line := fmt.Sprintf("-- attempt %d/%d: exit=%d, %dms", attemptNo, maxAttempts, res.ExitCode, finished.Sub(started).Milliseconds())
@@ -653,17 +655,15 @@ func runJob(ctx context.Context, job models.Automation, lockToken string, dbCon 
 		if res.ExitCode == 0 && res.Error == "" {
 			break
 		}
-		if attemptNo < maxAttempts && !sleepUntilCancelled(jobCtx, time.Duration(job.RetryDelaySec)*time.Second,
-			func() bool { return automationRepo.CancelRequested(runID) }) {
-			break
-		}
+		// The next iteration performs the retry delay before firing; a wait
+		// here as well would double the configured RetryDelaySec budget.
 	}
 
 	finished := time.Now()
 	status := models.AutomationRunSuccess
 	if fireErr != nil {
 		status = models.AutomationRunSkipped
-	} else if automationRepo.CancelRequested(runID) || jobCtx.Err() != nil && ctx.Err() == nil {
+	} else if automationRepo.CancelRequested(runID) || jobCtx.Err() != nil {
 		status = models.AutomationRunCancelled
 	} else if lastRes.ExitCode != 0 || lastRes.Error != "" {
 		status = models.AutomationRunFailed
@@ -682,7 +682,7 @@ func runJob(ctx context.Context, job models.Automation, lockToken string, dbCon 
 		Status: status, Stdout: truncate(strings.Join(combined, "\n"), 64*1024),
 		Stderr: truncate(lastRes.Stderr, 64*1024), ExitCode: lastRes.ExitCode,
 		DurationMS: finished.Sub(runStart).Milliseconds(), Error: errMsg,
-		Steps: finalTasks, Attempt: attemptNo,
+		Steps: finalTasks, Attempt: attemptsRun,
 	})
 
 	if fireErr != nil {
@@ -697,7 +697,7 @@ func runJob(ctx context.Context, job models.Automation, lockToken string, dbCon 
 		InstanceID: job.InstanceID, Actor: "system",
 		Action: "automation.run",
 		Detail: fmt.Sprintf("scheduled job %q fired (status=%s, exit=%d, attempt=%d/%d, %dms)",
-			job.Name, status, lastRes.ExitCode, attemptNo, maxAttempts, finished.Sub(runStart).Milliseconds()),
+			job.Name, status, lastRes.ExitCode, attemptsRun, maxAttempts, finished.Sub(runStart).Milliseconds()),
 	})
 
 	// Re-arm next_run_at from the cron expression in the job's timezone.
