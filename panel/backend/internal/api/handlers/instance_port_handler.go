@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"strconv"
@@ -85,6 +87,26 @@ func ListPortsHandler(w http.ResponseWriter, r *http.Request) {
 	allocs, _ := repository.NewInstancePortRepository(con).List(inst.ID)
 	if allocs == nil {
 		allocs = []repository.InstancePort{}
+	}
+	// Legacy rows deployed before allocations were seeded at deploy time have
+	// no instance_ports rows even though the container publishes the
+	// template's ports. Fall back to the stored spec so the editor shows (and
+	// preserves on save) the bindings the workload actually has. Post-fix
+	// deploys always seed the table, and a deliberate "clear all ports" also
+	// clears the spec copy (see UpdatePortsHandler), so this fallback cannot
+	// resurrect removed bindings.
+	if len(allocs) == 0 && inst.Kind == "docker" {
+		if cfgMap, cerr := parseInstanceConfig(inst.Config); cerr == nil {
+			for _, in := range extractPortInputs(cfgMap) {
+				allocs = append(allocs, repository.InstancePort{
+					InstanceID:    inst.ID,
+					HostPort:      in.Host,
+					ContainerPort: in.Container,
+					Protocol:      in.Protocol,
+					IP:            in.IP,
+				})
+			}
+		}
 	}
 	// For legacy array clients, `ports` historically was live. Keep it as live
 	// so existing LIB_PORTS_HTML continues to show listening sockets.
@@ -234,6 +256,22 @@ func UpdatePortsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Keep instances.config.ports in sync with the allocation set (docker
+	// only): the stored spec feeds deploy/reinstall recreates and the
+	// collision checker, so the two sources must never diverge — otherwise a
+	// later reinstall would silently re-publish ports removed here and the
+	// Ports page would show bindings the container no longer has.
+	if inst.Kind == "docker" {
+		if cfgMap, cerr := parseInstanceConfig(inst.Config); cerr == nil {
+			cfgMap["ports"] = portInputsToAny(inputs)
+			if b, merr := json.Marshal(cfgMap); merr == nil {
+				if uerr := instRepo.UpdateConfig(id, string(b)); uerr != nil {
+					log.Printf("ports update: config sync failed for instance %d: %v", id, uerr)
+				}
+			}
+		}
+	}
+
 	// Audit.
 	auditInst(r, id, "ports.update", fmt.Sprintf("updated %d port allocation(s)", len(inputs)))
 	RecordActivity(r, repository.ActivityInput{
@@ -314,4 +352,100 @@ func UpdatePortsHandler(w http.ResponseWriter, r *http.Request) {
 		resp["edge_warning"] = "ports saved to DB but edge reconcile failed; reconcile on next restart"
 	}
 	writeJSON(w, resp)
+}
+
+// parseInstanceConfig decodes an instance's stored config JSON blob. An empty
+// blob yields an empty map (not an error) so callers can treat "no config"
+// and "{}" identically.
+func parseInstanceConfig(raw string) (map[string]any, error) {
+	cfg := map[string]any{}
+	if strings.TrimSpace(raw) == "" {
+		return cfg, nil
+	}
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// extractPortInputs parses a cfg's opaque `ports` key into validated
+// allocation inputs (host + container required, protocol tcp/udp defaulting
+// to tcp, optional IP). Numbers and numeric strings are both accepted —
+// template forms serialise ports as strings.
+func extractPortInputs(cfg map[string]any) []repository.InstancePortInput {
+	raw, ok := cfg["ports"].([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]repository.InstancePortInput, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, it := range raw {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		host := portNumberFrom(m["host"])
+		if host == 0 {
+			host = portNumberFrom(m["host_port"])
+		}
+		container := portNumberFrom(m["container"])
+		if container == 0 {
+			container = portNumberFrom(m["container_port"])
+		}
+		if host < 1 || host > 65535 || container < 1 || container > 65535 {
+			continue
+		}
+		proto, _ := m["protocol"].(string)
+		proto = strings.ToLower(strings.TrimSpace(proto))
+		if proto == "" {
+			proto = "tcp"
+		}
+		if proto != "tcp" && proto != "udp" {
+			continue
+		}
+		ip, _ := m["ip"].(string)
+		ip = strings.TrimSpace(ip)
+		if ip != "" && net.ParseIP(ip) == nil {
+			continue
+		}
+		key := portBindingKey(ip, host, proto)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, repository.InstancePortInput{Host: host, Container: container, Protocol: proto, IP: ip})
+	}
+	return out
+}
+
+// portInputsToAny serialises allocation inputs back into a cfg `ports` array
+// using the template form (string ports) so stored specs stay comparable.
+func portInputsToAny(inputs []repository.InstancePortInput) []any {
+	out := make([]any, 0, len(inputs))
+	for _, p := range inputs {
+		out = append(out, map[string]any{
+			"host":      strconv.Itoa(p.Host),
+			"container": strconv.Itoa(p.Container),
+			"protocol":  p.Protocol,
+			"ip":        p.IP,
+		})
+	}
+	return out
+}
+
+// seedInstancePorts records a freshly deployed/recreated instance's config
+// ports into instance_ports, so the Ports page editor, the collision checker
+// and later PUT /ports saves all see the template's bindings. Docker only —
+// the other drivers have no host→container mapping primitive.
+func seedInstancePorts(con *sql.DB, instanceID int64, kind string, cfg map[string]any) {
+	if kind != "docker" {
+		return
+	}
+	inputs := extractPortInputs(cfg)
+	if len(inputs) == 0 {
+		return
+	}
+	if _, err := repository.NewInstancePortRepository(con).Replace(instanceID, inputs); err != nil {
+		log.Printf("seed instance_ports for #%d failed: %v", instanceID, err)
+	}
 }

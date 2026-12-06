@@ -191,7 +191,7 @@ type templateActionSpec struct {
 	TerminalBlockedCommands flexTokens `json:"terminal_blocked_commands,omitempty"`
 	// TerminalTimeoutS is the bound-pane attach budget in seconds ("" = none).
 	TerminalTimeoutS flexString `json:"terminal_timeout_s,omitempty"`
-	Steps       []struct {
+	Steps            []struct {
 		Action       string `json:"action"`
 		Command      string `json:"command"`
 		URL          string `json:"url"`
@@ -252,15 +252,15 @@ type deployRequest struct {
 	// Display identity fields persisted to the instances row (migration 035).
 	// The admin deploy form ships them at the top level; the card renders
 	// them (InstanceCard) — they must NOT be dropped at decode time.
-	DisplayName string            `json:"display_name,omitempty"`
-	Icon        string            `json:"icon,omitempty"`
-	Color       string            `json:"color,omitempty"`
+	DisplayName string `json:"display_name,omitempty"`
+	Icon        string `json:"icon,omitempty"`
+	Color       string `json:"color,omitempty"`
 	// ImageKey selects one named runtime from the template's multi-image
 	// map (spec.images[] / spec.docker_images{}). Empty = the template's
 	// default runtime. Unknown names fail closed with 400.
-	ImageKey    string            `json:"image_key,omitempty"`
-	Overrides   map[string]any    `json:"overrides,omitempty"`
-	EnvVars     map[string]string `json:"env_vars,omitempty"`
+	ImageKey  string            `json:"image_key,omitempty"`
+	Overrides map[string]any    `json:"overrides,omitempty"`
+	EnvVars   map[string]string `json:"env_vars,omitempty"`
 }
 
 // envVarSpec mirrors the template's spec.env[] entry (from TemplateForm).
@@ -824,7 +824,7 @@ func UpdateInstanceHandler(w http.ResponseWriter, r *http.Request) {
 						Branch:       getString(m, "branch"),
 						Retries:      getString(m, "retries"),
 						IgnoreErrors: getBool(m, "ignore_errors"),
-						Type:       getString(m, "type"),
+						Type:         getString(m, "type"),
 					})
 				}
 			}
@@ -845,6 +845,7 @@ func UpdateInstanceHandler(w http.ResponseWriter, r *http.Request) {
 			log.Printf("recreate async: failed to update status for instance %d: %v", id, err)
 			return
 		}
+		seedInstancePorts(con2, id, inst.Kind, merged)
 		if len(steps) > 0 {
 			stepsJSON, _ := json.Marshal(steps)
 			_ = repo2.UpdateInstallStatus(id, "running", inst.Kind+":"+inst.Name, 0, "", string(stepsJSON))
@@ -864,7 +865,7 @@ func UpdateInstanceHandler(w http.ResponseWriter, r *http.Request) {
 					Branch:       s.Branch,
 					Retries:      s.Retries,
 					IgnoreErrors: s.IgnoreErrors,
-					Type:       s.Type,
+					Type:         s.Type,
 				}
 			}
 			// Resolved KEY=VALUE pairs ride along for {{KEY}} substitution
@@ -1187,8 +1188,8 @@ func reinstallAsync(instID, nodeID int64, kind, name string, cfg map[string]any)
 					Branch:       getString(m, "branch"),
 					Retries:      getString(m, "retries"),
 					IgnoreErrors: getBool(m, "ignore_errors"),
-						Type:       getString(m, "type"),
-					})
+					Type:         getString(m, "type"),
+				})
 			}
 		}
 	}
@@ -1208,6 +1209,7 @@ func reinstallAsync(instID, nodeID int64, kind, name string, cfg map[string]any)
 		log.Printf("reinstall async: failed to update status for instance %d: %v", instID, err)
 		return
 	}
+	seedInstancePorts(con2, instID, kind, cfg)
 	modEmitPost("post:instance.reinstall", map[string]any{
 		"id": instID, "name": name, "kind": kind, "node": node2.Name,
 		"status": status, "external_id": resp.ExternalID,
@@ -1231,8 +1233,8 @@ func reinstallAsync(instID, nodeID int64, kind, name string, cfg map[string]any)
 				Branch:       s.Branch,
 				Retries:      s.Retries,
 				IgnoreErrors: s.IgnoreErrors,
-					Type:       s.Type,
-				}
+				Type:         s.Type,
+			}
 		}
 		envVars := map[string]string{}
 		if em, ok := cfg["env"].(map[string]any); ok {
@@ -1617,8 +1619,8 @@ func DeployInstanceHandler(w http.ResponseWriter, r *http.Request) {
 					Branch:       getString(m, "branch"),
 					Retries:      getString(m, "retries"),
 					IgnoreErrors: getBool(m, "ignore_errors"),
-						Type:       getString(m, "type"),
-					})
+					Type:         getString(m, "type"),
+				})
 			}
 		}
 	}
@@ -1919,6 +1921,9 @@ func DeployInstanceHandler(w http.ResponseWriter, r *http.Request) {
 			log.Printf("deploy async: failed to update status for instance %d: %v", id, err)
 			return
 		}
+		// Record the template's port bindings so the Ports page editor and
+		// collision checks see what the container actually publishes.
+		seedInstancePorts(con2, id, tmpl.Kind, cfg)
 		// Deploy accepted by the edge and persisted: mods can now treat the
 		// workload as provisioned. "installing" means the install workflow
 		// is still running — its completion arrives as post:instance.install.
@@ -1974,7 +1979,7 @@ func DeployInstanceHandler(w http.ResponseWriter, r *http.Request) {
 					Branch:       s.Branch,
 					Retries:      s.Retries,
 					IgnoreErrors: s.IgnoreErrors,
-					Type:       s.Type,
+					Type:         s.Type,
 				}
 			}
 
@@ -2667,6 +2672,7 @@ func handleMissingContainerRecreate(w http.ResponseWriter, r *http.Request, id i
 		status = "running"
 	}
 	newExternalID := resp.ExternalID
+	seedInstancePorts(con, id, inst.Kind, cfgMap)
 
 	// Guard: container exited immediately (bad startup command) — don't start install workflow
 	if len(steps) > 0 && status != "running" {
@@ -3716,7 +3722,7 @@ func startTemplateAction(con *sql.DB, inst *models.Instance, actionID string) (s
 	// transcript that the panel polls via /api/edge/install GET.
 	edgeSteps := make([]edge.InstallStep, len(action.Steps))
 	for i, s := range action.Steps {
-	edgeSteps[i] = edge.InstallStep{
+		edgeSteps[i] = edge.InstallStep{
 			Action:       s.Action,
 			Command:      s.Command,
 			URL:          s.URL,
@@ -3730,7 +3736,7 @@ func startTemplateAction(con *sql.DB, inst *models.Instance, actionID string) (s
 			Branch:       s.Branch,
 			Retries:      s.Retries,
 			IgnoreErrors: s.IgnoreErrors,
-			}
+		}
 	}
 
 	// Persist install_state + steps_json BEFORE the InstallStart call so
@@ -4162,6 +4168,7 @@ func StopActionHandler(w http.ResponseWriter, r *http.Request) {
 //  3. terminal_allow_input == "disabled" → 403; == "allowlist" → the line
 //     must match one of terminal_allowed_commands (regex per line) and must
 //     not contain a terminal_blocked_commands token → else 403.
+//
 // The payload is capped at 4 KiB; the edge appends "\n" and writes it to the
 // workflow's kept stdin pipe (InvokeActionHandler sets KeepStdin for every
 // action with a terminal_id, so the writer exists while the step runs).
@@ -4398,6 +4405,7 @@ func installTerminalIDFromConfig(configJSON string) string {
 //  3. There is no per-install allowlist policy (unlike actions): any
 //     line is relayed while the install runs. The gate is the binding +
 //     the same VIEW/own-scope/controls checks as action terminals.
+//
 // The payload is capped at 4 KiB; the edge appends "\n" and writes it to
 // the workflow's kept stdin pipe (deploy/reinstall/recreate kickoffs set
 // KeepStdin exactly when install_terminal_id is bound).
