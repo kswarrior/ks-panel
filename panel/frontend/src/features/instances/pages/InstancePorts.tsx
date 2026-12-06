@@ -219,76 +219,79 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
         </div>
       </div>
 
-      <div className="glass-card rounded-xl p-6 space-y-4">
+      {viewMode === 'mappings' && (
+        <div className="glass-card rounded-xl p-6 space-y-4">
           <div className="ks-card" role="alert" style={{ borderColor: 'var(--ks-bad-line)', color: 'var(--ks-bad)', fontSize: 12 }}>
             {error}
           </div>
-        )}
-        {!supported ? (
-          <div className="ks-card" style={{ fontSize: 12 }}>
-            Port mappings are not supported for {kind || 'this'} instances; the node reports live listening sockets
-            below, but only docker mappings are reconciled. Add or remove ports from inside the guest instead.
-          </div>
-        ) : !canManage ? (
-          <p className="text-xs text-gray-500">You need INSTANCES_EDIT permission to add or remove ports.</p>
-        ) : null}
+          {!supported ? (
+            <div className="ks-card" style={{ fontSize: 12 }}>
+              Port mappings are not supported for {kind || 'this'} instances; the node reports live listening sockets
+              below, but only docker mappings are reconciled. Add or remove ports from inside the guest instead.
+            </div>
+          ) : !canManage ? (
+            <p className="text-xs text-gray-500">You need INSTANCES_EDIT permission to add or remove ports.</p>
+          ) : null}
 
-        {loading && allocations.length === 0 ? (
-          <div className="space-y-2 animate-pulse" aria-busy="true">
-            <div className="h-4 w-40 rounded bg-neutral-800" />
-            <div className="h-4 w-64 rounded bg-neutral-800" />
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left border-b border-white/10 text-gray-400">
-                  <th className="px-3 py-2 font-medium">Host</th>
-                  <th className="px-3 py-2 font-medium">Container</th>
-                  <th className="px-3 py-2 font-medium">Protocol</th>
-                  <th className="px-3 py-2 font-medium">IP</th>
-                  <th className="px-3 py-2 font-medium text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {allocations.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="px-3 py-8 text-center text-gray-500">
-                      No ports allocated.
-                    </td>
+          {loading && allocations.length === 0 ? (
+            <div className="space-y-2 animate-pulse" aria-busy="true">
+              <div className="h-4 w-40 rounded bg-neutral-800" />
+              <div className="h-4 w-64 rounded bg-neutral-800" />
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left border-b border-white/10 text-gray-400">
+                    <th className="px-3 py-2 font-medium">Host</th>
+                    <th className="px-3 py-2 font-medium">Container</th>
+                    <th className="px-3 py-2 font-medium">Protocol</th>
+                    <th className="px-3 py-2 font-medium">IP</th>
+                    <th className="px-3 py-2 font-medium text-right">Actions</th>
                   </tr>
-                ) : (
-                  allocations.map((p) => (
-                    <tr key={p.id} className="border-t border-white/5">
-                      <td className="px-3 py-2 font-mono text-gray-200">{p.host_port}</td>
-                      <td className="px-3 py-2 font-mono text-gray-200">{p.container_port}</td>
-                      <td className="px-3 py-2"><span className="ks-badge uppercase">{p.protocol}</span></td>
-                      <td className="px-3 py-2 font-mono text-gray-300">{p.ip || '0.0.0.0'}</td>
-                      <td className="px-3 py-2 text-right">
-                        {canEdit ? (
-                          <button type="button" onClick={() => void handleRemove(p)} disabled={saving} className={btnDanger}>
-                            Remove
-                          </button>
-                        ) : (
-                          <span className="text-gray-500">—</span>
-                        )}
+                </thead>
+                <tbody>
+                  {allocations.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-3 py-8 text-center text-gray-500">
+                        No ports allocated.
                       </td>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      <div className="glass-card rounded-xl p-6 space-y-3">
-        <div>
-          <h3 className="text-sm font-semibold" style={{ color: 'var(--ks-heading)' }}>Listening sockets</h3>
-          <p className="text-xs text-gray-500 mt-1">Live ports reported by the driver{loading ? ' — refreshing…' : ''}.</p>
+                  ) : (
+                    allocations.map((p) => (
+                      <tr key={p.id} className="border-t border-white/5">
+                        <td className="px-3 py-2 font-mono text-gray-200">{p.host_port}</td>
+                        <td className="px-3 py-2 font-mono text-gray-200">{p.container_port}</td>
+                        <td className="px-3 py-2"><span className="ks-badge uppercase">{p.protocol}</span></td>
+                        <td className="px-3 py-2 font-mono text-gray-300">{p.ip || '0.0.0.0'}</td>
+                        <td className="px-3 py-2 text-right">
+                          {canEdit ? (
+                            <button type="button" onClick={() => void handleRemove(p)} disabled={saving} className={btnDanger}>
+                              Remove
+                            </button>
+                          ) : (
+                            <span className="text-gray-500">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
-        <LivePortsTable ports={sortedLive} />
-      </div>
+      )}
+
+      {viewMode === 'sockets' && (
+        <div className="glass-card rounded-xl p-6 space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold" style={{ color: 'var(--ks-heading)' }}>Listening sockets</h3>
+            <p className="text-xs text-gray-500 mt-1">Live ports reported by the driver{loading ? ' — refreshing…' : ''}.</p>
+          </div>
+          <LivePortsTable ports={sortedLive} />
+        </div>
+      )}
 
       <Modal
         open={modalOpen}
