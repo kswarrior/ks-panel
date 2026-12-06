@@ -188,13 +188,6 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div className="min-w-0">
           <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-heading)' }}>Ports</h2>
-          <p className="text-sm text-gray-400 mt-1">
-            {supported
-              ? reconciles
-                ? 'Host → container mappings for this instance. Changes are pushed to the node when it is running.'
-                : 'Host services bind these ports directly. Allocations are recorded for collision checks and are not pushed to the node.'
-              : 'Live listening sockets for this instance. This driver does not support host → container port mappings.'}
-          </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <select
@@ -294,10 +287,6 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
 
       {viewMode === 'sockets' && (
         <div className="glass-card rounded-xl p-6 space-y-3">
-          <div>
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--ks-heading)' }}>Listening sockets</h3>
-            <p className="text-xs text-gray-500 mt-1">Live ports reported by the driver{loading ? ' — refreshing…' : ''}.</p>
-          </div>
           <LivePortsTable ports={sortedLive} />
         </div>
       )}
