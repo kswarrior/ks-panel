@@ -342,7 +342,7 @@ func hostFSDispatcher(w http.ResponseWriter, r *http.Request, op, hostPath strin
 }
 
 // listHostDir serves `op=list` directly off the host filesystem. The
-// payload shape mirrors listDockerDir so the SPA can render either path
+// payload shape mirrors listWorkloadDir so the SPA can render either path
 // interchangeably.
 func listHostDir(w http.ResponseWriter, hostPath string, info os.FileInfo) {
 	entries := []Entry{}
