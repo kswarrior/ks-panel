@@ -926,15 +926,26 @@ func NewRouter() http.Handler {
 		// Transfer routes (/import, /import/url, /{job_id}/download) sit
 		// before the {job_id} param routes so the literals win.
 		r.Route("/api/instances/{id}/automation", func(r chi.Router) {
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/", handlers.ListAutomationHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/", handlers.CreateAutomationHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/import", handlers.ImportAutomationHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/import/url", handlers.ImportAutomationFromURLHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/runs", handlers.ListAutomationRunsHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/{job_id}/download", handlers.DownloadAutomationHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Put("/{job_id}", handlers.UpdateAutomationHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Delete("/{job_id}", handlers.DeleteAutomationHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/{job_id}/run", handlers.TriggerRunHandler)
+			// Reads: any instance viewer. Writes/runs: EDIT on the instances
+			// area (MANAGE_INSTANCES umbrella or INSTANCES_EDIT), so a
+			// read-only viewer can inspect schedules/runs but cannot create,
+			// edit, delete, pause or fire a job — and cannot import YAML.
+			viewInstances := requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)
+			editInstances := requireUmbrellaOrAction(instancesG, permissions.ActionEdit)
+			r.With(viewInstances).Get("/", handlers.ListAutomationHandler)
+			r.With(viewInstances).Get("/runs", handlers.ListAutomationRunsHandler)
+			r.With(viewInstances).Get("/runs/{run_id}", handlers.GetAutomationRunHandler)
+			r.With(viewInstances).Post("/validate", handlers.ValidateAutomationScheduleHandler)
+			r.With(viewInstances).Get("/{job_id}/download", handlers.DownloadAutomationHandler)
+			r.With(editInstances).Post("/", handlers.CreateAutomationHandler)
+			r.With(editInstances).Post("/import", handlers.ImportAutomationHandler)
+			r.With(editInstances).Post("/import/url", handlers.ImportAutomationFromURLHandler)
+			r.With(editInstances).Put("/{job_id}", handlers.UpdateAutomationHandler)
+			r.With(editInstances).Delete("/{job_id}", handlers.DeleteAutomationHandler)
+			r.With(editInstances).Post("/{job_id}/run", handlers.TriggerRunHandler)
+			r.With(editInstances).Post("/{job_id}/pause", handlers.PauseAutomationHandler)
+			r.With(editInstances).Post("/{job_id}/resume", handlers.ResumeAutomationHandler)
+			r.With(editInstances).Post("/runs/{run_id}/cancel", handlers.CancelAutomationRunHandler)
 		})
 
 		// Live Processes / Metrics / Ports (sourced from edge inspect, cached).
