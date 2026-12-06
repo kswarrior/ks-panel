@@ -969,20 +969,42 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
               <p className="text-[13px] text-gray-400">{auditErr}</p>
             ) : audit && audit.length > 0 ? (
               <ul className="max-h-96 overflow-y-auto divide-y divide-white/5">
-                {audit.map((e) => (
-                  <li key={e.id} className="py-2 flex items-start gap-3">
-                    <span className="shrink-0 text-[11px] text-gray-500 tabular-nums pt-0.5">
-                      {fmtDate(e.created_at)}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13px] text-gray-200">
-                        <span className="font-medium capitalize">{e.action}</span>
-                        <span className="text-gray-500"> · {e.actor || 'system'}</span>
-                      </p>
-                      <p className="text-xs text-gray-400 break-words mt-0.5">{e.detail}</p>
-                    </div>
-                  </li>
-                ))}
+                {audit.map((e) => {
+                  const action = e.action.toLowerCase();
+                  const icon = actionIcon(action);
+                  return (
+                    <li key={e.id} className="py-3 flex flex-col gap-1.5">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          {icon}
+                          <span className="font-medium text-sm" style={{ color: 'var(--ks-text-heading)' }}>
+                            {action.charAt(0).toUpperCase() + action.slice(1)}
+                          </span>
+                        </div>
+                        {e.actor && e.actor !== 'system' && (
+                          <span
+                            className="shrink-0 px-2 py-0.5 rounded text-[10px] font-medium"
+                            style={{
+                              background: 'color-mix(in srgb, var(--ks-info) 15%, transparent)',
+                              color: 'var(--ks-info)',
+                              border: '1px solid var(--ks-info)',
+                            }}
+                          >
+                            {e.actor}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-end justify-between gap-3">
+                        <p className="text-xs break-words flex-1" style={{ color: 'var(--ks-text-body)', opacity: 0.7 }}>
+                          {e.detail}
+                        </p>
+                        <span className="shrink-0 text-[10px] tabular-nums" style={{ color: 'var(--ks-muted)' }}>
+                          {fmtDate(e.created_at)}
+                        </span>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
               <p className="text-[13px] text-gray-500">No recorded events for this instance yet.</p>
