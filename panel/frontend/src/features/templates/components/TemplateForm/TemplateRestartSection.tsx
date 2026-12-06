@@ -49,6 +49,25 @@ export const TemplateRestartSection: React.FC<TemplateRestartSectionProps> = ({
         Decide when the panel should automatically restart an instance without operator action. The reconciliation loop checks live edge status every ~15s.
       </p>
 
+      <div className="text-[11px] text-gray-500 border border-sky-700/30 bg-sky-950/20 rounded px-3 py-2 mb-3">
+        <div className="flex items-start gap-2">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4 text-sky-400 shrink-0 mt-0.5">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 16v-4" />
+            <path d="M12 8h.01" />
+          </svg>
+          <div>
+            <span className="text-sky-300 font-medium">Notes:</span>
+            <ul className="list-disc list-inside mt-1 space-y-1">
+              <li>On-stop triggers on <code className="font-mono">exit 0</code> or <code className="font-mono">docker stop</code> (intentional shutdown).</li>
+              <li>On-crash triggers on non-zero exit, OOM kill, or process killed.</li>
+              <li>Edge-online re-evaluates every edge reconnect; <code className="font-mono">was_running</code> uses the last known state before outage.</li>
+              <li>Changes here only affect <strong>new deploys</strong>; live instances use their own Auto Start card.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
       <div className="space-y-4">
         <div className="border border-white/10 rounded-md p-3 bg-black/20 space-y-3">
           <h5 className="text-xs font-semibold uppercase tracking-wide text-gray-300">After exit</h5>

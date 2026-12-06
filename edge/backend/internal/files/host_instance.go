@@ -179,6 +179,19 @@ func hostInstanceDispatcher(w http.ResponseWriter, r *http.Request, op, name, co
 			return true
 		}
 		readHostFile(w, abs, info)
+	case "download":
+		info, err := os.Stat(abs)
+		if err != nil {
+			if os.IsNotExist(err) {
+				writeErr(w, http.StatusNotFound, "no such file or directory")
+				return true
+			}
+			writeErr(w, http.StatusBadGateway, "stat failed")
+			return true
+		}
+		downloadHost(w, r, abs, info)
+	case "usage":
+		usageHost(w, abs)
 	case "search":
 		searchHost(w, abs, searchQuery(r), searchLimit(r))
 	case "write", "upload":
@@ -356,6 +369,9 @@ func archiveHostInstance(w http.ResponseWriter, r *http.Request, root, src strin
 			return
 		}
 		for _, e := range entries {
+			if isInternalFileName(e.Name()) {
+				continue
+			}
 			picks = append(picks, e.Name())
 		}
 		if len(picks) == 0 {
@@ -380,6 +396,9 @@ func archiveHostInstance(w http.ResponseWriter, r *http.Request, root, src strin
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		writeErr(w, http.StatusBadGateway, "mkdir parent failed")
+		return
+	}
+	if archiveHostAsync(w, r, srcDir, picks, dst) {
 		return
 	}
 	if isZipName(dst) {
@@ -436,14 +455,18 @@ func extractHostInstance(w http.ResponseWriter, r *http.Request, root, src strin
 		writeErr(w, http.StatusBadGateway, "mkdir dest failed")
 		return
 	}
+	if !isZipName(src) && !isTarGzName(src) {
+		writeErr(w, http.StatusBadRequest, "unsupported archive (use .zip or .tar.gz)")
+		return
+	}
+	if extractHostAsync(w, r, src, dest) {
+		return
+	}
 	var n int
 	if isZipName(src) {
 		n, err = extractZip(src, dest)
-	} else if isTarGzName(src) {
-		n, err = extractTarGz(src, dest)
 	} else {
-		writeErr(w, http.StatusBadRequest, "unsupported archive (use .zip or .tar.gz)")
-		return
+		n, err = extractTarGz(src, dest)
 	}
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "extract failed")
