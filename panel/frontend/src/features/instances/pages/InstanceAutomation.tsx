@@ -9,6 +9,7 @@ import {
   importAutomationFile,
   importAutomationURL,
 } from '@/features/instances/api/instanceAdvanced';
+import RichMenu from '@/shared/components/ui/RichMenu';
 import type { Automation, AutomationRun } from '@/features/instances/types/instanceAdvanced';
 import { resolveAutomationControls } from '@/features/instances/utils/automationControls';
 import { useAuthStore } from '@/shared/stores/authStore';
@@ -183,24 +184,31 @@ const InstanceAutomation: React.FC<{ instanceId: number; config?: string }> = ({
               {loading ? 'Refreshing…' : 'Refresh'}
             </button>
             {canEdit && (
-              <>
-                <button type="button" onClick={() => openEditor()} className={btnPrimary}>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-                </button>
-                <button type="button" onClick={() => fileRef.current?.click()} disabled={importBusy} className={btnGhost}>
-                  {importBusy ? 'Importing…' : 'Upload YAML'}
-                </button>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept=".yaml,.yml,.json"
-                  className="hidden"
-                  onChange={(e) => void handleFile(e.target.files?.[0])}
-                />
-                <button type="button" onClick={() => setShowImportUrl((v) => !v)} className={btnGhost}>
-                  Import from URL
-                </button>
-              </>
+              <RichMenu
+                placement="bottom-right"
+                ariaLabel="Automation actions"
+                onSelect={(key) => {
+                  if (key === 'create') openEditor();
+                  else if (key === 'upload') fileRef.current?.click();
+                  else if (key === 'import-url') setShowImportUrl((v) => !v);
+                }}
+                items={[
+                  { key: 'create', label: 'Create' },
+                  { key: 'upload', label: 'Upload YAML', disabled: importBusy },
+                  { key: 'import-url', label: 'Import from URL' },
+                ]}
+                trigger={({ open, toggle }) => (
+                  <button
+                    type="button"
+                    onClick={toggle}
+                    aria-expanded={open}
+                    aria-label="Add job"
+                    className={btnPrimary}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                  </button>
+                )}
+              />
             )}
           </div>
         </div>
