@@ -802,21 +802,25 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
       <div className="flex items-center justify-between gap-4 px-2 py-2">
         <span className="text-sm font-semibold" style={{ color: 'var(--ks-text-heading)' }}>Terminal</span>
         <div className="flex items-center gap-1">
-          <button type="button" className={button} onClick={() => handle()?.copySelection()} title="Copy selection (Ctrl+Shift+C)" aria-label="Copy selection">
-            {icon(<><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>)}
-          </button>
-          <button type="button" className={button} onClick={() => handle()?.paste()} title="Paste (Ctrl+Shift+V)" aria-label="Paste">
-            {icon(<><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><rect x="8" y="2" width="8" height="4" rx="1" /></>)}
-          </button>
-          <button type="button" className={`${button} ${findOpen ? 'border-sky-400/40 bg-sky-400/10 text-sky-100' : ''}`} onClick={() => setFindOpen((v) => !v)} title="Find (Ctrl+Shift+F)" aria-label="Find">
-            {icon(<><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>)}
-          </button>
-          <button type="button" className={button} onClick={() => handle()?.clear()} title="Clear scrollback" aria-label="Clear scrollback">
-            {icon(<><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /></>)}
-          </button>
-          <button type="button" className={button} onClick={() => handle()?.reconnect()} title="Reconnect" aria-label="Reconnect">
-            {icon(<><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></>)}
-          </button>
+          {!isMobile && (
+            <>
+              <button type="button" className={button} onClick={() => handle()?.copySelection()} title="Copy selection (Ctrl+Shift+C)" aria-label="Copy selection">
+                {icon(<><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>)}
+              </button>
+              <button type="button" className={button} onClick={() => handle()?.paste()} title="Paste (Ctrl+Shift+V)" aria-label="Paste">
+                {icon(<><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" /><rect x="8" y="2" width="8" height="4" rx="1" /></>)}
+              </button>
+              <button type="button" className={`${button} ${findOpen ? 'border-sky-400/40 bg-sky-400/10 text-sky-100' : ''}`} onClick={() => setFindOpen((v) => !v)} title="Find (Ctrl+Shift+F)" aria-label="Find">
+                {icon(<><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>)}
+              </button>
+              <button type="button" className={button} onClick={() => handle()?.clear()} title="Clear scrollback" aria-label="Clear scrollback">
+                {icon(<><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /></>)}
+              </button>
+              <button type="button" className={button} onClick={() => handle()?.reconnect()} title="Reconnect" aria-label="Reconnect">
+                {icon(<><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></>)}
+              </button>
+            </>
+          )}
           <div className="relative">
             <button
               type="button"
@@ -850,6 +854,16 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
                       </div>
                     </div>
                     <MenuSep />
+                    {isMobile && (
+                      <>
+                        <MenuItem label="Copy selection" onClick={() => { handle()?.copySelection(); setToolsOpen(false); }} hint="Ctrl+Shift+C" />
+                        <MenuItem label="Paste" onClick={() => { handle()?.paste(); setToolsOpen(false); }} hint="Ctrl+Shift+V" />
+                        <MenuItem label="Find" onClick={() => { setFindOpen(true); setToolsOpen(false); }} hint="Ctrl+Shift+F" />
+                        <MenuItem label="Clear scrollback" onClick={() => { handle()?.clear(); setToolsOpen(false); }} />
+                        <MenuItem label="Reconnect" onClick={() => { handle()?.reconnect(); setToolsOpen(false); }} />
+                        <MenuSep />
+                      </>
+                    )}
                     <MenuItem label="Download output" onClick={() => { handle()?.download(); setToolsOpen(false); }} />
                     <div className="flex items-center justify-between px-1 py-1 rounded">
                       <span className="text-xs text-gray-300">Esc sends Tab</span>
