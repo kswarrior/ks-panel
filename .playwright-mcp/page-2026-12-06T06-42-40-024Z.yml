@@ -1,0 +1,68 @@
+- generic [active] [ref=f7e1]:
+  - generic [ref=f7e2]:
+    - generic [ref=f7e3]:
+      - complementary "Main navigation" [ref=f7e4]:
+        - generic [ref=f7e5]: KS Panel
+        - navigation [ref=f7e10]:
+          - paragraph [ref=f7e11]: Overview
+          - button "System" [ref=f7e13] [cursor=pointer]
+          - link "Security" [ref=f7e22] [cursor=pointer]:
+            - /url: /security
+          - link "Activity" [ref=f7e28] [cursor=pointer]:
+            - /url: /activity
+          - link "Database" [ref=f7e33] [cursor=pointer]:
+            - /url: /database
+          - paragraph [ref=f7e40]: Management
+          - link "Users" [ref=f7e41] [cursor=pointer]:
+            - /url: /users
+          - link "Roles" [ref=f7e49] [cursor=pointer]:
+            - /url: /roles
+          - link "Settings" [ref=f7e54] [cursor=pointer]:
+            - /url: /settings
+          - link "API Keys" [ref=f7e60] [cursor=pointer]:
+            - /url: /api-keys
+          - paragraph [ref=f7e65]: Infrastructure
+          - link "Nodes" [ref=f7e66] [cursor=pointer]:
+            - /url: /nodes
+          - link "Templates" [ref=f7e80] [cursor=pointer]:
+            - /url: /templates
+          - link "Instance Pages" [ref=f7e86] [cursor=pointer]:
+            - /url: /instance-pages
+          - link "All Instances" [ref=f7e92] [cursor=pointer]:
+            - /url: /instances
+          - paragraph [ref=f7e102]: Extensions
+          - link "Mods" [ref=f7e103] [cursor=pointer]:
+            - /url: /mods
+          - link "Applications" [ref=f7e108] [cursor=pointer]:
+            - /url: /applications
+          - link "Stacks" [ref=f7e116] [cursor=pointer]:
+            - /url: /stacks
+          - paragraph [ref=f7e123]: Appearance
+          - link "Themes" [ref=f7e124] [cursor=pointer]:
+            - /url: /themes
+          - paragraph [ref=f7e133]: Support
+          - link "Tickets" [ref=f7e134] [cursor=pointer]:
+            - /url: /tickets
+          - link "Notifications" [ref=f7e142] [cursor=pointer]:
+            - /url: /notifications
+        - button "Collapse sidebar" [expanded] [ref=f7e150] [cursor=pointer]:
+          - generic: KS Warrior
+      - generic [ref=f7e151]:
+        - banner [ref=f7e152]:
+          - generic [ref=f7e153]:
+            - navigation "Breadcrumb" [ref=f7e156]:
+              - generic [ref=f7e165]: Instance
+            - generic [ref=f7e166]:
+              - button "Notifications" [ref=f7e167] [cursor=pointer]
+              - button "Profile menu" [ref=f7e174] [cursor=pointer]:
+                - img "kshosting" [ref=f7e175]:
+                  - generic [ref=f7e176]: KS
+        - main [ref=f7e178]:
+          - status "Loading" [ref=f7e182]
+    - button "Open AI assistant" [ref=f7e187] [cursor=pointer]
+  - generic:
+    - button "Nudge menu left" [ref=f7e191] [cursor=pointer]
+    - button "Nudge menu right" [ref=f7e192] [cursor=pointer]
+    - button "Nudge menu up" [ref=f7e193] [cursor=pointer]
+    - button "Nudge menu down" [ref=f7e194] [cursor=pointer]
+    - button "Instance menu" [ref=f7e195]
