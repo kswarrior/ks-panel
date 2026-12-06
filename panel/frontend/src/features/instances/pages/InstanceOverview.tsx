@@ -516,99 +516,93 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
       )}
       {activeTab === 'monitoring' && controls.show_monitoring_tab && (
         <ErrorBoundary label="instance-overview-monitoring">
-          {!isRunning ? (
-            <div className="glass-card rounded-xl text-center text-gray-400">
-              <p className="text-sm">Start the instance to stream live CPU / RAM / disk graphs.</p>
+          <>
+            {/* Stat tiles */}
+            <div className={`grid grid-cols-1 sm:grid-cols-3 gap-4 ${!isRunning ? 'opacity-50 pointer-events-none' : ''}`}>
+              <div className="ks-stat-card rounded-xl flex flex-col gap-1 animate-slide-up">
+                <div className="text-[10px] text-gray-400 uppercase tracking-wide">CPU</div>
+                <div className="text-2xl font-semibold leading-none tabular-nums text-sky-300">
+                  {last?.cpu !== null && last?.cpu !== undefined ? fmtPct(last.cpu) : '0%'}
+                </div>
+                {recentCPU.length > 1 && (
+                  <div className="-mb-1 -mx-1">
+                    <Sparkline values={recentCPU} color="#7dd3fc" />
+                  </div>
+                )}
+              </div>
+              <div className="ks-stat-card rounded-xl flex flex-col gap-1 animate-slide-up">
+                <div className="text-[10px] text-gray-400 uppercase tracking-wide">Memory</div>
+                <div className="text-2xl font-semibold leading-none tabular-nums text-emerald-300">
+                  {liveBytes.memUsed !== null ? fmtBytes(liveBytes.memUsed) : '0 B'}
+                </div>
+                <div className="text-[10px] text-gray-500 font-mono">
+                  {liveBytes.memUsed !== null && liveBytes.memTotal !== null
+                    ? `${fmtBytes(liveBytes.memUsed)} / ${fmtBytes(liveBytes.memTotal)}`
+                    : '0 B / 0 B'}
+                </div>
+                {recentRAM.length > 1 && (
+                  <div className="-mb-1 -mx-1">
+                    <Sparkline values={recentRAM} color="#6ee7b7" />
+                  </div>
+                )}
+              </div>
+              <div className="ks-stat-card rounded-xl flex flex-col gap-1 animate-slide-up">
+                <div className="text-[10px] text-gray-400 uppercase tracking-wide">Disk</div>
+                <div className="text-2xl font-semibold leading-none tabular-nums text-amber-300">
+                  {liveBytes.diskUsed !== null ? fmtBytes(liveBytes.diskUsed) : '0 B'}
+                </div>
+                <div className="text-[10px] text-gray-500 font-mono">
+                  {liveBytes.diskUsed !== null && liveBytes.diskTotal !== null
+                    ? `${fmtBytes(liveBytes.diskUsed)} / ${fmtBytes(liveBytes.diskTotal)}`
+                    : '0 B / 0 B'}
+                </div>
+              </div>
             </div>
-          ) : (
-            <>
-              {/* Stat tiles */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="ks-stat-card rounded-xl flex flex-col gap-1 animate-slide-up">
-                  <div className="text-[10px] text-gray-400 uppercase tracking-wide">CPU</div>
-                  <div className="text-2xl font-semibold leading-none tabular-nums text-sky-300">
-                    {last?.cpu !== null && last?.cpu !== undefined ? fmtPct(last.cpu) : '—'}
-                  </div>
-                  {recentCPU.length > 1 && (
-                    <div className="-mb-1 -mx-1">
-                      <Sparkline values={recentCPU} color="#7dd3fc" />
-                    </div>
-                  )}
-                </div>
-                <div className="ks-stat-card rounded-xl flex flex-col gap-1 animate-slide-up">
-                  <div className="text-[10px] text-gray-400 uppercase tracking-wide">Memory</div>
-                  <div className="text-2xl font-semibold leading-none tabular-nums text-emerald-300">
-                    {liveBytes.memUsed !== null ? fmtBytes(liveBytes.memUsed) : '—'}
-                  </div>
-                  <div className="text-[10px] text-gray-500 font-mono">
-                    {liveBytes.memUsed !== null && liveBytes.memTotal !== null
-                      ? `${fmtBytes(liveBytes.memUsed)} / ${fmtBytes(liveBytes.memTotal)}`
-                      : 'unavailable'}
-                  </div>
-                  {recentRAM.length > 1 && (
-                    <div className="-mb-1 -mx-1">
-                      <Sparkline values={recentRAM} color="#6ee7b7" />
-                    </div>
-                  )}
-                </div>
-                <div className="ks-stat-card rounded-xl flex flex-col gap-1 animate-slide-up">
-                  <div className="text-[10px] text-gray-400 uppercase tracking-wide">Disk</div>
-                  <div className="text-2xl font-semibold leading-none tabular-nums text-amber-300">
-                    {liveBytes.diskUsed !== null ? fmtBytes(liveBytes.diskUsed) : '—'}
-                  </div>
-                  <div className="text-[10px] text-gray-500 font-mono">
-                    {liveBytes.diskUsed !== null && liveBytes.diskTotal !== null
-                      ? `${fmtBytes(liveBytes.diskUsed)} / ${fmtBytes(liveBytes.diskTotal)}`
-                      : 'unavailable'}
-                  </div>
-                </div>
-              </div>
 
-              {/* Charts */}
-              <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-                <div className="glass-card rounded-xl">
-                  <div className="flex items-center justify-between mb-2">
-                    <div>
-                      <h3 className="text-sm font-semibold text-white">CPU</h3>
-                      <p className="text-[11px] text-gray-500">Live usage · warning at 80%</p>
-                    </div>
-                    <span className="text-[10px] text-gray-500 font-mono">
-                      {last?.cpu !== null && last?.cpu !== undefined ? fmtPct(last.cpu) : '—'}
-                    </span>
+            {/* Charts */}
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+              <div className="glass-card rounded-xl">
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-white">CPU</h3>
+                    <p className="text-[11px] text-gray-500">Live usage · warning at 80%</p>
                   </div>
-                  <AreaChart samples={cpuSamples} max={100} color="#7dd3fc" unit="%" label="CPU %" threshold={80} heightClass="h-48" />
+                  <span className="text-[10px] text-gray-500 font-mono">
+                    {last?.cpu !== null && last?.cpu !== undefined ? fmtPct(last.cpu) : '0%'}
+                  </span>
                 </div>
-                <div className="glass-card rounded-xl">
-                  <div className="flex items-center justify-between mb-2">
-                    <div>
-                      <h3 className="text-sm font-semibold text-white">Memory</h3>
-                      <p className="text-[11px] text-gray-500">Live usage · warning at 85%</p>
-                    </div>
-                    <span className="text-[10px] text-gray-500 font-mono">
-                      {liveBytes.memUsed !== null ? fmtBytes(liveBytes.memUsed) : '—'}
-                    </span>
-                  </div>
-                  <AreaChart samples={ramSamples} max={100} color="#6ee7b7" unit="%" label="MEM %" threshold={85} heightClass="h-48" />
-                </div>
-                <div className="glass-card rounded-xl flex flex-col items-center justify-center p-4">
-                  <h3 className="text-sm font-semibold text-white self-start mb-2">Disk</h3>
-                  <DonutChart
-                    pct={Math.min(100, Math.max(0, diskPct))}
-                    color="#fcd34d"
-                    label={`${diskPct.toFixed(1)}%`}
-                    sub={
-                      liveBytes.diskUsed !== null && liveBytes.diskTotal !== null
-                        ? `${fmtBytes(liveBytes.diskUsed)} / ${fmtBytes(liveBytes.diskTotal)}`
-                        : 'unavailable'
-                    }
-                    warnAt={80}
-                    dangerAt={92}
-                    size={150}
-                  />
-                </div>
+                <AreaChart samples={cpuSamples} max={100} color="#7dd3fc" unit="%" label="CPU %" threshold={80} heightClass="h-48" />
               </div>
-            </>
-          )}
+              <div className="glass-card rounded-xl">
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-white">Memory</h3>
+                    <p className="text-[11px] text-gray-500">Live usage · warning at 85%</p>
+                  </div>
+                  <span className="text-[10px] text-gray-500 font-mono">
+                    {liveBytes.memUsed !== null ? fmtBytes(liveBytes.memUsed) : '0 B'}
+                  </span>
+                </div>
+                <AreaChart samples={ramSamples} max={100} color="#6ee7b7" unit="%" label="MEM %" threshold={85} heightClass="h-48" />
+              </div>
+              <div className="glass-card rounded-xl flex flex-col items-center justify-center p-4">
+                <h3 className="text-sm font-semibold text-white self-start mb-2">Disk</h3>
+                <DonutChart
+                  pct={Math.min(100, Math.max(0, diskPct))}
+                  color="#fcd34d"
+                  label={`${diskPct.toFixed(1)}%`}
+                  sub={
+                    liveBytes.diskUsed !== null && liveBytes.diskTotal !== null
+                      ? `${fmtBytes(liveBytes.diskUsed)} / ${fmtBytes(liveBytes.diskTotal)}`
+                      : '0 B / 0 B'
+                  }
+                  warnAt={80}
+                  dangerAt={92}
+                  size={150}
+                />
+              </div>
+            </div>
+          </>
         </ErrorBoundary>
       )}
 
