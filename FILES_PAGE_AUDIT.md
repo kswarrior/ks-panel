@@ -56,7 +56,7 @@ Edge dispatch: `internal/files/handler.go`, `job_http.go`, `host_instance.go`.
 ## 4. Built-in feature set
 
 ### Browsing and search
-- Breadcrumbs, up-one-level, dotfile toggle, refresh, 15s idle auto-refresh.
+- Breadcrumbs, up-one-level, dotfile toggle, manual refresh.
 - Server-side recursive search with truncation notice; client-side instant filter.
 - Sortable columns (name/size/modified), dirs-first, pagination (`limit += 200`).
 - Hidden files, symlink-safe listing, empty/error/loading states.
@@ -64,10 +64,10 @@ Edge dispatch: `internal/files/handler.go`, `job_http.go`, `host_instance.go`.
 
 ### Transfers
 - Multi-file upload, folder upload (`webkitdirectory`), drag-drop files/folders.
-- Upload queue with per-item byte progress, concurrency cap, abort per item,
+- Upload queue with per-item byte progress, concurrency cap (3), abort per item,
   cancel-all, retry, clear-done, and byte totals.
 - Single-file download, folder download (tar.gz via File System Access API with
-  blob fallback), bulk download (zip on the edge for selected names).
+  blob fallback), bulk download (sequential per selected file/folder).
 - Upload from URL through the panel's SSRF-hardened fetcher.
 
 ### File operations
@@ -84,7 +84,7 @@ Edge dispatch: `internal/files/handler.go`, `job_http.go`, `host_instance.go`.
 - Dirty tracking, save, save-as, close guard, beforeunload guard.
 - Ctrl/Cmd+S save, Shift+Ctrl/Cmd+S save-as, built-in find/replace.
 - Language detection by extension (custom properties/TOML/nginx), manual override,
-  line-ending and tab-size controls, word-wrap toggle, read-only toggle.
+  tab-size control, word-wrap toggle, read-only toggle.
 - Binary guard + 5 MiB editor cap; larger files download instead.
 - Image preview modal with object-URL cleanup.
 
