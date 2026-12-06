@@ -40,7 +40,7 @@ func postExec(t *testing.T, d *fakeExecDriver, token string) Response {
 	}
 	req := httptest.NewRequest(http.MethodPost, "/api/edge/exec", strings.NewReader(string(body)))
 	rec := httptest.NewRecorder()
-	Handler(token)(rec, req)
+	Handler(token).ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
