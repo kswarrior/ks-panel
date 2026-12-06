@@ -184,7 +184,9 @@ const InstanceAutomation: React.FC<{ instanceId: number; config?: string }> = ({
             </button>
             {canEdit && (
               <>
-                <button type="button" onClick={() => openEditor()} className={btnPrimary}>New job</button>
+                <button type="button" onClick={() => openEditor()} className={btnPrimary}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                </button>
                 <button type="button" onClick={() => fileRef.current?.click()} disabled={importBusy} className={btnGhost}>
                   {importBusy ? 'Importing…' : 'Upload YAML'}
                 </button>
