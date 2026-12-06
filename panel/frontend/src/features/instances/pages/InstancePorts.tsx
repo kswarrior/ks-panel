@@ -286,8 +286,39 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
       )}
 
       {viewMode === 'sockets' && (
-        <div className="glass-card rounded-xl p-6 space-y-3">
-          <LivePortsTable ports={sortedLive} />
+        <div className="glass-card rounded-xl p-6 space-y-4">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left border-b border-white/10 text-gray-400">
+                  <th className="px-3 py-2 font-medium">Proto</th>
+                  <th className="px-3 py-2 font-medium">Local address</th>
+                  <th className="px-3 py-2 font-medium">Remote address</th>
+                  <th className="px-3 py-2 font-medium">State</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortedLive.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-3 py-8 text-center text-gray-500">
+                      No ports allocated.
+                    </td>
+                  </tr>
+                ) : (
+                  sortedLive.map((p, i) => (
+                    <tr key={`${p.proto ?? ''}-${p.laddr ?? ''}-${i}`} className="border-t border-white/5">
+                      <td className="px-3 py-2">
+                        <span className="ks-badge uppercase">{p.proto || '—'}</span>
+                      </td>
+                      <td className="px-3 py-2 font-mono text-gray-200 break-all">{p.laddr || '—'}</td>
+                      <td className="px-3 py-2 font-mono text-gray-400 break-all">{p.raddr || '—'}</td>
+                      <td className="px-3 py-2 text-gray-400">{p.state || '—'}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
