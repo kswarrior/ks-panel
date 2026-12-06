@@ -472,7 +472,14 @@ func runJob(ctx context.Context, job models.Automation, lockToken string, dbCon 
 	defer func() { _ = automationRepo.ReleaseLock(job.ID, lockToken) }()
 
 	rearm := func() {
-		_ = automationRepo.MarkRan(job.ID, repository.NextDue(job.Schedule, job.Timezone, time.Now()))
+		// Re-read before re-arming: the operator may have edited, paused or
+		// disabled the job while this run was in flight, and the stale
+		// snapshot's cron must not overwrite the new next_run_at.
+		fresh, err := automationRepo.Get(job.ID)
+		if err != nil || fresh == nil {
+			return
+		}
+		_ = automationRepo.MarkRan(job.ID, repository.NextDue(fresh.Schedule, fresh.Timezone, time.Now()))
 	}
 	failRun := func(command, msg string) {
 		id, cerr := automationRepo.CreateRun(repository.RunCreateInput{
@@ -700,8 +707,11 @@ func runJob(ctx context.Context, job models.Automation, lockToken string, dbCon 
 			job.Name, status, lastRes.ExitCode, attemptsRun, maxAttempts, finished.Sub(runStart).Milliseconds()),
 	})
 
-	// Re-arm next_run_at from the cron expression in the job's timezone.
-	_ = automationRepo.MarkRan(job.ID, repository.NextDue(job.Schedule, job.Timezone, finished))
+	// Re-arm next_run_at from the current row (not the claim snapshot) so an
+	// edit made during the run chooses the schedule that wins.
+	if fresh, ferr := automationRepo.Get(job.ID); ferr == nil && fresh != nil {
+		_ = automationRepo.MarkRan(job.ID, repository.NextDue(fresh.Schedule, fresh.Timezone, finished))
+	}
 }
 
 func timePtr(t time.Time) *time.Time { return &t }
