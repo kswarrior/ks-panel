@@ -83,6 +83,7 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [viewMode, setViewMode] = useState<'mappings' | 'sockets'>('mappings');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [formError, setFormError] = useState('');
@@ -206,6 +207,15 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             </button>
           )}
+          <select
+            value={viewMode}
+            onChange={(e) => setViewMode(e.target.value as 'mappings' | 'sockets')}
+            className="glass-field w-auto max-w-xs font-mono text-sm"
+            aria-label="Ports view"
+          >
+            <option value="mappings">Host → container mappings</option>
+            <option value="sockets">Listening sockets</option>
+          </select>
         </div>
       </div>
 
