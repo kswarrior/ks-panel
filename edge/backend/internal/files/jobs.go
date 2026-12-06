@@ -47,12 +47,12 @@ type jobSnapshot struct {
 }
 
 type fileJob struct {
-	owner    string
-	mu       sync.Mutex
-	snap     jobSnapshot
-	cancel   context.CancelFunc
+	owner     string
+	mu        sync.Mutex
+	snap      jobSnapshot
+	cancel    context.CancelFunc
 	cancelled bool
-	finished chan struct{}
+	finished  chan struct{}
 }
 
 type jobRegistry struct {

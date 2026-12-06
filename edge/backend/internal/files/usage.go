@@ -57,12 +57,12 @@ func usageWorkload(ctx context.Context, w http.ResponseWriter, ex workloadExec, 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"supported":    true,
-		"total_bytes":  total * 1024,
-		"used_bytes":   used * 1024,
-		"free_bytes":   free * 1024,
-		"quota_bytes":  nil,
-		"filesystem":   fields[0],
-		"mount":        strings.Join(fields[4:], " "),
+		"supported":   true,
+		"total_bytes": total * 1024,
+		"used_bytes":  used * 1024,
+		"free_bytes":  free * 1024,
+		"quota_bytes": nil,
+		"filesystem":  fields[0],
+		"mount":       strings.Join(fields[4:], " "),
 	})
 }

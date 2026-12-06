@@ -312,7 +312,7 @@ func listHostRootDir(w http.ResponseWriter, abs, disp, root string) {
 		// Hide in-flight delete staging: a directory renamed to trash is
 		// already reported {ok:true} and must read as gone, not linger as
 		// a mysterious dotdir while the disk reclaims in the background.
-		if strings.HasPrefix(nm, trashPrefix) {
+		if isInternalFileName(nm) {
 			continue
 		}
 		if len(entries) >= maxHostListEntries {

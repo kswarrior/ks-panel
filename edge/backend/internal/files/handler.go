@@ -21,10 +21,7 @@
 package files
 
 import (
-	"archive/tar"
-	"archive/zip"
 	"bytes"
-	"compress/gzip"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -48,15 +45,15 @@ import (
 // in Handler rejects POST/DELETE for ops not in this set so a typo doesn't
 // silently no-op.
 var writeOps = map[string]bool{
-	"write":   true,
-	"upload":  true,
-	"mkdir":   true,
-	"rename":  true,
-	"delete":  true,
-	"chmod":   true,
-	"copy":    true,
-	"archive": true,
-	"extract": true,
+	"write":     true,
+	"upload":    true,
+	"mkdir":     true,
+	"rename":    true,
+	"delete":    true,
+	"chmod":     true,
+	"copy":      true,
+	"archive":   true,
+	"extract":   true,
 	"jobcancel": true,
 }
 
@@ -1488,9 +1485,28 @@ func copyWorkload(ctx context.Context, w http.ResponseWriter, r *http.Request, e
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "from": src, "to": to})
 }
 
+// workloadOpError carries the HTTP status the synchronous handler should use;
+// async jobs surface the same message through job.status.error.
+type workloadOpError struct {
+	code int
+	msg  string
+}
+
+func (e *workloadOpError) Error() string { return e.msg }
+
+func writeWorkloadOpErr(w http.ResponseWriter, err error) {
+	var we *workloadOpError
+	if errors.As(err, &we) {
+		writeErr(w, we.code, we.msg)
+		return
+	}
+	writeErr(w, http.StatusBadGateway, err.Error())
+}
+
 // archiveWorkload creates a .zip or .tar.gz inside the workload. Names come
 // from the JSON body {names:[...]} and are interpreted relative to path
-// (which must be a directory when names are given).
+// (which must be a directory when names are given). With async=1 the work
+// runs as a pollable job so the SPA can show progress and cancel.
 func archiveWorkload(ctx context.Context, w http.ResponseWriter, r *http.Request, ex workloadExec, src, toQ string) {
 	names, bodyTo := parseArchiveBody(r)
 	to := strings.TrimSpace(toQ)
@@ -1501,14 +1517,28 @@ func archiveWorkload(ctx context.Context, w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, "archive requires a 'to' parameter (destination archive path)")
 		return
 	}
-	wantZip := isZipName(to)
-	wantTar := isTarGzName(to)
-	if !wantZip && !wantTar {
+	if !isZipName(to) && !isTarGzName(to) {
 		writeErr(w, http.StatusBadRequest, "destination must end with .zip or .tar.gz")
 		return
 	}
-	// Quote every name for the shell; names were already sanitised by
-	// parseArchiveBody (no absolute paths, no .. escapes).
+	if r.URL.Query().Get("async") == "1" {
+		startJobOrReply(w, r, "archive", func(jobCtx context.Context, p *jobProgress) (map[string]any, error) {
+			p.SetIndeterminate(true)
+			return runWorkloadArchive(jobCtx, ex, src, to, names)
+		})
+		return
+	}
+	res, err := runWorkloadArchive(ctx, ex, src, to, names)
+	if err != nil {
+		writeWorkloadOpErr(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(res)
+}
+
+func runWorkloadArchive(ctx context.Context, ex workloadExec, src, to string, names []string) (map[string]any, error) {
+	wantZip := isZipName(to)
 	quoted := make([]string, 0, len(names))
 	for _, n := range names {
 		quoted = append(quoted, shellQuote(n))
@@ -1518,9 +1548,6 @@ func archiveWorkload(ctx context.Context, w http.ResponseWriter, r *http.Request
 		script = "set -e; if [ -e " + shellQuote(to) + " ]; then echo ARCH_EXISTS; exit 10; fi; " +
 			"command -v zip >/dev/null 2>&1 || { echo NO_ZIP; exit 11; }; "
 		if len(quoted) == 0 {
-			// Whole-path archive: a directory archives its contents, a
-			// single file archives just itself (from its parent so the
-			// archive root holds the file, not a nested absolute path).
 			script += "if [ -f " + shellQuote(src) + " ] && [ ! -d " + shellQuote(src) + " ]; then " +
 				"cd " + shellQuote(path.Dir(src)) + " && zip -qr " + shellQuote(to) + " " + shellQuote(path.Base(src)) + " 2>&1; " +
 				"else cd " + shellQuote(src) + " && zip -qr " + shellQuote(to) + " . 2>&1; fi"
@@ -1542,57 +1569,83 @@ func archiveWorkload(ctx context.Context, w http.ResponseWriter, r *http.Request
 	s := string(out) + string(stderr)
 	if err != nil || code != 0 {
 		switch {
+		case ctx.Err() != nil:
+			_ = runWorkloadRemove(ctx, ex, to)
+			return nil, &workloadOpError{code: http.StatusRequestTimeout, msg: "cancelled"}
 		case strings.Contains(s, "ARCH_EXISTS"):
-			writeErr(w, http.StatusConflict, fmt.Sprintf("%q already exists", path.Base(to)))
+			return nil, &workloadOpError{code: http.StatusConflict, msg: fmt.Sprintf("%q already exists", path.Base(to))}
 		case strings.Contains(s, "NO_ZIP"):
-			writeErr(w, http.StatusBadGateway, "zip is not installed in this workload (use .tar.gz instead)")
+			return nil, &workloadOpError{code: http.StatusBadGateway, msg: "zip is not installed in this workload (use .tar.gz instead)"}
 		case strings.Contains(s, "NO_TAR"):
-			writeErr(w, http.StatusBadGateway, "tar is not installed in this workload")
+			return nil, &workloadOpError{code: http.StatusBadGateway, msg: "tar is not installed in this workload"}
 		default:
-			writeErr(w, http.StatusBadGateway, workloadError("archive", ex.name, code, []byte(s), err))
+			return nil, &workloadOpError{code: http.StatusBadGateway, msg: workloadError("archive", ex.name, code, []byte(s), err)}
 		}
-		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": to, "count": len(names)})
+	return map[string]any{"ok": true, "path": to, "count": len(names)}, nil
+}
+
+func runWorkloadRemove(ctx context.Context, ex workloadExec, p string) error {
+	// Use a fresh short window so cleanup still runs after cancellation.
+	c, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, _, _, err := ex.run(c, []string{"rm", "-f", "--", p})
+	return err
 }
 
 // extractWorkload unpacks a .zip or .tar.gz inside the workload into `to`
-// (default: the archive's own directory).
+// (default: the archive's own directory). async=1 returns a job.
 func extractWorkload(ctx context.Context, w http.ResponseWriter, r *http.Request, ex workloadExec, src, toQ string) {
 	to := parseToParam(r, toQ)
 	dest := to
 	if dest == "" {
 		dest = path.Dir(src)
 	}
+	if !isZipName(src) && !isTarGzName(src) {
+		writeErr(w, http.StatusBadRequest, "unsupported archive (use .zip or .tar.gz)")
+		return
+	}
+	if r.URL.Query().Get("async") == "1" {
+		startJobOrReply(w, r, "extract", func(jobCtx context.Context, p *jobProgress) (map[string]any, error) {
+			p.SetIndeterminate(true)
+			return runWorkloadExtract(jobCtx, ex, src, dest)
+		})
+		return
+	}
+	res, err := runWorkloadExtract(ctx, ex, src, dest)
+	if err != nil {
+		writeWorkloadOpErr(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(res)
+}
+
+func runWorkloadExtract(ctx context.Context, ex workloadExec, src, dest string) (map[string]any, error) {
 	var script string
 	switch {
 	case isZipName(src):
 		script = "set -e; command -v unzip >/dev/null 2>&1 || { echo NO_UNZIP; exit 11; }; " +
 			"mkdir -p " + shellQuote(dest) + "; unzip -qq -o " + shellQuote(src) + " -d " + shellQuote(dest) + " 2>&1"
-	case isTarGzName(src):
+	default:
 		script = "set -e; command -v tar >/dev/null 2>&1 || { echo NO_TAR; exit 11; }; " +
 			"mkdir -p " + shellQuote(dest) + "; tar -xzf " + shellQuote(src) + " -C " + shellQuote(dest) + " 2>&1"
-	default:
-		writeErr(w, http.StatusBadRequest, "unsupported archive (use .zip or .tar.gz)")
-		return
 	}
 	out, stderr, code, err := ex.run(ctx, []string{"/bin/sh", "-c", script})
 	s := string(out) + string(stderr)
 	if err != nil || code != 0 {
-		if strings.Contains(s, "NO_UNZIP") {
-			writeErr(w, http.StatusBadGateway, "unzip is not installed in this workload")
-			return
+		switch {
+		case ctx.Err() != nil:
+			return nil, &workloadOpError{code: http.StatusRequestTimeout, msg: "cancelled"}
+		case strings.Contains(s, "NO_UNZIP"):
+			return nil, &workloadOpError{code: http.StatusBadGateway, msg: "unzip is not installed in this workload"}
+		case strings.Contains(s, "NO_TAR"):
+			return nil, &workloadOpError{code: http.StatusBadGateway, msg: "tar is not installed in this workload"}
+		default:
+			return nil, &workloadOpError{code: http.StatusBadGateway, msg: workloadError("extract", ex.name, code, []byte(s), err)}
 		}
-		if strings.Contains(s, "NO_TAR") {
-			writeErr(w, http.StatusBadGateway, "tar is not installed in this workload")
-			return
-		}
-		writeErr(w, http.StatusBadGateway, workloadError("extract", ex.name, code, []byte(s), err))
-		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": dest})
+	return map[string]any{"ok": true, "path": dest}, nil
 }
 
 // searchWorkload implements op=search inside the workload: one `find` to
