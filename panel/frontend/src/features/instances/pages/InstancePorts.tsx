@@ -73,7 +73,7 @@ const LivePortsTable: React.FC<{ ports: LivePort[] }> = ({ ports }) => {
 
 const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
   const permissions = useAuthStore((s) => s.permissions);
-  const canEdit = hasPermissionAny(permissions, PermissionKey.INSTANCES_EDIT, PermissionKey.MANAGE_INSTANCES);
+  const canManage = hasPermissionAny(permissions, PermissionKey.INSTANCES_EDIT, PermissionKey.MANAGE_INSTANCES);
   const confirm = useConfirm();
 
   const [allocations, setAllocations] = useState<InstancePort[]>([]);
@@ -90,6 +90,7 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
   const [container, setContainer] = useState('80');
   const [protocol, setProtocol] = useState('tcp');
   const [ip, setIp] = useState('');
+  const canEdit = canManage && supported;
 
   const load = useCallback(async () => {
     if (!instanceId) return;
@@ -185,7 +186,9 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="min-w-0">
             <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-heading)' }}>Ports</h2>
-            <p className="text-sm text-gray-400 mt-1">Host → container mappings for this instance. Changes are pushed to the node when it is running.</p>
+            <p className="text-sm text-gray-400 mt-1">
+              Live listening sockets for this instance. This driver does not support host → container port mappings.
+            </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <button type="button" onClick={() => void load()} disabled={loading || saving} className={btnGhost}>
@@ -209,9 +212,14 @@ const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
             {error}
           </div>
         )}
-        {!canEdit && (
+        {!supported ? (
+          <div className="ks-card" style={{ fontSize: 12 }}>
+            Port mappings are not supported for {kind || 'this'} instances; the node reports live listening sockets
+            below, but only docker mappings are reconciled. Add or remove ports from inside the guest instead.
+          </div>
+        ) : !canManage ? (
           <p className="text-xs text-gray-500">You need INSTANCES_EDIT permission to add or remove ports.</p>
-        )}
+        ) : null}
 
         {loading && allocations.length === 0 ? (
           <div className="space-y-2 animate-pulse" aria-busy="true">
