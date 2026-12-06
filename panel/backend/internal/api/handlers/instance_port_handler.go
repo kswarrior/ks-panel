@@ -273,12 +273,23 @@ func UpdatePortsHandler(w http.ResponseWriter, r *http.Request) {
 				if name == "" {
 					name = inst.Name
 				}
-				if _, err := ec.UpdatePorts(edge.UpdatePortsRequest{
+				edgeResp, err := ec.UpdatePorts(edge.UpdatePortsRequest{
 					Kind:  inst.Kind,
 					Name:  name,
 					Ports: allocs,
-				}); err != nil {
+				})
+				if err != nil {
 					edgeErr = err.Error()
+				} else if edgeResp.ExternalID != "" && edgeResp.ExternalID != inst.ExternalID {
+					// Docker re-creates the container to apply -p flags, so
+					// the old id is gone. Persist the new one or every later
+					// Exec/Inspect/Files/Terminal/metrics call targets a
+					// removed container.
+					if uerr := instRepo.SetExternalID(id, edgeResp.ExternalID); uerr != nil {
+						edgeErr = "ports saved but external id refresh failed: " + uerr.Error()
+					} else {
+						inst.ExternalID = edgeResp.ExternalID
+					}
 				}
 			}
 		}
@@ -290,6 +301,7 @@ func UpdatePortsHandler(w http.ResponseWriter, r *http.Request) {
 		"kind":        inst.Kind,
 		"supported":   supportsPortEditing,
 		"reconciles":  reconcilesPorts,
+		"external_id": inst.ExternalID,
 	}
 	switch {
 	case !supportsPortEditing:

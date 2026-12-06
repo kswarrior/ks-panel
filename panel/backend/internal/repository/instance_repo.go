@@ -343,6 +343,20 @@ func (r *InstanceRepository) SetStatus(id int64, status, extID, errMsg string) e
 	return nil
 }
 
+// SetExternalID updates the workload's external id (docker recreates the
+// container during a live port reconcile, which changes its id). Status and
+// timestamps are left untouched; only the edge-owned handle changes.
+func (r *InstanceRepository) SetExternalID(id int64, extID string) error {
+	res, err := r.db.Exec(`UPDATE instances SET external_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, extID, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("instance not found")
+	}
+	return nil
+}
+
 // UpdateInstallStatus updates the install workflow tracking columns. Called by
 // the install poller after each poll of the edge's /api/edge/install endpoint.
 func (r *InstanceRepository) UpdateInstallStatus(id int64, state, installID string, step int, errMsg, stepsJSON string) error {

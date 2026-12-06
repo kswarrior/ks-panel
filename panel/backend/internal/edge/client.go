@@ -1238,10 +1238,12 @@ type UpdatePortsRequest struct {
 	Ports []PortAllocation `json:"ports"`
 }
 
-// UpdatePortsResponse carries the edge reconcile outcome.
+// UpdatePortsResponse carries the edge reconcile outcome. ExternalID is the
+// workload's new id when the driver re-created it (docker port reconcile).
 type UpdatePortsResponse struct {
-	OK    bool   `json:"ok"`
-	Error string `json:"error,omitempty"`
+	OK         bool   `json:"ok"`
+	Error      string `json:"error,omitempty"`
+	ExternalID string `json:"external_id,omitempty"`
 }
 
 // UpdatePorts dispatches the allocation editor reconcile. It honours the WSS
