@@ -94,34 +94,35 @@ type Driver interface {
 	// `-i`) for input to land; without it output still streams but
 	// writes are dropped by the runtime.
 	Attach(ctx context.Context, name string) (*ExecSession, error)
-// Runner collects read-only live state (metrics, processes, ports, info)
-// for the per-instance Processes / Metrics / Ports / Settings pages. Each
-// return value is a raw JSON blob; the panel stores it verbatim in the
-// instance_live_state cache and the SPA decodes the driver-specific
-// fields. A driver that cannot gather a given blob returns its empty
-// form ("{}" / "[]") rather than failing the whole call, so a missing
-// CLI surfaces as "no metrics yet" rather than a hard error.
-//
-// Metric blobs SHOULD use these panel-friendly field names so the
-// frontend MetricsSnapshot renders without per-driver translations:
-//   {"cpu_pct":float,"mem_used":int,"mem_total":int,
-//    "disk_used":int,"disk_total":int,
-//    "net_in":int,"net_out":int,"load1":float,"uptime":int}
-Runner(ctx context.Context, name string) (metrics, processes, ports, info string, err error)
-// UpdatePorts reconciles the desired host->container port allocations
-// into the live container. For docker it re-creates the container with
-// new -p flags when it is running; for stopped / missing containers it
-// is a no-op (DB-only path). Drivers that don't support ports (kvm,
-// lxd, multipass, host) return nil without touching the workload.
-UpdatePorts(ctx context.Context, name string, allocs []PortAllocation) error
-// Snapshot creates, restores, or deletes a snapshot of the instance.
-// Action is one of "create", "restore", "delete".
-// For "create", SnapName is the name of the snapshot to create.
-// For "restore" and "delete", SnapName is the name of the snapshot to restore/delete.
-// Type specifies the format (e.g., "zip", "tar", "docker", "lxd").
-// Location specifies where to store the snapshot (e.g., "/mc/", "/tmp/snapshots/").
-// Returns a reference to the snapshot and its size in bytes.
-Snapshot(ctx context.Context, name string, action string, snapName string, snapType string, location string) (string, int64, error)
+	// Runner collects read-only live state (metrics, processes, ports, info)
+	// for the per-instance Processes / Metrics / Ports / Settings pages. Each
+	// return value is a raw JSON blob; the panel stores it verbatim in the
+	// instance_live_state cache and the SPA decodes the driver-specific
+	// fields. A driver that cannot gather a given blob returns its empty
+	// form ("{}" / "[]") rather than failing the whole call, so a missing
+	// CLI surfaces as "no metrics yet" rather than a hard error.
+	//
+	// Metric blobs SHOULD use these panel-friendly field names so the
+	// frontend MetricsSnapshot renders without per-driver translations:
+	//
+	//	{"cpu_pct":float,"mem_used":int,"mem_total":int,
+	//	 "disk_used":int,"disk_total":int,
+	//	 "net_in":int,"net_out":int,"load1":float,"uptime":int}
+	Runner(ctx context.Context, name string) (metrics, processes, ports, info string, err error)
+	// UpdatePorts reconciles the desired host->container port allocations
+	// into the live container. For docker it re-creates the container with
+	// new -p flags when it is running; for stopped / missing containers it
+	// is a no-op (DB-only path). Drivers that don't support ports (kvm,
+	// lxd, multipass, host) return nil without touching the workload.
+	UpdatePorts(ctx context.Context, name string, allocs []PortAllocation) error
+	// Snapshot creates, restores, or deletes a snapshot of the instance.
+	// Action is one of "create", "restore", "delete".
+	// For "create", SnapName is the name of the snapshot to create.
+	// For "restore" and "delete", SnapName is the name of the snapshot to restore/delete.
+	// Type specifies the format (e.g., "zip", "tar", "docker", "lxd").
+	// Location specifies where to store the snapshot (e.g., "/mc/", "/tmp/snapshots/").
+	// Returns a reference to the snapshot and its size in bytes.
+	Snapshot(ctx context.Context, name string, action string, snapName string, snapType string, location string) (string, int64, error)
 }
 
 // ExecSession is the live handle to a running `Exec` invocation owned by
