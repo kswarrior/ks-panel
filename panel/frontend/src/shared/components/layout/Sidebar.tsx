@@ -275,7 +275,8 @@ interface SubItem {
 }
 
 const adminSubItems: SubItem[] = [
-  { to: '/system', label: 'System', permission: PermissionKey.ACCESS_ADMIN_PANEL, icon: 'Dashboard' },
+  { to: '/system?tab=host', label: 'Host', permission: PermissionKey.ACCESS_ADMIN_PANEL, icon: 'Host' },
+  { to: '/system?tab=panel', label: 'Panel', permission: PermissionKey.ACCESS_ADMIN_PANEL, icon: 'Panel' },
   { to: '/tickets', label: 'Tickets', permission: PermissionKey.MANAGE_TICKETS, icon: 'Tickets' },
   { to: '/notifications', label: 'Notifications', permission: PermissionKey.MANAGE_NOTIFICATIONS, icon: 'Notifications' },
   { to: '/security', label: 'Security', permission: PermissionKey.ACCESS_ADMIN_PANEL, icon: 'Security' },

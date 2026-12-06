@@ -8,6 +8,7 @@ export interface ImagesSectionProps {
   onImageAdd: () => void;
   onImageDelete: (i: number) => void;
   onImageDefault: (i: number) => void;
+  sectionCls: string;
   labelCls: string;
   monoCls: string;
   addBtn: string;
@@ -19,6 +20,7 @@ export const TemplateImagesSection: React.FC<ImagesSectionProps> = ({
   onImageAdd,
   onImageDelete,
   onImageDefault,
+  sectionCls,
   labelCls,
   monoCls,
   addBtn,
@@ -26,7 +28,7 @@ export const TemplateImagesSection: React.FC<ImagesSectionProps> = ({
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
 
   return (
-    <>
+    <div className={sectionCls}>
       <div className="flex items-center justify-between mb-1">
         <label className={labelCls}>
           Additional runtimes · multi-image ({images.length})
@@ -42,7 +44,7 @@ export const TemplateImagesSection: React.FC<ImagesSectionProps> = ({
         selector + auto-set).
       </p>
       {images.length === 0 && (
-        <p className="text-xs text-gray-500 border border-dashed border-white/10 rounded-md px-3 py-2 mb-2">
+        <p className="text-xs text-gray-500 border border-dashed border-white/10 rounded-md px-3 py-2">
           Single-image template — every deploy uses the Image field above. Add a runtime to offer a choice.
         </p>
       )}
@@ -121,6 +123,6 @@ export const TemplateImagesSection: React.FC<ImagesSectionProps> = ({
           );
         })}
       </div>
-    </>
+    </div>
   );
 };
