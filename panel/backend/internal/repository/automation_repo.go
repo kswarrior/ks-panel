@@ -655,7 +655,7 @@ type AutomationRunInput struct {
 }
 
 // RecordRun appends a completed run row and returns its id. Kept for
-// compatibility with existing callers/tests.
+// compatibility with existing callers/tests that fire and record in one go.
 func (r *AutomationRepository) RecordRun(in AutomationRunInput) (int64, error) {
 	finished := in.FinishedAt
 	if finished.IsZero() {
@@ -665,12 +665,17 @@ func (r *AutomationRepository) RecordRun(in AutomationRunInput) (int64, error) {
 	if in.ExitCode != 0 || strings.TrimSpace(in.Error) != "" {
 		status = models.AutomationRunFailed
 	}
-	return r.CreateRun(RunCreateInput{
-		JobID: in.JobID, InstanceID: in.InstanceID, Trigger: in.Trigger,
-		Command: in.Command, ExecutionID: NewExecutionID(), Status: status,
-		Attempt: 1, MaxAttempts: 1, StartedAt: in.StartedAt,
-	})
-	_ = finished
+	started := in.StartedAt
+	if started.IsZero() {
+		started = finished
+	}
+	return r.insertID(`INSERT INTO automation_runs (job_id, instance_id, trigger, command, stdout, stderr,
+		exit_code, duration_ms, error, started_at, finished_at, execution_id, status, attempt, max_attempts,
+		worker_id, cancel_requested)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, '', 0)`,
+		in.JobID, in.InstanceID, in.Trigger, in.Command, in.Stdout, in.Stderr,
+		in.ExitCode, in.DurationMS, in.Error, dbTimeArg(started), dbTimeArg(finished),
+		NewExecutionID(), status)
 }
 
 // RunCreateInput creates a persistent run row before execution begins.
@@ -1000,8 +1005,7 @@ func (r *AutomationRepository) ListRunsByJob(jobID int64, limit int) ([]models.A
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	return r.queryRuns(`WHERE job_id = ?`, []interface{}{jobID}, `ORDER BY started_at DESC, id DESC LIMIT ?`)
-	// note: LIMIT bind added below (kept simple with explicit args)
+	return r.queryRuns(`WHERE job_id = ?`, []interface{}{jobID, limit}, `ORDER BY started_at DESC, id DESC LIMIT ?`)
 }
 
 // ListRunsByInstance returns the most recent runs across all jobs of an
