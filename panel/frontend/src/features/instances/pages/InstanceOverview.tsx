@@ -616,11 +616,16 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
             <div className="absolute top-0 right-0 w-72 h-72 bg-gradient-to-bl from-violet-500/10 via-transparent to-transparent rounded-full blur-3xl" />
             <div className="relative p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div className="flex items-center gap-4">
-                <div className="shrink-0 w-14 h-14 rounded-2xl flex items-center justify-center bg-gradient-to-br from-violet-500/30 to-purple-600/30 border border-white/10">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-7 h-7 text-violet-300" aria-hidden="true">
-                    <path d="M20 12l-8 8-9-9V4h7z" />
-                    <circle cx="7.5" cy="7.5" r="1" />
-                  </svg>
+                <div className="shrink-0 w-14 h-14 rounded-2xl flex items-center justify-center bg-gradient-to-br from-violet-500/30 to-purple-600/30 border border-white/10"
+                     style={instance.color ? { color: instance.color } : undefined}>
+                  {instance.icon ? (
+                    <span
+                      className="w-7 h-7 block [&>svg]:w-7 [&>svg]:h-7 [&>svg]:block"
+                      dangerouslySetInnerHTML={{ __html: sanitizeSvgIcon(instance.icon).replace(/<svg /, '<svg width="28" height="28" ') }}
+                    />
+                  ) : (
+                    <KindIcon kind={instance.kind} className="w-7 h-7 text-violet-300" />
+                  )}
                 </div>
                 <div>
                   <h2 className="text-xl font-semibold text-white tracking-tight">{instance.display_name || instance.name}</h2>
