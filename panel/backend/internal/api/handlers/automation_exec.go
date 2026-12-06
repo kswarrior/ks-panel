@@ -279,6 +279,17 @@ func FireAutomationJob(fctx AutomationFireCtx) (AutomationFireResult, error) {
 			if !automationKindAllowed(fctx.Inst.Config, sk) {
 				return AutomationFireResult{}, AutomationDenied{fmt.Sprintf("forbidden: template disallows automation %s jobs for this instance (step %d)", sk, i+1)}
 			}
+			// Per-op gates are checked before the first step too: a plan
+			// must not partially run and only then discover that its own
+			// template forbids a later power op or template action.
+			if sk == models.AutomationKindPower {
+				if key := powerControlKey(job.Steps[i].Payload); key != "" && !instanceControlsAllow(fctx.Inst.Config, key) {
+					return AutomationFireResult{}, AutomationDenied{fmt.Sprintf("forbidden: template disallows %s for this instance (step %d)", job.Steps[i].Payload, i+1)}
+				}
+			}
+			if sk == models.AutomationKindAction && !instanceControlsAllow(fctx.Inst.Config, "allow_template_actions") {
+				return AutomationFireResult{}, AutomationDenied{fmt.Sprintf("forbidden: template disallows template actions for this instance (step %d)", i+1)}
+			}
 		}
 		return fireStepsJob(fctx)
 	}
