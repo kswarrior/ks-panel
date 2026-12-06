@@ -330,6 +330,12 @@ export async function uploadFromUrl(instanceId: number, dir: string, url: string
   }
 }
 
+function basename(path: string): string {
+  const clean = String(path || '').replace(/\/+$/, '');
+  const i = clean.lastIndexOf('/');
+  return i < 0 ? clean : clean.slice(i + 1);
+}
+
 // joinPath joins a directory and an entry name without double slashes.
 export function joinPath(base: string, name: string): string {
   if (!base) return `/${name}`;
@@ -374,4 +380,265 @@ export function formatBytes(n: number | null | undefined): string {
     i++;
   }
   return `${i >= 3 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
+}
+
+export interface DiskUsage {
+  supported: boolean;
+  reason?: string;
+  total_bytes?: number;
+  used_bytes?: number;
+  free_bytes?: number;
+  quota_bytes?: number | null;
+  filesystem?: string;
+  mount?: string;
+}
+
+export async function fetchDiskUsage(instanceId: number, dir: string): Promise<DiskUsage> {
+  try {
+    const res = await client.get(
+      `/api/instances/${instanceId}/files?op=usage&path=${encodeURIComponent(dir)}`,
+      { timeout: 30000 },
+    );
+    const d: any = res.data || {};
+    return {
+      supported: !!d.supported,
+      reason: typeof d.reason === 'string' ? d.reason : undefined,
+      total_bytes: Number.isFinite(Number(d.total_bytes)) ? Number(d.total_bytes) : undefined,
+      used_bytes: Number.isFinite(Number(d.used_bytes)) ? Number(d.used_bytes) : undefined,
+      free_bytes: Number.isFinite(Number(d.free_bytes)) ? Number(d.free_bytes) : undefined,
+      quota_bytes:
+        d.quota_bytes === null || d.quota_bytes === undefined
+          ? null
+          : Number.isFinite(Number(d.quota_bytes))
+            ? Number(d.quota_bytes)
+            : null,
+      filesystem: typeof d.filesystem === 'string' ? d.filesystem : undefined,
+      mount: typeof d.mount === 'string' ? d.mount : undefined,
+    };
+  } catch (e) {
+    throw filesError(e, 'Failed to read disk usage');
+  }
+}
+
+export type FileJobState = 'running' | 'done' | 'error' | 'cancelled';
+
+export interface FileJob {
+  id: string;
+  kind: string;
+  state: FileJobState;
+  processed: number;
+  total: number;
+  bytes: number;
+  indeterminate: boolean;
+  error?: string;
+  result?: { path?: string; count?: number; ok?: boolean };
+  started: number;
+  updated: number;
+}
+
+function normalizeJob(d: any): FileJob {
+  return {
+    id: String(d?.id ?? ''),
+    kind: String(d?.kind ?? ''),
+    state: (['running', 'done', 'error', 'cancelled'].includes(d?.state) ? d.state : 'error') as FileJobState,
+    processed: Number(d?.processed) || 0,
+    total: Number(d?.total) || 0,
+    bytes: Number(d?.bytes) || 0,
+    indeterminate: !!d?.indeterminate,
+    error: typeof d?.error === 'string' ? d.error : undefined,
+    result: d?.result && typeof d.result === 'object' ? d.result : undefined,
+    started: Number(d?.started) || 0,
+    updated: Number(d?.updated) || 0,
+  };
+}
+
+export async function startArchiveJob(
+  instanceId: number,
+  dir: string,
+  names: string[],
+  destArchive: string,
+): Promise<FileJob> {
+  try {
+    const res = await client.post(
+      `/api/instances/${instanceId}/files?op=archive&async=1&path=${encodeURIComponent(dir)}&to=${encodeURIComponent(destArchive)}`,
+      { names },
+      { timeout: 60000 },
+    );
+    return normalizeJob(res.data);
+  } catch (e) {
+    throw filesError(e, 'Failed to start archive');
+  }
+}
+
+export async function startExtractJob(
+  instanceId: number,
+  archivePath: string,
+  destDir?: string,
+): Promise<FileJob> {
+  try {
+    const qs =
+      `/api/instances/${instanceId}/files?op=extract&async=1&path=${encodeURIComponent(archivePath)}` +
+      (destDir ? `&to=${encodeURIComponent(destDir)}` : '');
+    const res = await client.post(qs, null, { timeout: 60000 });
+    return normalizeJob(res.data);
+  } catch (e) {
+    throw filesError(e, 'Failed to start extraction');
+  }
+}
+
+export async function getFileJob(instanceId: number, jobId: string): Promise<FileJob> {
+  try {
+    const res = await client.get(
+      `/api/instances/${instanceId}/files?op=job&job=${encodeURIComponent(jobId)}`,
+      { timeout: 30000 },
+    );
+    return normalizeJob(res.data);
+  } catch (e) {
+    throw filesError(e, 'Failed to read job status');
+  }
+}
+
+export async function cancelFileJob(instanceId: number, jobId: string): Promise<FileJob> {
+  try {
+    const res = await client.post(
+      `/api/instances/${instanceId}/files?op=jobcancel&job=${encodeURIComponent(jobId)}`,
+      null,
+      { timeout: 30000 },
+    );
+    return normalizeJob(res.data);
+  } catch (e) {
+    throw filesError(e, 'Failed to cancel job');
+  }
+}
+
+// MAX_EDITOR_BYTES keeps the Monaco tab from trying to hold huge logs or
+// machine-generated files in memory. Larger files stay download-only.
+export const MAX_EDITOR_BYTES = 5 * 1024 * 1024;
+
+export async function readFileForEditor(
+  instanceId: number,
+  path: string,
+  knownSize?: number,
+): Promise<string> {
+  if (knownSize && knownSize > MAX_EDITOR_BYTES) {
+    throw new Error(`File is too large for the editor (${formatBytes(knownSize)} > ${formatBytes(MAX_EDITOR_BYTES)}); download it instead`);
+  }
+  const blob = await fetchFileBlob(instanceId, path);
+  if (blob.size > MAX_EDITOR_BYTES) {
+    throw new Error(`File is too large for the editor (${formatBytes(blob.size)} > ${formatBytes(MAX_EDITOR_BYTES)}); download it instead`);
+  }
+  const buf = new Uint8Array(await blob.arrayBuffer());
+  const head = buf.subarray(0, Math.min(buf.length, 8192));
+  if (head.includes(0)) {
+    throw new Error('This looks like a binary file; download it instead');
+  }
+  return new TextDecoder('utf-8', { fatal: false }).decode(buf);
+}
+
+function attachmentName(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header);
+  if (!m || !m[1]) return fallback;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return m[1];
+  }
+}
+
+function saveBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+function authHeaders(): Record<string, string> {
+  const token = useAuthStore.getState().activeAccountToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+// streamDownload fetches through the browser's HTTP stack (preserving the
+// active account's Bearer token) and, when the File System Access API is
+// available, pipes the response straight to disk instead of buffering a
+// multi-gigabyte folder download in memory.
+async function streamDownload(url: string, fallbackName: string, allowPicker: boolean): Promise<void> {
+  let res: Response;
+  try {
+    res = await fetch(url, { credentials: 'include', headers: authHeaders() });
+  } catch (e) {
+    throw new Error(e instanceof Error ? e.message : 'Download failed');
+  }
+  if (!res.ok) {
+    let msg = `Download failed (${res.status})`;
+    try {
+      const d: any = await res.json();
+      if (typeof d?.error === 'string') msg = d.error;
+    } catch {
+      // non-JSON error body
+    }
+    throw new Error(msg);
+  }
+  const name = attachmentName(res.headers.get('Content-Disposition'), fallbackName);
+  const picker = allowPicker ? (window as any).showSaveFilePicker : undefined;
+  if (typeof picker === 'function') {
+    let handle: any;
+    try {
+      handle = await (window as any).showSaveFilePicker({ suggestedName: name });
+    } catch (e: any) {
+      if (e?.name === 'AbortError') return;
+      // Fall back to a classic download when the picker is unavailable
+      // (permissions policy, non-secure context, unsupported engine).
+    }
+    if (handle) {
+      const writable = await handle.createWritable();
+      try {
+        if (res.body) {
+          await res.body.pipeTo(writable);
+        } else {
+          await writable.write(await res.blob());
+          await writable.close();
+        }
+      } catch (e) {
+        try {
+          await writable.abort();
+        } catch {
+          // already closed
+        }
+        throw e;
+      }
+      return;
+    }
+  }
+  saveBlob(await res.blob(), name);
+}
+
+export async function downloadPath(instanceId: number, path: string, isDir: boolean): Promise<void> {
+  const name = basename(path) || 'download';
+  if (isDir) {
+    await streamDownload(
+      `/api/instances/${instanceId}/files?op=download&path=${encodeURIComponent(path)}`,
+      `${name}.tar.gz`,
+      true,
+    );
+    return;
+  }
+  await streamDownload(
+    `/api/instances/${instanceId}/files/read?path=${encodeURIComponent(path)}`,
+    name,
+    false,
+  );
+}
+
+export async function downloadFolder(instanceId: number, path: string): Promise<void> {
+  const name = basename(path) || 'files';
+  await streamDownload(
+    `/api/instances/${instanceId}/files?op=download&path=${encodeURIComponent(path)}`,
+    `${name}.tar.gz`,
+    true,
+  );
 }
