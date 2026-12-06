@@ -1,11 +1,12 @@
 // Package handlers: instance_advanced_handler.go owns the per-instance
 // Secrets, Automation, Snapshots, Processes, Metrics, Ports and Audit
-// endpoints. All routes are gated by VIEW_INSTANCES (set in server.go) so
-// any user that can see an instance can manage its env/automation.
+// endpoints. Reads are gated by VIEW_INSTANCES; mutations and run triggers
+// additionally require INSTANCES_EDIT (set in server.go).
 
 package handlers
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -972,12 +973,37 @@ func TriggerRunHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
 	}
+	// A cancel request must abort the in-flight edge call at the next
+	// context checkpoint, exactly like the scheduler's runs.
+	runCtx, cancelRun := context.WithCancel(r.Context())
+	defer cancelRun()
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-ticker.C:
+				if repo.CancelRequested(runID) {
+					cancelRun()
+					return
+				}
+			}
+		}
+	}()
+	defer func() {
+		cancelRun()
+		<-watchDone
+	}()
 	var (
 		taskMu sync.Mutex
 		tasks  []models.AutomationTaskResult
 	)
 	res, derr := FireAutomationJob(AutomationFireCtx{
-		Ctx: r.Context(), Con: con, Inst: inst, Node: node, Token: token, Job: *job, Actor: auditActor(r),
+		Ctx: runCtx, Con: con, Inst: inst, Node: node, Token: token, Job: *job, Actor: auditActor(r),
 		RunID: runID, Cancelled: func() bool { return repo.CancelRequested(runID) },
 		OnTask: func(task models.AutomationTaskResult) {
 			taskMu.Lock()
