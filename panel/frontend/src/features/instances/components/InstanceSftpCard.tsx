@@ -229,10 +229,6 @@ const InstanceSftpCard: React.FC<Props> = ({ instanceId }) => {
           </div>
         )}
 
-        <p className="text-sm text-gray-400">
-          Connect with FileZilla, WinSCP or <code className="text-gray-200">{cliCmd}</code>
-        </p>
-
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <tbody>
