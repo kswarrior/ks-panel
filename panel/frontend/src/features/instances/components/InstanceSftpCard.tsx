@@ -208,8 +208,6 @@ const InstanceSftpCard: React.FC<Props> = ({ instanceId }) => {
     );
   }
 
-  const cliCmd = `sftp -P ${info.port} ${info.username}@${info.host}`;
-
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -329,16 +327,18 @@ const InstanceSftpCard: React.FC<Props> = ({ instanceId }) => {
             </tbody>
           </table>
         </div>
+        <button
+          type="button"
+          onClick={() => setShowPassword((prev) => !prev)}
+          disabled={busy || !password}
+          className="px-3 py-1.5 rounded-md text-sm border border-white/10 bg-white/5 text-white disabled:opacity-50 hover:bg-white/10 transition-colors"
+          aria-label={showPassword ? 'Hide password' : 'Reveal password'}
+        >
+          {showPassword ? 'Hide password' : 'Reveal password'}
+        </button>
         {!canEdit && (
           <p className="text-xs text-gray-500">You need INSTANCES_EDIT permission to rotate or disable SFTP.</p>
         )}
-      </div>
-
-      <div className="glass-card rounded-xl p-6 space-y-2">
-        <h3 className="text-sm font-semibold" style={{ color: 'var(--ks-heading)' }}>Client hints</h3>
-        <p className="text-xs text-gray-400">FileZilla: File → Site Manager → SFTP, host + port + user + password.</p>
-        <p className="text-xs text-gray-400">WinSCP: New Session → SFTP, same fields.</p>
-        <p className="text-xs text-gray-400">CLI: <code className="text-gray-200">{cliCmd}</code></p>
       </div>
     </div>
   );

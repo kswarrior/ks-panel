@@ -889,28 +889,27 @@ func writeWorkloadFile(ctx context.Context, w http.ResponseWriter, r *http.Reque
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": path})
 }
 
-// mkdirDocker creates `path` (and any missing parents) inside the
-// container via `mkdir -p`. -p means existing dirs aren't an error, which
+// mkdirWorkload creates `path` (and any missing parents) inside the
+// workload via `mkdir -p`. -p means existing dirs aren't an error, which
 // matches the SPA's "create folder" UX where double-clicking an existing
 // folder shouldn't surface a confusing error.
-func mkdirDocker(ctx context.Context, w http.ResponseWriter, name, path string) {
+func mkdirWorkload(ctx context.Context, w http.ResponseWriter, ex workloadExec, path string) {
 	// `--` stops flag parsing so a path starting with `-` (e.g. "-evil")
 	// cannot be misparsed as a mkdir flag (fail closed on hostile input).
-	cmd := exec.CommandContext(ctx, "docker", "exec", name,
-		"mkdir", "-p", "--", path)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("mkdir %s: %v: %s", path, err, string(out)))
+	_, stderr, code, err := ex.run(ctx, []string{"mkdir", "-p", "--", path})
+	if err != nil || code != 0 {
+		writeErr(w, http.StatusBadGateway, workloadError("mkdir "+path, ex.name, code, stderr, err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": path})
 }
 
-// renameDocker moves `path` to `to` inside the container via `mv`. We
+// renameWorkload moves `path` to `to` inside the workload via `mv`. We
 // accept `to` from either a JSON body or the `to` query param — the SPA
 // sends it in the body once updated, but `kspanel … invoke` style scripts
 // can pass it via query.
-func renameDocker(ctx context.Context, w http.ResponseWriter, r *http.Request, name, path, toQ string) {
+func renameWorkload(ctx context.Context, w http.ResponseWriter, r *http.Request, ex workloadExec, path, toQ string) {
 	to := toQ
 	if to == "" {
 		var body struct {
@@ -923,38 +922,36 @@ func renameDocker(ctx context.Context, w http.ResponseWriter, r *http.Request, n
 		writeErr(w, http.StatusBadRequest, "rename requires a 'to' parameter")
 		return
 	}
-	cmd := exec.CommandContext(ctx, "docker", "exec", name,
-		"mv", "--", path, to)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("rename %s -> %s: %v: %s", path, to, err, string(out)))
+	_, stderr, code, err := ex.run(ctx, []string{"mv", "--", path, to})
+	if err != nil || code != 0 {
+		writeErr(w, http.StatusBadGateway, workloadError(fmt.Sprintf("rename %s -> %s", path, to), ex.name, code, stderr, err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "from": path, "to": to})
 }
 
-// deleteDocker removes `path` inside the container. Directories use
+// deleteWorkload removes `path` inside the workload. Directories use
 // `rm -rf` (matches the File Manager's "delete folder + contents"
 // affordance); files use `rm -f` so a missing file is non-fatal (the
 // delete UX is idempotent — clicking delete twice shouldn't error on the
 // second click).
-func deleteDocker(ctx context.Context, w http.ResponseWriter, name, path string) {
-	cmd := exec.CommandContext(ctx, "docker", "exec", name,
-		"sh", "-c", "if [ -d "+shellQuote(path)+" ]; then rm -rf "+shellQuote(path)+"; else rm -f "+shellQuote(path)+"; fi")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("delete %s: %v: %s", path, err, string(out)))
+func deleteWorkload(ctx context.Context, w http.ResponseWriter, ex workloadExec, path string) {
+	_, stderr, code, err := ex.run(ctx, []string{"/bin/sh", "-c", "if [ -d " + shellQuote(path) + " ]; then rm -rf " + shellQuote(path) + "; else rm -f " + shellQuote(path) + "; fi"})
+	if err != nil || code != 0 {
+		writeErr(w, http.StatusBadGateway, workloadError("delete "+path, ex.name, code, stderr, err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": path})
 }
 
-// chmodDocker applies the octal mode to `path` inside the container via
+// chmodWorkload applies the octal mode to `path` inside the workload via
 // `chmod`. Mode arrives as an octal string from the SPA's permissions UI.
 // Only the low 9 permission bits (0777) are honoured: setuid/setgid/sticky
 // bits are rejected fail-closed so a compromised panel token cannot turn a
-// container file into a setuid host-escape vector.
-func chmodDocker(ctx context.Context, w http.ResponseWriter, name, path, modeStr string) {
+// workload file into a setuid host-escape vector.
+func chmodWorkload(ctx context.Context, w http.ResponseWriter, ex workloadExec, path, modeStr string) {
 	if modeStr == "" {
 		writeErr(w, http.StatusBadRequest, "chmod requires a 'mode' parameter")
 		return
@@ -968,10 +965,9 @@ func chmodDocker(ctx context.Context, w http.ResponseWriter, name, path, modeStr
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid mode %q (must be 000-777)", modeStr))
 		return
 	}
-	cmd := exec.CommandContext(ctx, "docker", "exec", name,
-		"chmod", fmt.Sprintf("%o", mode), "--", path)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("chmod %s: %v: %s", path, err, string(out)))
+	_, stderr, code, err := ex.run(ctx, []string{"chmod", fmt.Sprintf("%o", mode), "--", path})
+	if err != nil || code != 0 {
+		writeErr(w, http.StatusBadGateway, workloadError("chmod "+path, ex.name, code, stderr, err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -1676,9 +1672,9 @@ func searchHost(w http.ResponseWriter, root, query string, limit int) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"entries": out, "path": root, "truncated": truncated})
 }
 
-// copyDocker duplicates path → to inside the container via cp -r. The
+// copyWorkload duplicates path → to inside the workload via cp -r. The
 // destination must not exist (409), mirroring copyHost.
-func copyDocker(ctx context.Context, w http.ResponseWriter, r *http.Request, name, src, toQ string) {
+func copyWorkload(ctx context.Context, w http.ResponseWriter, r *http.Request, ex workloadExec, src, toQ string) {
 	to := parseToParam(r, toQ)
 	if to == "" {
 		writeErr(w, http.StatusBadRequest, "copy requires a 'to' parameter")
@@ -1686,23 +1682,24 @@ func copyDocker(ctx context.Context, w http.ResponseWriter, r *http.Request, nam
 	}
 	script := "set -e; if [ -e " + shellQuote(to) + " ]; then echo COPY_EXISTS; exit 10; fi; " +
 		"mkdir -p " + shellQuote(path.Dir(to)) + "; cp -r -- " + shellQuote(src) + " " + shellQuote(to)
-	cmd := exec.CommandContext(ctx, "docker", "exec", name, "sh", "-c", script)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		if strings.Contains(string(out), "COPY_EXISTS") {
+	out, stderr, code, err := ex.run(ctx, []string{"/bin/sh", "-c", script})
+	combined := string(out) + string(stderr)
+	if err != nil || code != 0 {
+		if strings.Contains(combined, "COPY_EXISTS") {
 			writeErr(w, http.StatusConflict, fmt.Sprintf("%q already exists", path.Base(to)))
 			return
 		}
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("copy %s -> %s: %v: %s", src, to, err, string(out)))
+		writeErr(w, http.StatusBadGateway, workloadError(fmt.Sprintf("copy %s -> %s", src, to), ex.name, code, []byte(combined), err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "from": src, "to": to})
 }
 
-// archiveDocker creates a .zip or .tar.gz inside the container. Names come
+// archiveWorkload creates a .zip or .tar.gz inside the workload. Names come
 // from the JSON body {names:[...]} and are interpreted relative to path
 // (which must be a directory when names are given).
-func archiveDocker(ctx context.Context, w http.ResponseWriter, r *http.Request, name, src, toQ string) {
+func archiveWorkload(ctx context.Context, w http.ResponseWriter, r *http.Request, ex workloadExec, src, toQ string) {
 	names, bodyTo := parseArchiveBody(r)
 	to := strings.TrimSpace(toQ)
 	if to == "" {
@@ -1749,18 +1746,18 @@ func archiveDocker(ctx context.Context, w http.ResponseWriter, r *http.Request, 
 			script += "tar -czf " + shellQuote(to) + " -C " + shellQuote(src) + " " + strings.Join(quoted, " ") + " 2>&1"
 		}
 	}
-	cmd := exec.CommandContext(ctx, "docker", "exec", name, "sh", "-c", script)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		s := string(out)
+	out, stderr, code, err := ex.run(ctx, []string{"/bin/sh", "-c", script})
+	s := string(out) + string(stderr)
+	if err != nil || code != 0 {
 		switch {
 		case strings.Contains(s, "ARCH_EXISTS"):
 			writeErr(w, http.StatusConflict, fmt.Sprintf("%q already exists", path.Base(to)))
 		case strings.Contains(s, "NO_ZIP"):
-			writeErr(w, http.StatusBadGateway, "zip is not installed in this container (use .tar.gz instead)")
+			writeErr(w, http.StatusBadGateway, "zip is not installed in this workload (use .tar.gz instead)")
 		case strings.Contains(s, "NO_TAR"):
-			writeErr(w, http.StatusBadGateway, "tar is not installed in this container")
+			writeErr(w, http.StatusBadGateway, "tar is not installed in this workload")
 		default:
-			writeErr(w, http.StatusBadGateway, fmt.Sprintf("archive: %v: %s", err, s))
+			writeErr(w, http.StatusBadGateway, workloadError("archive", ex.name, code, []byte(s), err))
 		}
 		return
 	}
@@ -1768,9 +1765,9 @@ func archiveDocker(ctx context.Context, w http.ResponseWriter, r *http.Request, 
 	_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "path": to, "count": len(names)})
 }
 
-// extractDocker unpacks a .zip or .tar.gz inside the container into `to`
+// extractWorkload unpacks a .zip or .tar.gz inside the workload into `to`
 // (default: the archive's own directory).
-func extractDocker(ctx context.Context, w http.ResponseWriter, r *http.Request, name, src, toQ string) {
+func extractWorkload(ctx context.Context, w http.ResponseWriter, r *http.Request, ex workloadExec, src, toQ string) {
 	to := parseToParam(r, toQ)
 	dest := to
 	if dest == "" {
@@ -1788,18 +1785,18 @@ func extractDocker(ctx context.Context, w http.ResponseWriter, r *http.Request, 
 		writeErr(w, http.StatusBadRequest, "unsupported archive (use .zip or .tar.gz)")
 		return
 	}
-	cmd := exec.CommandContext(ctx, "docker", "exec", name, "sh", "-c", script)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		s := string(out)
+	out, stderr, code, err := ex.run(ctx, []string{"/bin/sh", "-c", script})
+	s := string(out) + string(stderr)
+	if err != nil || code != 0 {
 		if strings.Contains(s, "NO_UNZIP") {
-			writeErr(w, http.StatusBadGateway, "unzip is not installed in this container")
+			writeErr(w, http.StatusBadGateway, "unzip is not installed in this workload")
 			return
 		}
 		if strings.Contains(s, "NO_TAR") {
-			writeErr(w, http.StatusBadGateway, "tar is not installed in this container")
+			writeErr(w, http.StatusBadGateway, "tar is not installed in this workload")
 			return
 		}
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("extract: %v: %s", err, s))
+		writeErr(w, http.StatusBadGateway, workloadError("extract", ex.name, code, []byte(s), err))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
