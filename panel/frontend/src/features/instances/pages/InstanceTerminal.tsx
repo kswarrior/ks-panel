@@ -333,8 +333,8 @@ const TerminalPane = forwardRef<TerminalPaneHandle, PaneProps>(
           attemptRef.current = 0;
           setStatus('connected');
           fit();
-          // Set Linux-style prompt: current directory + $ 
-          const initCmd = "export PS1='\\w\\$ '\r";
+          // Set Linux-style prompt (hide command with stty -echo, works in bash/sh)
+          const initCmd = "stty -echo\rPS1='\\w\\$ '\rstty echo\r";
           try {
             ws.send(JSON.stringify({ type: 'stdin', data: bytesToB64(new TextEncoder().encode(initCmd)) }));
           } catch { /* ignore */ }
@@ -944,7 +944,7 @@ const InstanceTerminal: React.FC<{ instanceId: number }> = ({ instanceId }) => {
           </div>
         </div>
 
-        <div className={`relative w-full ${maximized ? 'min-h-0 flex-1' : 'h-[58vh] min-h-[380px]'}`}>
+        <div className={`relative w-full ${maximized ? 'min-h-0 flex-1' : 'h-[70vh] min-h-[500px]'}`}>
         {tabs.map((tab) => (
           <TerminalPane
             key={tab.id}
