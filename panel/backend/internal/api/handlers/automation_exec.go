@@ -490,13 +490,17 @@ func sleepCancellable(fctx AutomationFireCtx, d time.Duration) bool {
 	if d <= 0 {
 		return !fctx.cancelled()
 	}
+	ctx := fctx.Ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	tick := time.NewTicker(250 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		select {
-		case <-fctx.Ctx.Done():
+		case <-ctx.Done():
 			return false
 		case <-timer.C:
 			return !fctx.cancelled()
@@ -722,11 +726,10 @@ func fireActionJob(fctx AutomationFireCtx, actionID string) (AutomationFireResul
 // is an optional label prefix; the final name is always unique and passes
 // the same path-separator validation the manual endpoint enforces.
 func fireBackupJob(fctx AutomationFireCtx, label string) (AutomationFireResult, error) {
-	if !instanceControlsAllow(fctx.Inst.Config, "allow_backups") && !instanceControlsAllow(fctx.Inst.Config, "allow_template_actions") {
-		// allow_backups is the native backups toggle; fall back to the
-		// template-actions gate so pre-backups legacy snapshots stay usable.
-		return AutomationFireResult{}, AutomationDenied{"forbidden: template disallows backups for this instance"}
-	}
+	// Kind-level allow_backup gating already ran in FireAutomationJob (and
+	// each step is pre-checked); snapshots also require the same instance
+	// scope/permissions as the manual Backups page, which the run owner has
+	// by construction.
 	if fctx.cancelled() {
 		return AutomationFireResult{RunCommand: "backup", ExitCode: -1, Error: "run cancelled before backup started"}, nil
 	}
