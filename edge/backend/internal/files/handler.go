@@ -57,6 +57,7 @@ var writeOps = map[string]bool{
 	"copy":    true,
 	"archive": true,
 	"extract": true,
+	"jobcancel": true,
 }
 
 // Handler returns an http.Handler authenticated by the given edge token.
@@ -116,6 +117,10 @@ func Handler(token string) http.Handler {
 		if !strings.HasPrefix(path, "/") {
 			path = "/" + path
 		}
+		if op == "job" || op == "jobcancel" {
+			handleJobOp(w, r, op, jobOwner(r))
+			return
+		}
 		// Host instances live directly on the edge filesystem under
 		// <instances>/host-<name>/ — serve them off disk without docker.
 		if kind == "host" {
@@ -137,6 +142,8 @@ func Handler(token string) http.Handler {
 		var cancel context.CancelFunc
 		if op == "upload" || op == "write" {
 			ctx, cancel = context.WithTimeout(r.Context(), 30*time.Minute)
+		} else if op == "download" {
+			ctx, cancel = context.WithTimeout(r.Context(), 60*time.Minute)
 		} else if op == "archive" || op == "extract" || op == "copy" {
 			ctx, cancel = context.WithTimeout(r.Context(), 10*time.Minute)
 		} else {
@@ -162,6 +169,10 @@ func Handler(token string) http.Handler {
 			listWorkloadDir(ctx, w, ex, path)
 		case "read":
 			readWorkloadFile(ctx, w, drv, name, path)
+		case "download":
+			downloadWorkload(ctx, w, r, drv, name, path)
+		case "usage":
+			usageWorkload(ctx, w, workloadExec{drv: drv, name: name}, path)
 		case "stat":
 			statWorkloadPath(ctx, w, ex, path)
 		case "search":
@@ -311,6 +322,10 @@ func hostFSDispatcher(w http.ResponseWriter, r *http.Request, op, hostPath strin
 		statHostPath(w, clean, info)
 	case "read":
 		readHostFile(w, clean, info)
+	case "download":
+		downloadHost(w, r, clean, info)
+	case "usage":
+		usageHost(w, clean)
 	case "search":
 		searchHost(w, clean, searchQuery(r), searchLimit(r))
 	case "write":
@@ -359,6 +374,9 @@ func listHostDir(w http.ResponseWriter, hostPath string, info os.FileInfo) {
 			return
 		}
 		for _, nm := range names {
+			if isInternalFileName(nm) {
+				continue
+			}
 			child := filepath.Join(hostPath, nm)
 			fi, err := os.Stat(child)
 			if err != nil {
@@ -1392,7 +1410,7 @@ func searchHost(w http.ResponseWriter, root, query string, limit int) {
 			truncated = true
 			return filepath.SkipAll
 		}
-		if strings.HasPrefix(d.Name(), trashPrefix) {
+		if isInternalFileName(d.Name()) {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
