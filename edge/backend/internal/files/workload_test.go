@@ -235,3 +235,68 @@ func TestWorkloadRejectsUnknownKind(t *testing.T) {
 		t.Fatalf("body = %s", rec.Body.String())
 	}
 }
+
+func TestDecodeLSPortableStat(t *testing.T) {
+	raw := []byte("S\n-rw-r--r--|8|1776231666|regular file|/etc/alpine-release\ndrwxr-xr-x|4096|1776269392|directory|/etc/apk\n")
+	entries, ok := decodeLS(raw)
+	if !ok {
+		t.Fatal("decodeLS rejected portable stat output")
+	}
+	if len(entries) != 2 {
+		t.Fatalf("got %d entries, want 2", len(entries))
+	}
+	if entries[0].Name != "alpine-release" || entries[0].IsDir || entries[0].Mode != 0o644 || entries[0].ModTime != 1776231666 || entries[0].Size != 8 {
+		t.Fatalf("unexpected file entry: %+v", entries[0])
+	}
+	if entries[1].Name != "apk" || !entries[1].IsDir || entries[1].Mode != 0o755 || entries[1].ModTime != 1776269392 || entries[1].Size != 4096 {
+		t.Fatalf("unexpected dir entry: %+v", entries[1])
+	}
+}
+
+func TestDecodeLSGNU(t *testing.T) {
+	raw := []byte("G\ndrwxr-xr-x 2 root root 4096 1700000000 dir name\n")
+	entries, ok := decodeLS(raw)
+	if !ok || len(entries) != 1 {
+		t.Fatalf("decodeLS GNU: ok=%v entries=%d", ok, len(entries))
+	}
+	if entries[0].Name != "dir name" || !entries[0].IsDir || entries[0].Mode != 0o755 {
+		t.Fatalf("unexpected GNU entry: %+v", entries[0])
+	}
+	if _, ok := decodeLS([]byte("garbage\n")); ok {
+		t.Fatal("decodeLS accepted output without a marker")
+	}
+}
+
+// TestWorkloadListBusyBoxFallback forces the GNU probe to fail (BusyBox
+// alpine rejects --time-style) and proves the portable stat path still
+// yields every entry, including dotfiles and names with spaces.
+func TestWorkloadListBusyBoxFallback(t *testing.T) {
+	shim := t.TempDir()
+	script := "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --time-style=*) exit 1;; esac; done\nexec /bin/ls \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(shim, "ls"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", shim+":"+os.Getenv("PATH"))
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "hello world.txt"), []byte("hi"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".hidden"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := filesReq(t, Handler("tok"), http.MethodGet, filesQuery("list", "testexec", "box", root), nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	for _, want := range []string{"hello world.txt", ".hidden", "sub"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("fallback list missing %q: %s", want, body)
+		}
+	}
+}

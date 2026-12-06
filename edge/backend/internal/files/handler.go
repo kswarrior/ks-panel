@@ -1986,6 +1986,51 @@ func parseLS(raw []byte) []Entry {
 	return out
 }
 
+// decodeLS picks the parser matching the marker listWorkloadDir's shell
+// script emits: "G" for GNU ls --time-style output, "S" for the portable
+// stat fallback. Anything else is an unexpected shell/driver response.
+func decodeLS(raw []byte) ([]Entry, bool) {
+	switch {
+	case bytes.HasPrefix(raw, []byte("G\n")):
+		return parseLS(raw[2:]), true
+	case bytes.HasPrefix(raw, []byte("S\n")):
+		return parsePortableStat(raw[2:]), true
+	default:
+		return nil, false
+	}
+}
+
+// parsePortableStat decodes the BusyBox-safe fallback format
+// `%A|%s|%Y|%F|%n` (one entry per line). %n is the full path stat was
+// given, so the directory prefix is stripped back to the display name.
+func parsePortableStat(raw []byte) []Entry {
+	out := make([]Entry, 0, 16)
+	for _, ln := range bytes.Split(raw, []byte("\n")) {
+		ln = bytes.TrimSpace(ln)
+		if len(ln) == 0 {
+			continue
+		}
+		parts := strings.SplitN(string(ln), "|", 5)
+		if len(parts) != 5 {
+			continue
+		}
+		name := baseName(parts[4])
+		if name == "" {
+			continue
+		}
+		size, _ := strconv.ParseInt(parts[1], 10, 64)
+		ts, _ := strconv.ParseInt(parts[2], 10, 64)
+		out = append(out, Entry{
+			Name:    name,
+			Size:    size,
+			Mode:    parseModeStr(parts[0]),
+			IsDir:   strings.HasPrefix(parts[3], "directory"),
+			ModTime: ts,
+		})
+	}
+	return out
+}
+
 // parseStat decodes the `stat -c '%n|%s|%a|%F|%Y'` output into a single
 // Entry. %F ("regular file"/"directory"/…) collapses to the IsDir flag.
 func parseStat(raw []byte) Entry {

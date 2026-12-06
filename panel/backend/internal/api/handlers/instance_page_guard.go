@@ -241,6 +241,67 @@ func automationPageControlEnabled(configJSON string) bool {
 // Empty/garbled values fall back to "automation" (mirroring the frontend
 // shortcutSlug resolver). The value is trimmed of slashes and cut at the
 // first slash so a nested value can never widen the whitelist.
+// guardActivityPage enforces access to the native Activity tab. The SPA
+// renders /overview/activity from instance_controls.show_activity_tab
+// (allow-all default), so the audit feed must follow the same control
+// instead of the spec.pages whitelist that gates library pages. An enabled
+// spec.pages row for a legacy audit/home slug still grants access (custom
+// pages that render their own audit feed).
+func guardActivityPage(w http.ResponseWriter, r *http.Request) bool {
+	con, inst, ok := fetchGuardInstance(w, r)
+	if !ok {
+		return false
+	}
+	defer con.Close()
+	if !allowGuardScope(w, r, con, inst) {
+		return false
+	}
+	if activityPageAllowed(inst.Config) {
+		return true
+	}
+	writeGuardPageDenied(w, inst, "activity", "audit", "home", ".")
+	return false
+}
+
+// activityPageAllowed reports whether the instance config grants the native
+// Activity feed: instance_controls.show_activity_tab defaults to true; when
+// it is explicitly off, an enabled spec.pages row for activity/audit/home
+// still grants access (mirroring the custom-page path).
+func activityPageAllowed(configJSON string) bool {
+	if activityPageControlEnabled(configJSON) {
+		return true
+	}
+	for _, slug := range []string{"activity", "audit", "home", "."} {
+		if instancePageSpecEnabled(configJSON, slug) {
+			return true
+		}
+	}
+	return false
+}
+
+// activityPageControlEnabled reads instance_controls.show_activity_tab.
+// Missing/garbled config or key = true (allow-all, matching the SPA's
+// resolveInstanceControls defaults for pre-toggle snapshots).
+func activityPageControlEnabled(configJSON string) bool {
+	configJSON = strings.TrimSpace(configJSON)
+	if configJSON == "" {
+		return true
+	}
+	// Configs are stored as canonical YAML (legacy JSON parses identically).
+	root, err := specyaml.Parse(configJSON)
+	if err != nil {
+		return true
+	}
+	ic, _ := root["instance_controls"].(map[string]any)
+	if ic == nil {
+		return true
+	}
+	if v, ok := ic["show_activity_tab"].(bool); ok {
+		return v
+	}
+	return true
+}
+
 func automationCustomSlug(configJSON string) string {
 	configJSON = strings.TrimSpace(configJSON)
 	if configJSON == "" {
