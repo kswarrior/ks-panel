@@ -93,25 +93,34 @@ func (r *InstanceAuditRepository) Append(in AuditInput) (int64, error) {
 	return res.LastInsertId()
 }
 
-// List returns rows newest-first, capped to limit.
+// List returns the per-instance audit feed newest-first, capped to limit.
+// The feed is the UNION of instance_audit (page actions: ports, automation,
+// snapshots) and the global activity_logs rows scoped to this instance
+// (lifecycle: deploy/start/stop/restart/rename/reinstall/destroy/...), so the
+// Activity tab shows everything that happened to the instance, not just the
+// page-action subset. auditInst() writes page actions to both tables, so the
+// GROUP BY collapses those duplicate rows (same actor/action/detail/second).
+// activity_logs ids are offset by 1e9 so a merged row keeps a unique React
+// key even when both sources contributed an id.
 func (r *InstanceAuditRepository) List(instanceID int64, limit int) ([]models.InstanceAuditRow, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	var n int
-	if err := r.db.QueryRow(`SELECT COUNT(*) FROM instance_audit WHERE instance_id = ?`, instanceID).Scan(&n); err != nil {
-		return nil, err
-	}
-	out := make([]models.InstanceAuditRow, 0, n)
-	if n == 0 {
-		return out, nil
-	}
-	rows, err := r.db.Query(`SELECT id, instance_id, actor, action, detail, created_at
-		FROM instance_audit WHERE instance_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`, instanceID, limit)
+	rows, err := r.db.Query(`SELECT MAX(id) AS id, instance_id, actor, action, detail, created_at FROM (
+			SELECT id, instance_id, actor, action, detail, created_at
+				FROM instance_audit WHERE instance_id = ?
+			UNION ALL
+			SELECT al.id + 1000000000, al.target_id, al.username, al.action, al.message, al.created_at
+				FROM activity_logs al
+				WHERE al.category = ? AND al.target_id = ?
+		) GROUP BY instance_id, actor, action, detail, created_at
+		ORDER BY created_at DESC, MAX(id) DESC LIMIT ?`,
+		instanceID, string(models.ActivityCategoryInstance), instanceID, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	out := make([]models.InstanceAuditRow, 0, 64)
 	for rows.Next() {
 		var a models.InstanceAuditRow
 		var created string
