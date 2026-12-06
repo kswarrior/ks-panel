@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 
+	dbpkg "github.com/example/kspanel/internal/db"
 	"github.com/example/kspanel/internal/models"
 )
 
@@ -17,17 +18,19 @@ func NewSnapshotRepository(db *sql.DB) *SnapshotRepository {
 	return &SnapshotRepository{db: db}
 }
 
+func (r *SnapshotRepository) rebind(q string) string { return dbpkg.Rebind(detectEngine(r.db), q) }
+
 func (r *SnapshotRepository) List(instanceID int64) ([]models.InstanceSnapshot, error) {
 	var n int
-	if err := r.db.QueryRow(`SELECT COUNT(*) FROM instance_snapshots WHERE instance_id = ?`, instanceID).Scan(&n); err != nil {
+	if err := r.db.QueryRow(r.rebind(`SELECT COUNT(*) FROM instance_snapshots WHERE instance_id = ?`), instanceID).Scan(&n); err != nil {
 		return nil, err
 	}
 	out := make([]models.InstanceSnapshot, 0, n)
 	if n == 0 {
 		return out, nil
 	}
-	rows, err := r.db.Query(`SELECT id, instance_id, name, external_ref, size_bytes, note, created_at
-		FROM instance_snapshots WHERE instance_id = ? ORDER BY created_at DESC`, instanceID)
+	rows, err := r.db.Query(r.rebind(`SELECT id, instance_id, name, external_ref, size_bytes, note, created_at
+		FROM instance_snapshots WHERE instance_id = ? ORDER BY created_at DESC`), instanceID)
 	if err != nil {
 		return nil, err
 	}
@@ -45,8 +48,15 @@ func (r *SnapshotRepository) List(instanceID int64) ([]models.InstanceSnapshot, 
 }
 
 func (r *SnapshotRepository) Create(s models.InstanceSnapshot) (int64, error) {
-	res, err := r.db.Exec(`INSERT INTO instance_snapshots (instance_id, name, external_ref, size_bytes, note)
-		VALUES (?, ?, ?, ?, ?)`,
+	if detectEngine(r.db) == "postgres" {
+		var id int64
+		err := r.db.QueryRow(r.rebind(`INSERT INTO instance_snapshots (instance_id, name, external_ref, size_bytes, note)
+			VALUES (?, ?, ?, ?, ?) RETURNING id`),
+			s.InstanceID, s.Name, s.ExternalRef, s.SizeBytes, s.Note).Scan(&id)
+		return id, err
+	}
+	res, err := r.db.Exec(r.rebind(`INSERT INTO instance_snapshots (instance_id, name, external_ref, size_bytes, note)
+		VALUES (?, ?, ?, ?, ?)`),
 		s.InstanceID, s.Name, s.ExternalRef, s.SizeBytes, s.Note)
 	if err != nil {
 		return 0, err
@@ -55,7 +65,7 @@ func (r *SnapshotRepository) Create(s models.InstanceSnapshot) (int64, error) {
 }
 
 func (r *SnapshotRepository) Delete(instanceID int64, name string) error {
-	res, err := r.db.Exec(`DELETE FROM instance_snapshots WHERE instance_id = ? AND name = ?`, instanceID, name)
+	res, err := r.db.Exec(r.rebind(`DELETE FROM instance_snapshots WHERE instance_id = ? AND name = ?`), instanceID, name)
 	if err != nil {
 		return err
 	}

@@ -50,31 +50,40 @@ import (
 
 // automationYAMLStep is the on-disk step shape (aliases included).
 type automationYAMLStep struct {
-	Name       string `yaml:"name" json:"name"`
-	Kind       string `yaml:"kind" json:"kind"`
-	Command    string `yaml:"command" json:"command"`
-	Run        string `yaml:"run" json:"run"`
-	Payload    string `yaml:"payload" json:"payload"`
-	Op         string `yaml:"op" json:"op"`
-	Action     string `yaml:"action" json:"action"`
-	If         string `yaml:"if" json:"if"`
-	TimeoutSec int    `yaml:"timeout_sec" json:"timeout_sec"`
+	Name           string `yaml:"name" json:"name"`
+	Kind           string `yaml:"kind" json:"kind"`
+	Command        string `yaml:"command" json:"command"`
+	Run            string `yaml:"run" json:"run"`
+	Payload        string `yaml:"payload" json:"payload"`
+	Op             string `yaml:"op" json:"op"`
+	Action         string `yaml:"action" json:"action"`
+	If             string `yaml:"if" json:"if"`
+	TimeoutSec     int    `yaml:"timeout_sec" json:"timeout_sec"`
+	DelaySec       int    `yaml:"delay_sec" json:"delay_sec"`
+	Retries        int    `yaml:"retries" json:"retries"`
+	RetryDelaySec  int    `yaml:"retry_delay_sec" json:"retry_delay_sec"`
+	AbortOnFailure bool   `yaml:"abort_on_failure" json:"abort_on_failure"`
 }
 
 // automationYAMLDoc is the on-disk job shape.
 type automationYAMLDoc struct {
-	Name       string               `yaml:"name" json:"name"`
-	Schedule   string               `yaml:"schedule" json:"schedule"`
-	Enabled    *bool                `yaml:"enabled" json:"enabled"`
-	SecretRefs []string             `yaml:"secret_refs" json:"secret_refs"`
-	TimeoutSec int                  `yaml:"timeout_sec" json:"timeout_sec"`
-	Kind       string               `yaml:"kind" json:"kind"`
-	Command    string               `yaml:"command" json:"command"`
-	Run        string               `yaml:"run" json:"run"`
-	Payload    string               `yaml:"payload" json:"payload"`
-	Op         string               `yaml:"op" json:"op"`
-	Action     string               `yaml:"action" json:"action"`
-	Steps      []automationYAMLStep `yaml:"steps" json:"steps"`
+	Name          string               `yaml:"name" json:"name"`
+	Schedule      string               `yaml:"schedule" json:"schedule"`
+	Timezone      string               `yaml:"timezone" json:"timezone"`
+	Enabled       *bool                `yaml:"enabled" json:"enabled"`
+	Paused        *bool                `yaml:"paused" json:"paused"`
+	SecretRefs    []string             `yaml:"secret_refs" json:"secret_refs"`
+	TimeoutSec    int                  `yaml:"timeout_sec" json:"timeout_sec"`
+	MaxRetries    int                  `yaml:"max_retries" json:"max_retries"`
+	RetryDelaySec int                  `yaml:"retry_delay_sec" json:"retry_delay_sec"`
+	OverlapPolicy string               `yaml:"overlap_policy" json:"overlap_policy"`
+	Kind          string               `yaml:"kind" json:"kind"`
+	Command       string               `yaml:"command" json:"command"`
+	Run           string               `yaml:"run" json:"run"`
+	Payload       string               `yaml:"payload" json:"payload"`
+	Op            string               `yaml:"op" json:"op"`
+	Action        string               `yaml:"action" json:"action"`
+	Steps         []automationYAMLStep `yaml:"steps" json:"steps"`
 }
 
 func (d automationYAMLDoc) command() string {
@@ -119,12 +128,16 @@ func automationDocToUpsert(doc automationYAMLDoc) automationUpsertRequest {
 	steps := make([]automationStepRequest, 0, len(doc.Steps))
 	for _, s := range doc.Steps {
 		steps = append(steps, automationStepRequest{
-			Name:       strings.TrimSpace(s.Name),
-			Kind:       s.Kind,
-			Command:    s.command(),
-			Payload:    s.Payload,
-			If:         s.If,
-			TimeoutSec: s.TimeoutSec,
+			Name:           strings.TrimSpace(s.Name),
+			Kind:           s.Kind,
+			Command:        s.command(),
+			Payload:        s.Payload,
+			If:             s.If,
+			TimeoutSec:     s.TimeoutSec,
+			DelaySec:       s.DelaySec,
+			Retries:        s.Retries,
+			RetryDelaySec:  s.RetryDelaySec,
+			AbortOnFailure: s.AbortOnFailure,
 		})
 		// payload() alias fold (op/action) — applied after struct build so
 		// the explicit payload key keeps precedence.
@@ -136,16 +149,25 @@ func automationDocToUpsert(doc automationYAMLDoc) automationUpsertRequest {
 	if doc.Enabled != nil {
 		enabled = *doc.Enabled
 	}
+	paused := false
+	if doc.Paused != nil {
+		paused = *doc.Paused
+	}
 	req := automationUpsertRequest{
-		Name:       strings.TrimSpace(doc.Name),
-		Command:    doc.command(),
-		Kind:       doc.Kind,
-		Payload:    doc.payload(),
-		Schedule:   strings.TrimSpace(doc.Schedule),
-		Enabled:    enabled,
-		SecretRefs: doc.SecretRefs,
-		TimeoutSec: doc.TimeoutSec,
-		Steps:      steps,
+		Name:          strings.TrimSpace(doc.Name),
+		Command:       doc.command(),
+		Kind:          doc.Kind,
+		Payload:       doc.payload(),
+		Schedule:      strings.TrimSpace(doc.Schedule),
+		Timezone:      strings.TrimSpace(doc.Timezone),
+		Enabled:       enabled,
+		Paused:        paused,
+		SecretRefs:    doc.SecretRefs,
+		TimeoutSec:    doc.TimeoutSec,
+		MaxRetries:    doc.MaxRetries,
+		RetryDelaySec: doc.RetryDelaySec,
+		OverlapPolicy: doc.OverlapPolicy,
+		Steps:         steps,
 	}
 	if req.SecretRefs == nil {
 		req.SecretRefs = []string{}
@@ -170,13 +192,17 @@ func automationToYAMLDoc(job *models.Automation) automationYAMLDoc {
 		steps = append(steps, automationYAMLStep{
 			Name: s.Name, Kind: s.Kind, Command: s.Command,
 			Payload: s.Payload, If: s.If, TimeoutSec: s.TimeoutSec,
+			DelaySec: s.DelaySec, Retries: s.Retries, RetryDelaySec: s.RetryDelaySec,
+			AbortOnFailure: s.AbortOnFailure,
 		})
 	}
 	enabled := job.Enabled
+	paused := job.Paused
 	return automationYAMLDoc{
-		Name: job.Name, Schedule: job.Schedule, Enabled: &enabled,
-		SecretRefs: append([]string{}, job.SecretRefs...),
-		TimeoutSec: job.TimeoutSec, Kind: job.Kind,
+		Name: job.Name, Schedule: job.Schedule, Timezone: job.Timezone, Enabled: &enabled,
+		Paused: &paused, SecretRefs: append([]string{}, job.SecretRefs...),
+		TimeoutSec: job.TimeoutSec, MaxRetries: job.MaxRetries, RetryDelaySec: job.RetryDelaySec,
+		OverlapPolicy: job.OverlapPolicy, Kind: job.Kind,
 		Command: job.Command, Payload: job.Payload, Steps: steps,
 	}
 }
@@ -412,14 +438,15 @@ func createAutomationFromImport(w http.ResponseWriter, r *http.Request, instance
 		Command: req.Command, Kind: kind, Payload: req.Payload,
 		Schedule: req.Schedule, Enabled: req.Enabled,
 		SecretRefs: req.SecretRefs, TimeoutSec: req.TimeoutSec,
-		Steps: automationStepsToModel(req.Steps),
+		Steps: automationStepsToModel(req.Steps), Timezone: req.Timezone, Paused: req.Paused,
+		MaxRetries: req.MaxRetries, RetryDelaySec: req.RetryDelaySec, OverlapPolicy: req.OverlapPolicy,
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if req.Schedule != "" && req.Enabled {
-		_ = repo.ScheduleNext(jobID, cronNext(req.Schedule, time.Now()))
+	if req.Schedule != "" && req.Enabled && !req.Paused {
+		_ = repo.ScheduleNext(jobID, cronNextIn(req.Schedule, req.Timezone, time.Now()))
 	}
 	auditInst(r, instanceID, "automation.import", fmt.Sprintf("imported %s job %q (%s)", kind, strings.TrimSpace(req.Name), scheduleLabel(req.Schedule)))
 	writeJSONStatus(w, http.StatusCreated, map[string]any{"id": jobID})
