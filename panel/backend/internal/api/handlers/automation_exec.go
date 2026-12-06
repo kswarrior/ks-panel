@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/example/kspanel/internal/edge"
@@ -34,6 +35,24 @@ type AutomationFireCtx struct {
 	Token string
 	Job   models.Automation
 	Actor string
+	// RunID is the persisted automation_runs row for this execution. It is
+	// optional so existing direct callers/tests keep working; when set, the
+	// executor reports per-task progress through OnTask.
+	RunID int64
+	// Cancelled is polled between tasks and during sleeps/retries so a
+	// cancel request stops the plan at the next safe checkpoint.
+	Cancelled func() bool
+	// OnTask is called after each task finishes (or is skipped) so the
+	// caller can persist live progress. It must not block for long.
+	OnTask func(models.AutomationTaskResult)
+}
+
+// cancelled reports whether the run was asked to stop.
+func (fctx AutomationFireCtx) cancelled() bool {
+	if fctx.Cancelled == nil {
+		return false
+	}
+	return fctx.Cancelled()
 }
 
 // AutomationFireResult is the outcome of one job fire. Error is empty on
@@ -63,6 +82,7 @@ func automationKindAllowed(configJSON, kind string) bool {
 	key := map[string]string{
 		models.AutomationKindPower:  "allow_power",
 		models.AutomationKindAction: "allow_actions",
+		models.AutomationKindBackup: "allow_backup",
 	}[kind]
 	if key == "" {
 		key = "allow_shell"
@@ -267,17 +287,20 @@ func FireAutomationJob(fctx AutomationFireCtx) (AutomationFireResult, error) {
 		return firePowerJob(fctx, job.Payload)
 	case models.AutomationKindAction:
 		return fireActionJob(fctx, job.Payload)
+	case models.AutomationKindBackup:
+		return fireBackupJob(fctx, job.Payload)
 	default:
 		return fireShellJob(fctx)
 	}
 }
 
-// fireStepsJob runs the job's Steps sequentially with if gating. hasFailed
-// tracks whether any executed step failed (non-zero exit or error); success
-// steps run only when !hasFailed, failure steps only when hasFailed, always
-// steps always run. A step failure does not abort the job — later
-// failure/always steps still fire (GitHub semantics); the job exit is the
-// last failure's exit (0 when clean).
+// fireStepsJob runs the job's Steps sequentially with if gating, per-step
+// delays/retries, optional abort-on-failure, and cancellation checkpoints.
+// hasFailed tracks whether any executed step failed (non-zero exit or
+// error); success steps run only when !hasFailed, failure steps only when
+// hasFailed, always steps always run. A step failure does not abort the job
+// unless AbortOnFailure is set; the job exit is the last failure's exit (0
+// when clean).
 func fireStepsJob(fctx AutomationFireCtx) (AutomationFireResult, error) {
 	job := fctx.Job
 	jobTimeout := effectiveAutomationTimeout(job.TimeoutSec, fctx.Inst.Config)
@@ -285,17 +308,54 @@ func fireStepsJob(fctx AutomationFireCtx) (AutomationFireResult, error) {
 	runCmd := fmt.Sprintf("steps:%d", len(job.Steps))
 	exitCode := 0
 	hasFailed := false
+	abortedAt := 0
 	started := time.Now()
 	for i := range job.Steps {
 		st := job.Steps[i]
+		task := models.AutomationTaskResult{
+			Index: i + 1, Name: st.Name, Kind: models.NormalizeAutomationKind(st.Kind),
+		}
+		// Cancellation / abort gate before a task starts.
+		if fctx.cancelled() {
+			task.Status = models.AutomationRunCancelled
+			task.SkippedReason = "run cancelled"
+			outStd = append(outStd, fmt.Sprintf("== step %d: %s (cancelled) ==", i+1, st.Name))
+			reportTask(fctx, task)
+			skipRemaining(&outStd, job.Steps, i+1, "run cancelled", fctx)
+			break
+		}
+		if abortedAt > 0 {
+			task.Status = models.AutomationRunSkipped
+			task.SkippedReason = fmt.Sprintf("aborted after step %d failed", abortedAt)
+			outStd = append(outStd, fmt.Sprintf("== step %d: %s (skipped: %s) ==", i+1, st.Name, task.SkippedReason))
+			reportTask(fctx, task)
+			continue
+		}
 		cond := models.NormalizeAutomationIf(st.If)
 		if cond == models.AutomationIfSuccess && hasFailed {
+			task.Status = models.AutomationRunSkipped
+			task.SkippedReason = "previous step failed (if: success)"
 			outStd = append(outStd, fmt.Sprintf("== step %d: %s (skipped: previous step failed, if: success) ==", i+1, st.Name))
+			reportTask(fctx, task)
 			continue
 		}
 		if cond == models.AutomationIfFailure && !hasFailed {
+			task.Status = models.AutomationRunSkipped
+			task.SkippedReason = "no previous failure (if: failure)"
 			outStd = append(outStd, fmt.Sprintf("== step %d: %s (skipped: no previous failure, if: failure) ==", i+1, st.Name))
+			reportTask(fctx, task)
 			continue
+		}
+		// Pre-task delay (cancellable).
+		if st.DelaySec > 0 {
+			outStd = append(outStd, fmt.Sprintf("== step %d: %s (waiting %ds) ==", i+1, st.Name, st.DelaySec))
+			if !sleepCancellable(fctx, time.Duration(st.DelaySec)*time.Second) {
+				task.Status = models.AutomationRunCancelled
+				task.SkippedReason = "run cancelled during delay"
+				reportTask(fctx, task)
+				skipRemaining(&outStd, job.Steps, i+1, "run cancelled", fctx)
+				break
+			}
 		}
 		stepTimeout := st.TimeoutSec
 		if stepTimeout <= 0 {
@@ -304,41 +364,78 @@ func fireStepsJob(fctx AutomationFireCtx) (AutomationFireResult, error) {
 		if stepTimeout > jobTimeout {
 			stepTimeout = jobTimeout
 		}
+		maxAttempts := 1 + st.Retries
+		stepStarted := time.Now()
 		var res AutomationFireResult
-		sk := models.NormalizeAutomationKind(st.Kind)
-		switch sk {
-		case models.AutomationKindPower:
-			res, _ = firePowerJob(fctx, st.Payload)
-		case models.AutomationKindAction:
-			res, _ = fireActionJob(fctx, st.Payload)
-		default:
-			res, _ = fireShellCommand(fctx, st.Command, stepTimeout)
+		for attempt := 1; attempt <= maxAttempts; attempt++ {
+			sk := models.NormalizeAutomationKind(st.Kind)
+			switch sk {
+			case models.AutomationKindPower:
+				res, _ = firePowerJob(fctx, st.Payload)
+			case models.AutomationKindAction:
+				res, _ = fireActionJob(fctx, st.Payload)
+			case models.AutomationKindBackup:
+				res, _ = fireBackupJob(fctx, st.Payload)
+			default:
+				res, _ = fireShellCommand(fctx, st.Command, stepTimeout)
+			}
+			task.Attempts = attempt
+			task.ExitCode = res.ExitCode
+			task.Stdout = res.Stdout
+			task.Stderr = res.Stderr
+			task.Error = res.Error
+			if res.ExitCode == 0 && res.Error == "" {
+				break
+			}
+			if attempt < maxAttempts {
+				outStd = append(outStd, fmt.Sprintf("== step %d: %s attempt %d/%d failed; retrying in %ds ==",
+					i+1, st.Name, attempt, maxAttempts, st.RetryDelaySec))
+				if !sleepCancellable(fctx, time.Duration(st.RetryDelaySec)*time.Second) {
+					task.Status = models.AutomationRunCancelled
+					task.SkippedReason = "run cancelled during retry"
+					break
+				}
+			}
 		}
-		// firePower/fireAction return Denied only for unknown op shapes
-		// (validated at write time); surface as a step failure, not a job
-		// refusal — the steps already passed the kind pre-check above.
-		header := fmt.Sprintf("== step %d: %s [%s, if: %s] ==", i+1, st.Name, sk, cond)
+		task.DurationMS = time.Since(stepStarted).Milliseconds()
+		failed := task.ExitCode != 0 || task.Error != ""
+		if fctx.cancelled() && failed {
+			task.Status = models.AutomationRunCancelled
+		} else if failed {
+			task.Status = models.AutomationRunFailed
+		} else {
+			task.Status = models.AutomationRunSuccess
+		}
+		header := fmt.Sprintf("== step %d: %s [%s, if: %s] ==", i+1, st.Name, task.Kind, cond)
 		outStd = append(outStd, header)
-		if res.Stdout != "" {
-			outStd = append(outStd, res.Stdout)
+		if task.Stdout != "" {
+			outStd = append(outStd, task.Stdout)
 		}
-		if res.Stderr != "" {
-			outErr = append(outErr, fmt.Sprintf("[step %d] %s", i+1, res.Stderr))
+		if task.Stderr != "" {
+			outErr = append(outErr, fmt.Sprintf("[step %d] %s", i+1, task.Stderr))
 		}
-		stepFailed := res.ExitCode != 0 || res.Error != ""
-		if stepFailed {
+		if task.Status == models.AutomationRunCancelled {
+			outErrs = append(outErrs, fmt.Sprintf("[step %d %s] cancelled", i+1, st.Name))
+			reportTask(fctx, task)
+			skipRemaining(&outStd, job.Steps, i+1, "run cancelled", fctx)
+			break
+		}
+		if failed {
 			hasFailed = true
-			exitCode = res.ExitCode
+			exitCode = task.ExitCode
 			if exitCode == 0 {
 				exitCode = -1
 			}
-			msg := res.Error
+			msg := task.Error
 			if msg == "" {
-				msg = fmt.Sprintf("step %d %q failed (exit=%d)", i+1, st.Name, res.ExitCode)
+				msg = fmt.Sprintf("step %d %q failed (exit=%d)", i+1, st.Name, task.ExitCode)
 			}
 			outErrs = append(outErrs, fmt.Sprintf("[step %d %s] %s", i+1, st.Name, msg))
+			if st.AbortOnFailure {
+				abortedAt = i + 1
+			}
 		}
-		_ = res.RunCommand
+		reportTask(fctx, task)
 	}
 	finished := time.Now()
 	join := func(parts []string) string {
@@ -368,6 +465,49 @@ func fireStepsJob(fctx AutomationFireCtx) (AutomationFireResult, error) {
 	}, nil
 }
 
+// reportTask forwards a task result to the caller's progress sink.
+func reportTask(fctx AutomationFireCtx, task models.AutomationTaskResult) {
+	if fctx.OnTask != nil {
+		fctx.OnTask(task)
+	}
+}
+
+// skipRemaining records the tasks that never ran after a cancel/abort.
+func skipRemaining(outStd *[]string, steps []models.AutomationStep, after int, reason string, fctx AutomationFireCtx) {
+	for j := after; j < len(steps); j++ {
+		task := models.AutomationTaskResult{
+			Index: j + 1, Name: steps[j].Name, Kind: models.NormalizeAutomationKind(steps[j].Kind),
+			Status: models.AutomationRunSkipped, SkippedReason: reason,
+		}
+		*outStd = append(*outStd, fmt.Sprintf("== step %d: %s (skipped: %s) ==", j+1, steps[j].Name, reason))
+		reportTask(fctx, task)
+	}
+}
+
+// sleepCancellable waits for d or until the run is cancelled. It returns
+// false when cancelled.
+func sleepCancellable(fctx AutomationFireCtx, d time.Duration) bool {
+	if d <= 0 {
+		return !fctx.cancelled()
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-fctx.Ctx.Done():
+			return false
+		case <-timer.C:
+			return !fctx.cancelled()
+		case <-tick.C:
+			if fctx.cancelled() {
+				return false
+			}
+		}
+	}
+}
+
 // fireShellJob is the original automation behaviour: exec Command on the
 // owning edge with the job's secret env. The timeout is the effective
 // budget (job value capped by the template ceiling) so config < user is
@@ -384,8 +524,10 @@ func fireShellCommand(fctx AutomationFireCtx, command string, timeout int) (Auto
 	job, inst := fctx.Job, fctx.Inst
 	keys, vals, _ := repository.NewSecretRepository(fctx.Con).ResolvedEnv(job.InstanceID, job.SecretRefs)
 	env := map[string]string{}
+	secrets := make([]string, 0, len(vals))
 	for i := range keys {
 		env[keys[i]] = vals[i]
+		secrets = append(secrets, vals[i])
 	}
 	if timeout <= 0 {
 		timeout = effectiveAutomationTimeout(job.TimeoutSec, fctx.Inst.Config)
@@ -413,7 +555,28 @@ func fireShellCommand(fctx AutomationFireCtx, command string, timeout int) (Auto
 		res.Error = execErr.Error()
 		res.ExitCode = -1
 	}
+	// Never persist a resolved secret verbatim: stdout/stderr/errors can
+	// echo the environment we injected.
+	res.Stdout = redactAutomationSecrets(res.Stdout, secrets)
+	res.Stderr = redactAutomationSecrets(res.Stderr, secrets)
+	res.Error = redactAutomationSecrets(res.Error, secrets)
 	return res, nil
+}
+
+// redactAutomationSecrets replaces every non-trivial secret value with a
+// stable mask. Values shorter than 3 characters are skipped: masking them
+// would corrupt ordinary output (e.g. a secret "a") without hiding much.
+func redactAutomationSecrets(s string, secrets []string) string {
+	if s == "" || len(secrets) == 0 {
+		return s
+	}
+	for _, v := range secrets {
+		if len(v) < 3 {
+			continue
+		}
+		s = strings.ReplaceAll(s, v, "***redacted***")
+	}
+	return s
 }
 
 // firePowerJob issues a lifecycle op on the instance itself, mirroring
@@ -552,4 +715,88 @@ func fireActionJob(fctx AutomationFireCtx, actionID string) (AutomationFireResul
 	}
 	res.Stdout = fmt.Sprintf("invoked action %q (workflow running, track via install_state)", actionName)
 	return res, nil
+}
+
+// fireBackupJob creates an instance snapshot through the owning edge and
+// records its metadata, mirroring CreateSnapshotHandler's contract. Payload
+// is an optional label prefix; the final name is always unique and passes
+// the same path-separator validation the manual endpoint enforces.
+func fireBackupJob(fctx AutomationFireCtx, label string) (AutomationFireResult, error) {
+	if !instanceControlsAllow(fctx.Inst.Config, "allow_backups") && !instanceControlsAllow(fctx.Inst.Config, "allow_template_actions") {
+		// allow_backups is the native backups toggle; fall back to the
+		// template-actions gate so pre-backups legacy snapshots stay usable.
+		return AutomationFireResult{}, AutomationDenied{"forbidden: template disallows backups for this instance"}
+	}
+	if fctx.cancelled() {
+		return AutomationFireResult{RunCommand: "backup", ExitCode: -1, Error: "run cancelled before backup started"}, nil
+	}
+	inst := fctx.Inst
+	name := inst.ExternalID
+	if name == "" {
+		name = inst.Name
+	}
+	snapName := automationSnapshotName(label, fctx.Job.Name, time.Now())
+	if err := validateSnapshotName(snapName); err != nil {
+		return AutomationFireResult{RunCommand: "backup:" + snapName, ExitCode: -1, Error: err.Error()}, nil
+	}
+	started := time.Now()
+	ec := edge.NewWithTimeout(*fctx.Node, fctx.Token, 5*time.Minute)
+	resp, err := ec.Snapshot(edge.SnapshotRequest{
+		Kind: inst.Kind, Name: name, Action: "create", SnapName: snapName,
+	})
+	finished := time.Now()
+	res := AutomationFireResult{
+		RunCommand: "backup:" + snapName,
+		DurationMS: finished.Sub(started).Milliseconds(),
+	}
+	if err != nil {
+		res.ExitCode = -1
+		res.Error = "edge rejected snapshot: " + err.Error()
+		return res, nil
+	}
+	if _, cerr := repository.NewSnapshotRepository(fctx.Con).Create(models.InstanceSnapshot{
+		InstanceID: inst.ID, Name: snapName, ExternalRef: resp.ExternalRef,
+		SizeBytes: resp.SizeBytes, Note: "automation: " + fctx.Job.Name,
+	}); cerr != nil {
+		res.ExitCode = -1
+		res.Error = "snapshot created but metadata persistence failed: " + cerr.Error()
+		return res, nil
+	}
+	res.Stdout = fmt.Sprintf("created snapshot %q (ref=%s, size=%d)", snapName, resp.ExternalRef, resp.SizeBytes)
+	return res, nil
+}
+
+// automationSnapshotName builds a filesystem-safe, unique snapshot name:
+// optional label prefix + job name + UTC timestamp, collapsed to a single
+// dashed token and capped at 120 characters (validateSnapshotName caps 128).
+func automationSnapshotName(label, jobName string, at time.Time) string {
+	base := strings.TrimSpace(label)
+	if base == "" {
+		base = strings.TrimSpace(jobName)
+	}
+	if base == "" {
+		base = "automation"
+	}
+	var b strings.Builder
+	lastDash := false
+	for _, r := range strings.ToLower(base) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+			lastDash = false
+		case r == '-' || r == '_' || r == '.' || r == ' ':
+			if !lastDash && b.Len() > 0 {
+				b.WriteByte('-')
+				lastDash = true
+			}
+		}
+	}
+	slug := strings.Trim(b.String(), "-")
+	if slug == "" {
+		slug = "automation"
+	}
+	if len(slug) > 80 {
+		slug = strings.Trim(slug[:80], "-")
+	}
+	return slug + "-" + at.UTC().Format("20060102-150405")
 }
