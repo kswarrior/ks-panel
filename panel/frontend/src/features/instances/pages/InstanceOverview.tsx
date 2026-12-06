@@ -460,6 +460,49 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
   const displayName = instance.display_name || instance.name;
   const diskPct = last?.diskPct ?? 0;
 
+  // Power buttons — same state-aware gating as the floating Instance controls
+  // menu: stopped/errored → Start only; running → Stop + Restart + Kill;
+  // transitional (creating/installing) → none.
+  const isTransitional = status === 'creating' || status === 'installing';
+  const showStart = !isRunning && !isTransitional && controls.allow_start && canStart;
+  const showStop = isRunning && controls.allow_stop && canStop;
+  const showRestart = isRunning && controls.allow_restart && canRestart;
+  const showKill = isRunning && controls.allow_kill && canKill;
+  const showPowerRow = showStart || showStop || showRestart || showKill;
+
+  const runPower = async (action: 'start' | 'stop' | 'restart' | 'kill') => {
+    if (!instance || powerBusy) return;
+    // Template allow-list + per-verb permission gate (defense in depth — the
+    // buttons are hidden too).
+    if (action === 'start' && (!controls.allow_start || !canStart)) return;
+    if (action === 'stop' && (!controls.allow_stop || !canStop)) return;
+    if (action === 'restart' && (!controls.allow_restart || !canRestart)) return;
+    if (action === 'kill' && (!controls.allow_kill || !canKill)) return;
+    // Kill is forceful (SIGKILL, no graceful shutdown) — confirm first.
+    if (action === 'kill') {
+      const ok = await confirm({
+        title: 'Kill instance',
+        message: `Force-stop "${displayName}" now? Kill skips graceful shutdown — unsaved data inside the instance will be lost.`,
+        tone: 'danger',
+        confirmLabel: 'Kill',
+      });
+      if (!ok) return;
+    }
+    setPowerBusy(action);
+    setPowerErr('');
+    try {
+      if (action === 'start') await startInstance(instanceId);
+      else if (action === 'stop') await stopInstance(instanceId);
+      else if (action === 'kill') await killInstance(instanceId);
+      else await restartInstance(instanceId);
+      await reload(true);
+    } catch (e: any) {
+      setPowerErr(e?.response?.data || e?.message || `Failed to ${action}`);
+    } finally {
+      setPowerBusy(null);
+    }
+  };
+
 
 
   const onRename = async () => {
