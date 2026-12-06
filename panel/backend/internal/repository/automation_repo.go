@@ -586,6 +586,24 @@ func (r *AutomationRepository) ClaimDue(now time.Time, owner string, lease time.
 	return claimed, nil
 }
 
+// ClaimJob claims one due job for this worker, but only while it is still
+// due and unlocked. The scheduler calls it after acquiring a concurrency
+// permit so a queued job's lease never starts ticking before it can run.
+func (r *AutomationRepository) ClaimJob(jobID int64, now time.Time, owner string, lease time.Duration) (string, bool, error) {
+	token := newLockToken()
+	until := dbTimeArg(now.Add(lease))
+	nowStr := dbTimeArg(now)
+	res, err := r.db.Exec(r.rebind(`UPDATE instance_automation SET lock_token = ?, lock_owner = ?, locked_until = ?
+		WHERE id = ? AND enabled = 1 AND paused = 0 AND schedule != '' AND next_run_at IS NOT NULL
+		AND next_run_at <= ? AND (lock_token = '' OR locked_until IS NULL OR locked_until <= ?)`),
+		token, owner, until, jobID, nowStr, nowStr)
+	if err != nil {
+		return "", false, err
+	}
+	n, _ := res.RowsAffected()
+	return token, n == 1, nil
+}
+
 // TryLockJob claims one job for an on-demand run. It ignores enabled/paused
 // so a paused or disabled job can still be run manually, but respects an
 // unexpired lock held by another execution.
@@ -787,6 +805,20 @@ func (r *AutomationRepository) TouchRunLease(id int64, lease time.Duration) erro
 	until := time.Now().Add(lease)
 	_, err := r.db.Exec(r.rebind(`UPDATE automation_runs SET lease_until = ? WHERE id = ? AND finished_at IS NULL`),
 		dbTimeArg(until), id)
+	return err
+}
+
+// UpdateRunProgress persists the live per-task results of an active run.
+func (r *AutomationRepository) UpdateRunProgress(id int64, steps []models.AutomationTaskResult) error {
+	if len(steps) == 0 {
+		return nil
+	}
+	b, err := json.Marshal(steps)
+	if err != nil {
+		return err
+	}
+	_, err = r.db.Exec(r.rebind(`UPDATE automation_runs SET steps_json = ? WHERE id = ? AND finished_at IS NULL`),
+		string(b), id)
 	return err
 }
 
@@ -1037,6 +1069,44 @@ func (r *AutomationRepository) GetRunAnyInstance(runID int64) (*models.Automatio
 		return nil, fmt.Errorf("run not found")
 	}
 	return &runs[0], nil
+}
+
+// AutomationRetentionDaysKey is the settings KV key for run-history
+// retention. The scheduler prunes finished runs older than this many days.
+const AutomationRetentionDaysKey = "automation_retention_days"
+
+// RetentionDays returns the configured run-history retention in days
+// (default 30, clamped to 1..3650).
+func (r *AutomationRepository) RetentionDays() int {
+	var raw string
+	err := r.db.QueryRow(r.rebind(`SELECT value FROM settings WHERE key = ?`), AutomationRetentionDaysKey).Scan(&raw)
+	if err != nil {
+		return 30
+	}
+	n, perr := strconv.Atoi(strings.TrimSpace(raw))
+	if perr != nil || n <= 0 {
+		return 30
+	}
+	if n > 3650 {
+		return 3650
+	}
+	return n
+}
+
+// SetRetentionDays persists the run-history retention setting.
+func (r *AutomationRepository) SetRetentionDays(days int) error {
+	if days <= 0 || days > 3650 {
+		return fmt.Errorf("retention days must be 1-3650")
+	}
+	val := strconv.Itoa(days)
+	if _, err := r.db.Exec(r.rebind(`UPDATE settings SET value = ? WHERE key = ?`), val, AutomationRetentionDaysKey); err == nil {
+		var n int
+		if r.db.QueryRow(r.rebind(`SELECT COUNT(*) FROM settings WHERE key = ?`), AutomationRetentionDaysKey).Scan(&n) == nil && n > 0 {
+			return nil
+		}
+	}
+	_, err := r.db.Exec(r.rebind(`INSERT INTO settings (key, value) VALUES (?, ?)`), AutomationRetentionDaysKey, val)
+	return err
 }
 
 // PruneRuns deletes completed runs older than cutoff. Active runs are never
