@@ -6,7 +6,7 @@
 
 CREATE TABLE IF NOT EXISTS instance_metrics_history (
     id           BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-    instance_id  INTEGER NOT NULL REFERENCES instances(id) ON DELETE CASCADE,
+    instance_id  BIGINT NOT NULL REFERENCES instances(id) ON DELETE CASCADE,
     bucket       BIGINT NOT NULL,
     recorded_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     metrics      LONGTEXT NOT NULL,
