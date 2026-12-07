@@ -49,6 +49,9 @@ func MetricsHistoryHandler(w http.ResponseWriter, r *http.Request) {
 
 	points := make([]map[string]any, 0, len(rows))
 	for _, row := range rows {
+		if row.At.IsZero() {
+			continue
+		}
 		var metrics map[string]any
 		if json.Unmarshal([]byte(row.Metrics), &metrics) != nil || metrics == nil {
 			continue

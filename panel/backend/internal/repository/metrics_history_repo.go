@@ -22,6 +22,7 @@ const (
 	metricsHistoryDefaultLimit   = 300
 	metricsHistoryMaxLimit       = 1000
 	metricsHistoryPruneBatchSize = 5000
+	metricsHistoryMaxBytes       = 64 << 10
 )
 
 func clampMetricsRetentionMinutes(minutes int) int {
@@ -69,6 +70,12 @@ func (r *MetricsHistoryRepository) Record(instanceID int64, at time.Time, metric
 	}
 	metricsJSON = strings.TrimSpace(metricsJSON)
 	if metricsJSON == "" || metricsJSON == "{}" || metricsJSON == "[]" {
+		return nil
+	}
+	// A driver should never produce a blob this large (the interface list is
+	// tiny); skip it rather than letting a malformed edge response bloat the
+	// history table or the read path.
+	if len(metricsJSON) > metricsHistoryMaxBytes {
 		return nil
 	}
 	at = at.UTC()

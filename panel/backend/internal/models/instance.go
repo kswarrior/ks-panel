@@ -51,11 +51,11 @@ type Template struct {
 // Admins create these to provide custom documentation, dashboards, or
 // configuration UIs within the instance panel sidebar.
 type InstancePage struct {
-	ID              int64  `json:"id"`
-	Name            string `json:"name"`
-	Slug            string `json:"slug"`
-	Kind            string `json:"kind"` // "custom" (legacy "builtin" rows were purged by migration 046 and are rejected by the API)
-	Category        string `json:"category"`
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Slug     string `json:"slug"`
+	Kind     string `json:"kind"` // "custom" (legacy "builtin" rows were purged by migration 046 and are rejected by the API)
+	Category string `json:"category"`
 	// PageType (API/JSON key "type", column page_type) classifies the page
 	// flavor — dashboard, status, docs, admin-panel, widget, … — mirroring
 	// the Category/Type pickers in the template editor. Free-form; "" == unset.
@@ -103,7 +103,7 @@ type InstancePage struct {
 	// Stored with the page so linking copies definitions into spec.pages
 	// for the template editor's per-page Configure values.
 	Configure string `json:"configure"`
-	IconSVG    string `json:"icon_svg"`
+	IconSVG   string `json:"icon_svg"`
 	// IconColor is an optional #rrggbb accent tinting the icon_svg tile on
 	// library cards. Empty = theme default. Migration 060.
 	IconColor string `json:"icon_color,omitempty"`
@@ -115,10 +115,10 @@ type InstancePage struct {
 	// MarketID is the marketplace catalog id the row was imported from
 	// ("" == not a market page). MarketVersion is the catalog version at
 	// import time ("" == unknown).
-	MarketID      string `json:"market_id"`
-	MarketVersion string `json:"market_version"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	MarketID      string    `json:"market_id"`
+	MarketVersion string    `json:"market_version"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
 	// OwnerID ties the page to the user that authored it. Migration 054
 	// wires the INSTANCE_PAGES_OWN / INSTANCE_PAGES_ALL scope keys; see
 	// Template.OwnerID for the full contract.
@@ -199,8 +199,8 @@ type Instance struct {
 	// StartedAt is when the instance last transitioned to "running" (deploy/start/restart).
 	// NULL = never started or stopped. Used for uptime display in InstanceCard.
 	StartedAt *time.Time `json:"started_at,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 // parseQuotaBytes parses "10240M", "20G", "512m", "2GB", "1024" to bytes
