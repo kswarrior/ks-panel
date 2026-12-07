@@ -388,18 +388,13 @@ func GetInstanceHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "instance not found", http.StatusNotFound)
 		return
 	}
-	// Ownership scope enforcement.
-	if uid, uerr := UserIDFromContext(r); uerr == nil && uid != 0 {
-		checker := permissions.NewChecker(con)
-		hasOwn, hasAll, serr := checker.HasScope(uid, permissions.InstancesOwnKey, permissions.InstancesAllKey, permissions.ManageInstancesKey)
-		if serr != nil {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		if !hasAll && hasOwn && inst.OwnerID != uid {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
+	// Shared access resolver: owner / All / linked subuser / legacy global
+	// instance manager. A caller with no claim is denied.
+	uid, _ := UserIDFromContext(r)
+	access, aerr := resolveInstanceAccess(con, inst, uid)
+	if aerr != nil || !access.Allowed {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
 	}
 	writeJSON(w, inst)
 }
@@ -446,6 +441,32 @@ func ListMyInstancesHandler(w http.ResponseWriter, r *http.Request) {
 		log.Println("ListMyInstances error:", err)
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
+	}
+
+	// Linked subusers see the instances they were granted, too. Membership is
+	// separate from ownership, so merge both sets (deduped) before paging.
+	linkedIDs, lerr := repository.NewInstanceUserRepository(con).ListLinkedInstanceIDs(uid)
+	if lerr != nil {
+		log.Println("ListMyInstances (linked) error:", lerr)
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	if len(linkedIDs) > 0 {
+		seen := make(map[int64]bool, len(insts))
+		for _, inst := range insts {
+			seen[inst.ID] = true
+		}
+		for _, id := range linkedIDs {
+			if seen[id] {
+				continue
+			}
+			inst, gerr := repo.Get(id)
+			if gerr != nil || inst == nil {
+				continue
+			}
+			insts = append(insts, *inst)
+			seen[id] = true
+		}
 	}
 
 	if paginate {

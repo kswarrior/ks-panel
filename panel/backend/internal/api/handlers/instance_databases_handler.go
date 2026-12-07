@@ -59,7 +59,7 @@ func ListInstanceDatabasesHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
 		"databases":  rows,
 		"engines":    engines,
-		"can_manage": access.Unrestricted || access.allows(permissions.InstancesEditKey),
+		"can_manage": access.allows(InstPermDatabaseUpdate),
 	})
 }
 
@@ -70,7 +70,7 @@ func CreateInstanceDatabaseHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows(permissions.InstancesEditKey) {
+	if !access.allows(InstPermDatabaseCreate) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
@@ -162,7 +162,7 @@ func RevealInstanceDatabaseHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows(permissions.InstancesViewKey) {
+	if !access.allows(InstPermDatabaseRead) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
@@ -191,7 +191,7 @@ func RotateInstanceDatabasePasswordHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	defer con.Close()
-	if !access.allows(permissions.InstancesEditKey) {
+	if !access.allows(InstPermDatabaseUpdate) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
@@ -231,7 +231,7 @@ func DeleteInstanceDatabaseHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows(permissions.InstancesEditKey) {
+	if !access.allows(InstPermDatabaseDelete) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}

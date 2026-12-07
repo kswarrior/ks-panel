@@ -111,6 +111,29 @@ func (r *InstanceUserRepository) Permissions(instanceID, userID int64) (perms []
 	return decodeInstancePermissions(raw.String), true, nil
 }
 
+// ListLinkedInstanceIDs returns the ids of every instance the user is linked
+// to as a subuser. Used by /api/me/instances so linked accounts see their
+// instances alongside the ones they own.
+func (r *InstanceUserRepository) ListLinkedInstanceIDs(userID int64) ([]int64, error) {
+	rows, err := r.db.Query(
+		r.rebind(`SELECT instance_id FROM instance_users WHERE user_id = ? ORDER BY instance_id ASC`),
+		userID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // Add links a panel user to an instance with the given permission keys.
 func (r *InstanceUserRepository) Add(instanceID, userID int64, perms []string) (int64, error) {
 	id, err := r.insertID(
