@@ -11,7 +11,7 @@
 | `authority/` | 2 files |
 | `database/` | 5 files |
 | `instance-pages/` | 26 files |
-| `instances/` | 30 files |
+| `instances/` | 41 files |
 | `mods/` | 9 files |
 | `nodes/` | 15 files |
 | `notifications/` | 9 files |

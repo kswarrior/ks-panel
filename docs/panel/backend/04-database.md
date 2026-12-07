@@ -17,7 +17,9 @@ moddeps, modmanifest, modver, node, notification, security, stack, theme, ticket
 `internal/repository/` — one repo per domain (user_repo, role_repo, node_repo, instance_repo,
 template_repo, mod_repo, application_repo, stack_repo, theme_repo, ticket_repo, etc.). Handlers
 never write SQL. Includes `db.go` (connection helpers), `db_time.go`, `pg_compat.go`. Audit reads
-paginate `activity_logs` (canonical); `instance_audit` is legacy read-only history.
+paginate `activity_logs` (canonical, with `source` + JSON `metadata` from 086); `instance_audit` is
+legacy read-only history backfilled once and never pruned. `activity_retention_repo.go` owns the
+`audit_retention_days` setting and batched `PruneAudit`.
 
 ## Migrations
 86 migrations (001..086). Never edit shipped; add new in all three engines. See

@@ -14,10 +14,13 @@ Backend: `instance_handler.go`, `instance_advanced_handler.go`, `instance_backup
 - Display fields, owner, suspension, started_at, disk quota.
 - Power sub-capabilities under INSTANCES_CONTROL.
 - Ownership scope Own/All.
+- Activity tab (`InstanceActivityTab`) reads canonical `activity_logs` with filters,
+  keyset pagination, and `AUDIT_VIEW_METADATA` gating; `show_activity_tab` controls visibility.
 
 ## Frontend
 `features/instances/` pages: Instances, InstanceForm, InstanceDetail (InstancePanel), InstanceDynamicPage,
 InstanceStats, InstanceSchedules, AdvanceOptionPage, InstanceEditAdvanced, DeployFormShell.
+`features/instances/components/InstanceActivityTab.tsx` is the lazy Activity tab.
 
 ## Install engine
 `internal/install/` deploys template.spec → instance.config on edge.

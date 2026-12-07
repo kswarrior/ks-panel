@@ -17,7 +17,8 @@ DB access only. One repo per domain (~60 files). Notable:
 - `ai_config_repo.go`, `ai_persist_repo.go`.
 - `automation_repo.go`, `backup_repo.go`, `security_repo.go`, `settings_repo.go`, `secret_repo.go`.
 - `ticket_repo.go`, `ticket_attachment_repo.go`, `ticket_sla_repo.go`.
-- `activity_repo.go`, `notification_repo.go`, `notification_pref_repo.go`.
+- `activity_repo.go`, `activity_retention_repo.go` (retention setting + batched prune),
+  `notification_repo.go`, `notification_pref_repo.go`.
 - `api_key_repo.go`, `authority_repo.go`, `sftp_repo.go`, `wss_channel_repo.go`, `update_window_repo.go`,
   `panel_page_repo.go`, `password_history_repo.go`, `recovery_code_repo.go`, `role_quota_repo.go`,
   `verification_repo.go`, `device_registration_repo.go`, `backup_repo.go`, `database_verify_repo.go`.

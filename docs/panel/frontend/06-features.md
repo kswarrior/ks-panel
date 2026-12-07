@@ -7,7 +7,8 @@ optional `hooks/`. Domains:
 - account — own profile
 - users, roles — admin CRUD
 - nodes — list/detail/form/stats
-- instances — list/detail/router/stats + tabs header
+- instances — list/detail/router/stats + tabs header + native Activity tab
+  (`InstanceActivityTab`: filters, keyset pagination, metadata gating)
 - instance-pages — Studio (create/edit pages), templates tab, blocks/actions/components/sub-pages editors, preview
 - templates — list/form/stats + TemplateForm sections (runtime, env, actions, healthcheck, labels, pages)
 - applications — catalog + configure/edit + run modal + studio tab

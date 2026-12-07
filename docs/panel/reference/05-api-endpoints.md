@@ -325,6 +325,8 @@ Source: `panel/backend/internal/api/server.go`. Paths may be relative to enclosi
 1024:		r.With(requirePermission("MANAGE_PANEL_UPDATE")).Put("/api/system/update-windows/{wid}", handlers.UpdatePanelUpdateWindowHandler)
 1025:		r.With(requirePermission("MANAGE_PANEL_UPDATE")).Delete("/api/system/update-windows/{wid}", handlers.DeletePanelUpdateWindowHandler)
 1029:		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Get("/api/activity", handlers.ListActivityHandler)
+1041:		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Get("/api/activity/retention", handlers.ActivityRetentionHandler)
+1042:		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Put("/api/activity/retention", handlers.ActivityRetentionHandler)
 1039:		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Get("/api/database", handlers.DatabaseInfoHandler)
 1040:		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Get("/api/database/engines", handlers.DatabaseEnginesHandler)
 1041:		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Post("/api/database/engine", handlers.SetDatabaseEngineHandler)
