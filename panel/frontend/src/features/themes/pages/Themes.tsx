@@ -676,6 +676,13 @@ const Themes: React.FC = () => {
                 {urlBusy ? 'Installing…' : 'Install from URL'}
               </button>
             </>
+          ) : installTab === 'frontend' ? (
+            <>
+              <button onClick={() => setInstallOpen(false)} className="ks-btn-cancel ks-btn-ghost">Cancel</button>
+              <button onClick={() => { setInstallOpen(false); navigate('/settings/frontend-packages'); }} className="ks-btn-form ks-btn-primary">
+                Open Frontend Packages
+              </button>
+            </>
           ) : (
             <>
               <button onClick={() => setInstallOpen(false)} className="ks-btn-cancel ks-btn-ghost">Cancel</button>
@@ -701,6 +708,13 @@ const Themes: React.FC = () => {
           >
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /> </svg>
             From URL
+          </button>
+          <button
+            onClick={() => setInstallTab('frontend')}
+            className={`ks-tab flex-1 px-3 py-1.5 rounded text-sm flex items-center justify-center gap-1.5 ${installTab === 'frontend' ? 'ks-tab-active' : ''}`}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18" /><path d="M3 15h18" /></svg>
+            Frontend Package
           </button>
           <button
             onClick={() => setInstallTab('studio')}
