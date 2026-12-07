@@ -118,7 +118,10 @@ export const AreaChart: React.FC<AreaChartProps> = ({
     if (n === 0) return { path: '', areaPath: '', dots: [], predictDots: [], thresholdY: -1, ticks };
 
     const xAt = (i: number) => (i / Math.max(n - 1, 1)) * VIEW_W;
-    const yAt = (v: number) => ((clamp(v, min, max) - min) / (max - min || 1)) * VIEW_H;
+    // SVG y grows downward: min must sit at the bottom (VIEW_H) and max at
+    // the top (0), matching the tick labels above.
+    const yAt = (v: number) =>
+      VIEW_H - ((clamp(v, min, max) - min) / (max - min || 1)) * VIEW_H;
 
     const pts = samples.map((s, i) => [xAt(i), yAt(s.v)] as [number, number]);
     const path = pts
