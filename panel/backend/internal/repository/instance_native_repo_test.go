@@ -63,6 +63,14 @@ func TestInstanceUserRepositoryLifecycle(t *testing.T) {
 		t.Fatalf("duplicate add err = %v, want ErrInstanceUserExists", err)
 	}
 
+	ids, err := repo.ListLinkedInstanceIDs(2)
+	if err != nil || len(ids) != 1 || ids[0] != 10 {
+		t.Fatalf("linked ids = (%v,%v), want [10]", ids, err)
+	}
+	if other, err := repo.ListLinkedInstanceIDs(1); err != nil || len(other) != 0 {
+		t.Fatalf("owner linked ids = (%v,%v), want empty", other, err)
+	}
+
 	rows, err := repo.List(10)
 	if err != nil {
 		t.Fatalf("list: %v", err)
@@ -95,6 +103,9 @@ func TestInstanceUserRepositoryLifecycle(t *testing.T) {
 
 	if err := repo.Remove(10, 2); err != nil {
 		t.Fatalf("remove: %v", err)
+	}
+	if ids, err := repo.ListLinkedInstanceIDs(2); err != nil || len(ids) != 0 {
+		t.Fatalf("linked ids after remove = (%v,%v), want empty", ids, err)
 	}
 	if err := repo.Remove(10, 2); !errors.Is(err, ErrInstanceUserNotFound) {
 		t.Fatalf("second remove err = %v, want ErrInstanceUserNotFound", err)

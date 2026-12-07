@@ -9,24 +9,28 @@ import (
 
 func TestSanitizeInstancePermissions(t *testing.T) {
 	got, err := sanitizeInstancePermissions([]string{
-		" USERS_VIEW ", permissions.InstancesControlKey, permissions.UsersViewKey, "",
-		permissions.InstancesStartKey, permissions.InstancesOwnKey,
+		" " + InstPermUserRead + " ", InstPermControlStart, InstPermControlStart, "",
+		InstPermFileRead, InstPermDatabaseDelete,
 	})
 	if err != nil {
 		t.Fatalf("sanitize: %v", err)
 	}
 	want := []string{
-		permissions.InstancesControlKey,
-		permissions.InstancesOwnKey,
-		permissions.InstancesStartKey,
-		permissions.UsersViewKey,
+		InstPermControlStart,
+		InstPermDatabaseDelete,
+		InstPermFileRead,
+		InstPermUserRead,
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("sanitize = %v, want sorted unique panel keys %v", got, want)
+		t.Fatalf("sanitize = %v, want sorted unique catalog keys %v", got, want)
 	}
-	for _, key := range []string{"control.console", "user.read", "root.everything"} {
-		if _, err := sanitizeInstancePermissions([]string{permissions.UsersViewKey, key}); err == nil {
-			t.Fatalf("non-panel permission %q must be rejected", key)
+	for _, key := range []string{
+		permissions.UsersViewKey,
+		permissions.InstancesStartKey,
+		"root.everything",
+	} {
+		if _, err := sanitizeInstancePermissions([]string{InstPermUserRead, key}); err == nil {
+			t.Fatalf("non-instance permission %q must be rejected", key)
 		}
 	}
 	empty, err := sanitizeInstancePermissions(nil)
@@ -35,35 +39,46 @@ func TestSanitizeInstancePermissions(t *testing.T) {
 	}
 }
 
-func TestInstanceAccessAllowsPanelKeys(t *testing.T) {
+func TestInstanceAccessExactMatch(t *testing.T) {
 	unrestricted := instanceAccess{Allowed: true, Unrestricted: true}
-	if !unrestricted.allows(permissions.UsersViewKey) {
+	if !unrestricted.allows(InstPermUserRead) {
 		t.Fatal("unrestricted access must grant every key")
 	}
 	denied := instanceAccess{Allowed: false, Unrestricted: true}
-	if denied.allows(permissions.UsersViewKey) {
+	if denied.allows(InstPermUserRead) {
 		t.Fatal("denied access must not grant keys")
 	}
-	umbrella := instanceAccess{Allowed: true, Permissions: []string{permissions.ManageUsersKey}}
-	if !umbrella.allows(permissions.UsersViewKey) || !umbrella.allows(permissions.UsersDeleteKey) {
-		t.Fatal("area umbrella must imply its action keys")
+	granted := instanceAccess{Allowed: true, Permissions: []string{InstPermControlStart}}
+	if !granted.allows(InstPermControlStart) {
+		t.Fatal("granted key must grant itself")
 	}
-	if umbrella.allows(permissions.InstancesStartKey) {
-		t.Fatal("area umbrella must not grant another area")
+	if granted.allows(InstPermControlStop) {
+		t.Fatal("instance permissions have no umbrella; siblings must not be implied")
 	}
-	control := instanceAccess{Allowed: true, Permissions: []string{permissions.InstancesControlKey}}
-	if !control.allows(permissions.InstancesStartKey) {
-		t.Fatal("INSTANCES_CONTROL must imply its sub-keys")
+	legacy := instanceAccess{Allowed: true, Permissions: []string{permissions.ManageUsersKey}}
+	if legacy.allows(InstPermUserRead) {
+		t.Fatal("panel-wide keys must not grant instance permissions")
 	}
-	if control.allows(permissions.InstancesEditKey) {
-		t.Fatal("INSTANCES_CONTROL must not grant edit")
+}
+
+func TestInstancePermissionCatalogIntegrity(t *testing.T) {
+	seen := make(map[string]bool, len(instancePermissionCatalog))
+	for _, def := range instancePermissionCatalog {
+		if def.Key == "" || def.Label == "" || def.Group == "" {
+			t.Fatalf("incomplete catalog row: %+v", def)
+		}
+		if seen[def.Key] {
+			t.Fatalf("duplicate catalog key %q", def.Key)
+		}
+		seen[def.Key] = true
+		if !isInstancePermissionKey(def.Key) {
+			t.Fatalf("catalog key %q missing from key set", def.Key)
+		}
 	}
-	granular := instanceAccess{Allowed: true, Permissions: []string{permissions.InstancesStartKey}}
-	if !granular.allows(permissions.InstancesStartKey) {
-		t.Fatal("granular key must grant itself")
-	}
-	if granular.allows(permissions.InstancesStopKey) {
-		t.Fatal("granular key must not grant siblings")
+	for _, key := range defaultInstancePermissions {
+		if !isInstancePermissionKey(key) {
+			t.Fatalf("default permission %q missing from catalog", key)
+		}
 	}
 }
 
