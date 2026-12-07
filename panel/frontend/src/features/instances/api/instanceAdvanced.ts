@@ -15,6 +15,7 @@ import type {
   ProcessRow,
   PortRow,
   MetricsSnapshot,
+  MetricsHistoryResponse,
 } from '@/features/instances/types/instanceAdvanced';
 
 const base = (id: number) => `/api/instances/${id}`;
@@ -192,6 +193,16 @@ export async function killProcess(
 export async function getMetrics(instanceId: number): Promise<MetricsSnapshot> {
   const res = await client.get<MetricsSnapshot>(`${base(instanceId)}/metrics`);
   return res.data || {};
+}
+
+export async function getMetricsHistory(
+  instanceId: number,
+  minutes = 15,
+): Promise<MetricsHistoryResponse> {
+  const res = await client.get<MetricsHistoryResponse>(`${base(instanceId)}/metrics/history`, {
+    params: { minutes, limit: 1000 },
+  });
+  return res.data || { points: [], window_minutes: minutes, retention_minutes: 0, sample_seconds: 15 };
 }
 
 export async function listPorts(instanceId: number): Promise<PortRow[]> {
