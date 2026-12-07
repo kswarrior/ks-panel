@@ -6,7 +6,10 @@ import {
   reinstallBackground,
   listPanelUpdateWindows,
   toggleAllPanelUpdateWindows,
+  createPanelUpdateWindow,
+  updatePanelUpdateWindow,
 } from '@/shared/api/admin';
+import type { UpdateWindowUpsert } from '@/features/nodes/types/node';
 import type {
   SystemSnapshot,
   UpdateInfoResponse,
@@ -47,6 +50,18 @@ const PanelTab: React.FC<PanelTabProps> = ({ snap, info, infoErr, infoLoading, r
   const [schedulesEnabled, setSchedulesEnabled] = useState(false);
   const [schedulesLoading, setSchedulesLoading] = useState(true);
   const [toggleLoading, setToggleLoading] = useState(false);
+  const [scheduleConfigOpen, setScheduleConfigOpen] = useState(false);
+  const [scheduleForm, setScheduleForm] = useState<UpdateWindowUpsert>({
+    name: 'nightly',
+    cron: '0 3 * * *',
+    enabled: true,
+    window_start: '02:00',
+    window_end: '04:00',
+    require_offline: false,
+    max_online_users: 0,
+  });
+  const [scheduleFormErr, setScheduleFormErr] = useState('');
+  const [scheduleSaving, setScheduleSaving] = useState(false);
 
   const loadSchedulesStatus = useCallback(async () => {
     try {
@@ -68,10 +83,63 @@ const PanelTab: React.FC<PanelTabProps> = ({ snap, info, infoErr, infoLoading, r
     try {
       await toggleAllPanelUpdateWindows(enabled);
       setSchedulesEnabled(enabled);
+      if (!enabled) {
+        setScheduleConfigOpen(false);
+      }
     } catch {
       // ignore error, state will revert on next load
     } finally {
       setToggleLoading(false);
+    }
+  };
+
+  const openScheduleConfig = async () => {
+    try {
+      const windows = await listPanelUpdateWindows();
+      const existing = windows.find((w) => w.enabled) || windows[0];
+      if (existing) {
+        setScheduleForm({
+          name: existing.name,
+          cron: existing.cron,
+          enabled: existing.enabled,
+          window_start: existing.window_start || '',
+          window_end: existing.window_end || '',
+          require_offline: existing.require_offline ?? false,
+          max_online_users: existing.max_online_users ?? 0,
+        });
+      } else {
+        setScheduleForm({
+          name: 'nightly',
+          cron: '0 3 * * *',
+          enabled: true,
+          window_start: '02:00',
+          window_end: '04:00',
+          require_offline: false,
+          max_online_users: 0,
+        });
+      }
+      setScheduleConfigOpen(true);
+    } catch {
+      setScheduleConfigOpen(true);
+    }
+  };
+
+  const saveScheduleConfig = async () => {
+    setScheduleSaving(true);
+    setScheduleFormErr('');
+    try {
+      const windows = await listPanelUpdateWindows();
+      if (windows.length > 0) {
+        await updatePanelUpdateWindow(windows[0].id, scheduleForm);
+      } else {
+        await createPanelUpdateWindow(scheduleForm);
+      }
+      setScheduleConfigOpen(false);
+      await loadSchedulesStatus();
+    } catch (e: any) {
+      setScheduleFormErr(e?.response?.data || e?.message || 'Save failed');
+    } finally {
+      setScheduleSaving(false);
     }
   };
 
