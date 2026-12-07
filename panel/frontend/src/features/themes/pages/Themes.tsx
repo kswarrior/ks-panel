@@ -553,7 +553,10 @@ const Themes: React.FC = () => {
                   )}
                 />
                 <div className="min-w-0 flex-1">
-                  <h3 className="text-sm font-semibold truncate leading-tight" style={{ color: 'var(--ks-text-heading)' }}>{t.name}</h3>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-sm font-semibold truncate leading-tight" style={{ color: 'var(--ks-text-heading)' }}>{t.name}</h3>
+                    <span className="px-2 py-0.5 text-[10px] bg-sky-500/20 text-sky-300 border border-sky-500/30 rounded-full">CSS Theme</span>
+                  </div>
                   <p className="text-[11px] truncate mt-0.5 font-mono" style={{ color: 'var(--ks-text-body)', opacity: 0.65 }}>{t.id}{t.builtin ? ' · built-in' : origin === 'global' ? ' · global' : ' · local'}</p>
                 </div>
               </header>
