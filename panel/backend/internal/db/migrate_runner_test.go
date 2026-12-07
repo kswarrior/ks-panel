@@ -189,3 +189,80 @@ func TestSQLiteMigrationsTwice(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 }
+
+// TestAuditLegacyBackfillCopiesOnce proves 086 moves legacy instance_audit
+// rows into canonical activity_logs exactly once. The second migration replay
+// must not duplicate them, and retention pruning must not resurrect a pruned
+// row from the legacy table on the next launch.
+func TestAuditLegacyBackfillCopiesOnce(t *testing.T) {
+	dir := t.TempDir()
+	d, err := NewDialect("sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	con, err := d.Open(filepath.Join(dir, "audit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer con.Close()
+	con.SetMaxOpenConns(1)
+	if err := EnsureSchemaAndSeed(d, con); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if _, err := con.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := con.Exec(`INSERT INTO instance_audit (instance_id, actor, action, detail, created_at)
+		VALUES (999, 'system', 'snapshot.create', 'scheduled snapshot "legacy"', '2026-01-02 03:04:05')`); err != nil {
+		t.Fatalf("insert legacy audit: %v", err)
+	}
+	if _, err := con.Exec(`PRAGMA foreign_keys = ON`); err != nil {
+		t.Fatal(err)
+	}
+
+	count := func() int {
+		t.Helper()
+		var n int
+		if err := con.QueryRow(`SELECT COUNT(*) FROM activity_logs
+			WHERE category='instance' AND target_id=999 AND action='snapshot.create'`).Scan(&n); err != nil {
+			t.Fatalf("count copied: %v", err)
+		}
+		return n
+	}
+
+	if err := RunMigrations(d, con); err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("legacy row copies = %d, want 1", n)
+	}
+	var source, metadata string
+	if err := con.QueryRow(`SELECT source, metadata FROM activity_logs
+		WHERE category='instance' AND target_id=999 LIMIT 1`).Scan(&source, &metadata); err != nil {
+		t.Fatalf("read copied row: %v", err)
+	}
+	if source != "system" {
+		t.Fatalf("copied source = %q, want system", source)
+	}
+	if metadata != `{"schema":1,"legacy_table":"instance_audit"}` {
+		t.Fatalf("copied metadata = %q", metadata)
+	}
+	if err := RunMigrations(d, con); err != nil {
+		t.Fatalf("second run: %v", err)
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("legacy row duplicated on replay: %d", n)
+	}
+
+	// Simulate retention pruning the canonical row; the marker must keep the
+	// backfill from re-inserting it on the next launch.
+	if _, err := con.Exec(`DELETE FROM activity_logs WHERE category='instance' AND target_id=999`); err != nil {
+		t.Fatal(err)
+	}
+	if err := RunMigrations(d, con); err != nil {
+		t.Fatalf("third run: %v", err)
+	}
+	if n := count(); n != 0 {
+		t.Fatalf("pruned legacy row was resurrected: %d", n)
+	}
+}
