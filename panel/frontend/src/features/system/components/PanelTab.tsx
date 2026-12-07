@@ -4,6 +4,8 @@ import {
   checkUpdate,
   applyUpdate,
   reinstallBackground,
+  listPanelUpdateWindows,
+  toggleAllPanelUpdateWindows,
 } from '@/shared/api/admin';
 import type {
   SystemSnapshot,
@@ -42,6 +44,36 @@ const PanelTab: React.FC<PanelTabProps> = ({ snap, info, infoErr, infoLoading, r
   const [reinstallBackgroundBusy, setReinstallBackgroundBusy] = useState(false);
   const [reinstallBackgroundErr, setReinstallBackgroundErr] = useState('');
   const [reinstallBackgroundResult, setReinstallBackgroundResult] = useState<ReinstallBackgroundResponse | null>(null);
+  const [schedulesEnabled, setSchedulesEnabled] = useState(false);
+  const [schedulesLoading, setSchedulesLoading] = useState(true);
+  const [toggleLoading, setToggleLoading] = useState(false);
+
+  const loadSchedulesStatus = useCallback(async () => {
+    try {
+      const windows = await listPanelUpdateWindows();
+      setSchedulesEnabled(windows.some((w) => w.enabled));
+    } catch {
+      setSchedulesEnabled(false);
+    } finally {
+      setSchedulesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadSchedulesStatus();
+  }, [loadSchedulesStatus]);
+
+  const toggleAllSchedules = async (enabled: boolean) => {
+    setToggleLoading(true);
+    try {
+      await toggleAllPanelUpdateWindows(enabled);
+      setSchedulesEnabled(enabled);
+    } catch {
+      // ignore error, state will revert on next load
+    } finally {
+      setToggleLoading(false);
+    }
+  };
 
   const doCheck = useCallback(async () => {
     setCheckLoading(true);
@@ -294,16 +326,41 @@ const PanelTab: React.FC<PanelTabProps> = ({ snap, info, infoErr, infoLoading, r
             <span className="w-1 h-5 rounded bg-sky-400" />
             Update Channel
           </h3>
-          <button
-            onClick={doCheck}
-            disabled={checkLoading || restarting}
-            aria-label="Check for updates"
-            className="ks-icon-btn inline-flex items-center justify-center w-9 h-9 rounded border border-white/10 text-gray-200 hover:bg-white/10 disabled:opacity-50"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 ${checkLoading ? 'animate-spin' : ''}`}>
-              <polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-            </svg>
-          </button>
+          <div className="flex items-center gap-2">
+            <label className="flex items-center gap-2">
+              <span className="text-xs text-gray-400">Scheduled updates</span>
+              <button
+                type="button"
+                onClick={() => toggleAllSchedules(!schedulesEnabled)}
+                disabled={toggleLoading || schedulesLoading}
+                className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                  schedulesEnabled
+                    ? 'bg-emerald-500 border-emerald-500'
+                    : 'bg-gray-600 border-gray-600'
+                } disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:ring-offset-2 focus:ring-offset-gray-900`}
+                role="switch"
+                aria-checked={schedulesEnabled}
+                aria-label={schedulesEnabled ? 'Disable scheduled updates' : 'Enable scheduled updates'}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
+                    schedulesEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </label>
+            <button
+              onClick={doCheck}
+              disabled={checkLoading || restarting}
+              aria-label="Check for updates"
+              className="ks-icon-btn inline-flex items-center justify-center w-9 h-9 rounded border border-white/10 text-gray-200 hover:bg-white/10 disabled:opacity-50"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 ${checkLoading ? 'animate-spin' : ''}`}>
+                <polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+              </svg>
+            </button>
+          </div>
         </div>
         <div className="flex items-center gap-2 mb-2">
           {check?.checked_at && (
