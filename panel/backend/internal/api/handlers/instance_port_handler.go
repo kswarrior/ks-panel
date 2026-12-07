@@ -272,14 +272,9 @@ func UpdatePortsHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Audit.
+	// Audit (auditInst writes the canonical activity_logs row; a second
+	// RecordActivity here would duplicate the per-instance feed entry).
 	auditInst(r, id, "ports.update", fmt.Sprintf("updated %d port allocation(s)", len(inputs)))
-	RecordActivity(r, repository.ActivityInput{
-		Category: models.ActivityCategoryInstance,
-		Action:   "ports.update",
-		TargetID: &id,
-		Message:  fmt.Sprintf("updated ports for instance %q (%d allocations)", inst.Name, len(inputs)),
-	})
 
 	// Live reconcile: only docker applies host→container mappings. Host
 	// persists allocations for collision checks (its service binds the
