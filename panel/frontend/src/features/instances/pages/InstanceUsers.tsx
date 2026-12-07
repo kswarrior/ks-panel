@@ -1,15 +1,20 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   addInstanceUser,
   getInstanceUsers,
   removeInstanceUser,
   updateInstanceUser,
-  type InstancePermissionDef,
   type InstanceSubuser,
   type InstanceUsersSnapshot,
 } from '@/features/instances/api/instanceUsers';
 import { useAuthStore } from '@/shared/stores/authStore';
-import { PermissionKey, hasPermissionAny } from '@/shared/types/permissions';
+import {
+  ALL_ACTIONS,
+  PermissionKey,
+  PERMISSION_AREAS,
+  hasPermissionAny,
+  type PermissionArea,
+} from '@/shared/types/permissions';
 import { useConfirm } from '@/shared/stores/confirmStore';
 import Modal from '@/shared/components/ui/Modal';
 
@@ -21,12 +26,43 @@ const btnPrimary = 'px-3 py-1.5 rounded-md text-sm bg-white text-black hover:bg-
 const btnGhost = 'px-3 py-1.5 rounded-md text-sm border border-white/10 bg-white/5 text-white hover:bg-white/10 disabled:opacity-50 transition-colors';
 const btnDanger = 'px-3 py-1.5 rounded-md text-sm bg-red-800 text-white hover:bg-red-700 disabled:opacity-50 transition-colors';
 
-function defaultPermissions(catalog: InstancePermissionDef[]): string[] {
-  const keys = new Set(catalog.map((p) => p.key));
-  const preferred = ['control.console', 'control.start', 'control.stop', 'control.restart'];
-  const out = preferred.filter((k) => keys.has(k));
-  return out.length > 0 ? out : catalog.slice(0, 1).map((p) => p.key);
+interface PermissionOption {
+  key: string;
+  hint?: string;
 }
+
+function permissionOptions(area: PermissionArea): PermissionOption[] {
+  const out: PermissionOption[] = [];
+  const seen = new Set<string>();
+  const add = (key: string | undefined, hint?: string) => {
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    out.push({ key, hint });
+  };
+  add(area.umbrella, 'full access');
+  for (const action of ALL_ACTIONS) add(area.keys[action]);
+  for (const key of area.extraKeys ?? []) add(key);
+  for (const children of Object.values(area.subKeys ?? {})) for (const key of children) add(key);
+  add(area.ownKey, 'own scope');
+  add(area.allKey, 'all scope');
+  return out;
+}
+
+const PERMISSION_GROUPS = PERMISSION_AREAS.map((area) => ({
+  label: area.label,
+  options: permissionOptions(area),
+})).filter((group) => group.options.length > 0);
+
+const KNOWN_PERMISSION_KEYS = new Set(
+  PERMISSION_GROUPS.flatMap((group) => group.options.map((option) => option.key)),
+);
+
+const DEFAULT_INSTANCE_USER_PERMISSIONS = [
+  PermissionKey.INSTANCES_VIEW,
+  PermissionKey.INSTANCES_START,
+  PermissionKey.INSTANCES_STOP,
+  PermissionKey.INSTANCES_RESTART,
+];
 
 const InstanceUsers: React.FC<{ instanceId: number }> = ({ instanceId }) => {
   const permissions = useAuthStore((s) => s.permissions);
