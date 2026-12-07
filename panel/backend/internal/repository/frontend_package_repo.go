@@ -210,7 +210,6 @@ func (r *FrontendPackageRepository) GetActiveFrontendPackageID() (string, error)
 // SetActiveFrontendPackageID sets the currently active frontend package id.
 // Empty string means "use embedded default frontend".
 func (r *FrontendPackageRepository) SetActiveFrontendPackageID(packageID string) error {
-	now := time.Now().UTC().Format("2006-01-02 15:04:05")
 	res, err := r.db.Exec(
 		`UPDATE settings SET value = ? WHERE key = ?`,
 		packageID, "active_frontend_package",

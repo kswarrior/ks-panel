@@ -29,9 +29,8 @@ type instanceAccess struct {
 	Permissions  []string
 }
 
-// allows reports whether the access grants the given panel permission key.
-// Area umbrellas and CONTROL-style sub-umbrellas imply their child keys,
-// matching the Roles form / route-gate contract.
+// allows reports whether the access grants the given instance permission key.
+// Instance permissions are an exact-match catalog: there are no umbrellas.
 func (a instanceAccess) allows(perm string) bool {
 	if !a.Allowed {
 		return false
@@ -39,30 +38,9 @@ func (a instanceAccess) allows(perm string) bool {
 	if a.Unrestricted {
 		return true
 	}
-	granted := make(map[string]bool, len(a.Permissions))
 	for _, p := range a.Permissions {
 		if p == perm {
 			return true
-		}
-		granted[p] = true
-	}
-	for _, group := range permissions.AllGroups() {
-		if group.Umbrella != "" && granted[group.Umbrella] {
-			for _, key := range group.AllKeys() {
-				if key == perm {
-					return true
-				}
-			}
-		}
-		for parent, children := range group.SubKeys {
-			if !granted[parent] {
-				continue
-			}
-			for _, key := range children {
-				if key == perm {
-					return true
-				}
-			}
 		}
 	}
 	return false
