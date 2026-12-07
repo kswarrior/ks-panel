@@ -38,7 +38,8 @@ WHERE NOT EXISTS (
       AND al.username = ia.actor
       AND al.message = ia.detail
       AND al.created_at = ia.created_at
-);
+)
+AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'audit_legacy_backfill_done');
 
 -- Record that the one-way backfill completed. The copy above is a no-op on
 -- later launches, so retention pruning an old row can never resurrect it

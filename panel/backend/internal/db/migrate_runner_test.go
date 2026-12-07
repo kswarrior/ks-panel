@@ -219,6 +219,11 @@ func TestAuditLegacyBackfillCopiesOnce(t *testing.T) {
 	if _, err := con.Exec(`PRAGMA foreign_keys = ON`); err != nil {
 		t.Fatal(err)
 	}
+	// EnsureSchemaAndSeed already ran 086 on this fresh DB; clear the marker
+	// to recreate a pre-086 upgrade where legacy rows exist before backfill.
+	if _, err := con.Exec(`DELETE FROM settings WHERE key='audit_legacy_backfill_done'`); err != nil {
+		t.Fatal(err)
+	}
 
 	count := func() int {
 		t.Helper()
@@ -235,6 +240,13 @@ func TestAuditLegacyBackfillCopiesOnce(t *testing.T) {
 	}
 	if n := count(); n != 1 {
 		t.Fatalf("legacy row copies = %d, want 1", n)
+	}
+	var marker int
+	if err := con.QueryRow(`SELECT COUNT(*) FROM settings WHERE key='audit_legacy_backfill_done'`).Scan(&marker); err != nil {
+		t.Fatalf("marker: %v", err)
+	}
+	if marker != 1 {
+		t.Fatalf("backfill marker = %d, want 1", marker)
 	}
 	var source, metadata string
 	if err := con.QueryRow(`SELECT source, metadata FROM activity_logs
