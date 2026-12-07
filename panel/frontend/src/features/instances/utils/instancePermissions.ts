@@ -80,15 +80,15 @@ export function instanceAllows(access: InstanceAccess | null | undefined, key: s
 export function instancePermissionForPageSlug(slug: string): string | null {
   switch (slug) {
     case 'terminal':
-      return 'control.console';
+      return 'terminal.access';
     case 'files':
-      return 'file.read';
+      return 'files.read';
     case 'ports':
-      return 'port.read';
+      return 'ports.read';
     case 'users':
-      return 'user.read';
+      return 'users.read';
     case 'databases':
-      return 'database.read';
+      return 'databases.read';
     case 'automation':
     case 'automation/edit':
       return 'automation.read';
