@@ -63,9 +63,25 @@ func (r *ActivityRepository) Create(in ActivityInput) (int64, error) {
 		q    string
 		args []interface{}
 	)
+	source := strings.ToLower(strings.TrimSpace(in.Source))
+	if source == "" {
+		if in.UserID == nil {
+			source = models.ActivitySourceSystem
+		} else {
+			source = models.ActivitySourceDashboard
+		}
+	}
+	if len(source) > 32 {
+		source = source[:32]
+	}
+	metadata := strings.TrimSpace(in.Metadata)
+	if metadata == "" || len(metadata) > 16<<10 || !json.Valid([]byte(metadata)) {
+		metadata = "{}"
+	}
+
 	q = `INSERT INTO activity_logs
 		(user_id, username, role, category, action, target_id, target_label,
-		 message, ip_address, user_agent)
+		 message, ip_address, user_agent, source, metadata)
 		VALUES (`
 	if in.UserID == nil {
 		q += "NULL, "
@@ -76,14 +92,21 @@ func (r *ActivityRepository) Create(in ActivityInput) (int64, error) {
 	q += "?, ?, ?, ?, " // username, role, category, action
 	args = append(args, in.Username, in.Role, string(in.Category), in.Action)
 	if in.TargetID == nil {
-		q += "NULL, ?, ?, ?, ?)"
+		q += "NULL, ?, ?, ?, ?, ?, ?)"
 	} else {
-		q += "?, ?, ?, ?, ?)"
+		q += "?, ?, ?, ?, ?, ?, ?)"
 		args = append(args, *in.TargetID)
 	}
-	args = append(args, in.TargetLabel, in.Message, in.IPAddress, in.UserAgent)
+	args = append(args, in.TargetLabel, in.Message, in.IPAddress, in.UserAgent, source, metadata)
 
-	res, err := r.db.Exec(q, args...)
+	if detectEngine(r.db) == "postgres" {
+		var id int64
+		if err := r.db.QueryRow(r.rebind(q+" RETURNING id"), args...).Scan(&id); err != nil {
+			return 0, err
+		}
+		return id, nil
+	}
+	res, err := r.db.Exec(r.rebind(q), args...)
 	if err != nil {
 		return 0, err
 	}
@@ -95,6 +118,7 @@ func (r *ActivityRepository) Create(in ActivityInput) (int64, error) {
 type ListFilter struct {
 	Category string
 	UserID   *int64
+	Source   string
 	// Limit caps the rows returned. 0 means "no explicit cap" but List
 	// itself applies an internal max (200) to keep the page responsive.
 	Limit int
