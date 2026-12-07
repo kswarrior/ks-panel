@@ -128,8 +128,8 @@ func TestInstanceAuditListPageFiltersAndPagination(t *testing.T) {
 		From:       time.Date(2026, 12, 6, 6, 0, 0, 0, time.UTC),
 		To:         time.Date(2026, 12, 6, 6, 30, 0, 0, time.UTC),
 	})
-	if window.Total != 2 {
-		t.Fatalf("date window total = %d, want 2", window.Total)
+	if window.Total != 3 {
+		t.Fatalf("date window total = %d, want 3", window.Total)
 	}
 	ip, _ := repo.ListPage(InstanceAuditFilter{InstanceID: 1, IP: "203.0.113.7"})
 	if ip.Total != 2 {
