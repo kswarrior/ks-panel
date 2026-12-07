@@ -32,13 +32,13 @@ const (
 	InstPermFileUpdate  = "file.update"
 	InstPermFileDelete  = "file.delete"
 	InstPermFileArchive = "file.archive"
-	InstPermFileSftp    = "file.sftp"
+	InstPermSftpAccess  = "sftp.access"
 
-	InstPermAllocationRead   = "allocation.read"
-	InstPermAllocationUpdate = "allocation.update"
+	InstPermPortRead   = "port.read"
+	InstPermPortUpdate = "port.update"
 
-	InstPermStartupRead   = "startup.read"
-	InstPermStartupUpdate = "startup.update"
+	InstPermEnvRead   = "env.read"
+	InstPermEnvUpdate = "env.update"
 
 	InstPermDatabaseCreate = "database.create"
 	InstPermDatabaseRead   = "database.read"
