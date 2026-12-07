@@ -545,12 +545,20 @@ func (d *host) Runner(ctx context.Context, name string) (metrics, processes, por
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return "{}", "[]", "[]", "{}", fmt.Errorf("host: instance %q not found", name)
 	}
-	metrics, processes, ports, info, err = gatherViaShell(ctx, name, d)
+	metrics, processes, ports, info, err = gatherViaShell(ctx, name, d, "host")
 	if err != nil {
 		// Metrics collection failed but the instance exists — surface the
 		// status anyway so the panel doesn't read a missing dir as gone.
 		status := hostStatus(dir)
-		fallback := map[string]any{"status": status, "cpu_pct": 0, "mem_used": 0, "mem_total": 0}
+		fallback := map[string]any{
+			"status":        status,
+			"metrics_scope": "host",
+			"net_scope":     "host",
+			"unsupported": []string{
+				"cpu_pct", "mem_used", "mem_total", "disk_used", "disk_total",
+				"net_in", "net_out", "load1", "uptime",
+			},
+		}
 		if b, merr := json.Marshal(fallback); merr == nil {
 			metrics = string(b)
 		} else {

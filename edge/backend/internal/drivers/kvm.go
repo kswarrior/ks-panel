@@ -640,7 +640,7 @@ func (d *kvm) Runner(ctx context.Context, name string) (metrics, processes, port
 	// Prefer the QEMU guest agent: /proc inside the VM gives real CPU,
 	// memory, process and listening-socket data. Fall back to libvirt's
 	// host-side counters when the agent is not installed or connected.
-	if m, p, po, i, gerr := gatherViaShell(ctx, name, d); gerr == nil && normalizeJSON(m) != "" {
+	if m, p, po, i, gerr := gatherViaShell(ctx, name, d, "instance"); gerr == nil && normalizeJSON(m) != "" {
 		return m, p, po, i, nil
 	}
 
@@ -679,8 +679,15 @@ func (d *kvm) Runner(ctx context.Context, name string) (metrics, processes, port
 		}
 	}
 
-	var netIn, netOut int64
+	type kvmIface struct {
+		name string
+		rx   int64
+		tx   int64
+	}
+	ifaces := map[int]*kvmIface{}
+	netOK := false
 	if out, err := asExec(ctx, "", "virsh", "domstats", "--domain", name, "--interface", "--balloon"); err == nil {
+		netOK = true
 		for _, line := range strings.Split(out, "\n") {
 			line = strings.TrimSpace(line)
 			if !strings.HasPrefix(line, "net.") {
@@ -690,12 +697,27 @@ func (d *kvm) Runner(ctx context.Context, name string) (metrics, processes, port
 			if len(fs) != 2 {
 				continue
 			}
+			key := strings.Split(fs[0], ".")
+			if len(key) < 3 {
+				continue
+			}
+			idx, ierr := strconv.Atoi(key[1])
+			if ierr != nil {
+				continue
+			}
+			stat := ifaces[idx]
+			if stat == nil {
+				stat = &kvmIface{}
+				ifaces[idx] = stat
+			}
 			val := parseInt(strings.TrimSpace(fs[1]))
 			switch {
-			case strings.HasSuffix(fs[0], ".rx.bytes"):
-				netIn += val
-			case strings.HasSuffix(fs[0], ".tx.bytes"):
-				netOut += val
+			case key[2] == "name":
+				stat.name = strings.TrimSpace(fs[1])
+			case key[2] == "rx" && len(key) >= 4 && key[3] == "bytes":
+				stat.rx = val
+			case key[2] == "tx" && len(key) >= 4 && key[3] == "bytes":
+				stat.tx = val
 			}
 		}
 	}
@@ -706,8 +728,54 @@ func (d *kvm) Runner(ctx context.Context, name string) (metrics, processes, port
 	}
 
 	info = fmt.Sprintf(`{"status":%q,"cpu_time_ns":%d}`, status, cpuTime)
-	metrics = fmt.Sprintf(`{"cpu_pct":0,"cpu":0,"mem_used":%d,"mem_total":%d,"mem":%d,"disk_used":0,"disk_total":0,"disk":0,"net_in":%d,"net_out":%d,"load1":0,"uptime":0,"status":%q}`,
-		memUsed, memTotal, memUsed, netIn, netOut, status)
+	unsupported := []string{"cpu_pct", "disk_used", "disk_total", "load1", "uptime"}
+	payload := map[string]any{
+		"status":        status,
+		"metrics_scope": "instance",
+		"net_scope":     "instance",
+	}
+	if memTotal > 0 {
+		payload["mem_used"] = memUsed
+		payload["mem_total"] = memTotal
+		payload["mem"] = memUsed
+	} else {
+		unsupported = append(unsupported, "mem_used", "mem_total")
+	}
+	if netOK {
+		names := make([]int, 0, len(ifaces))
+		for idx := range ifaces {
+			names = append(names, idx)
+		}
+		sort.Ints(names)
+		list := make([]map[string]any, 0, len(names))
+		var netIn, netOut int64
+		for _, idx := range names {
+			stat := ifaces[idx]
+			if stat == nil {
+				continue
+			}
+			name := stat.name
+			if name == "" {
+				name = fmt.Sprintf("net%d", idx)
+			}
+			netIn += stat.rx
+			netOut += stat.tx
+			list = append(list, map[string]any{
+				"name": name, "rx": stat.rx, "tx": stat.tx, "virtual": false,
+			})
+		}
+		payload["net_in"] = netIn
+		payload["net_out"] = netOut
+		payload["net_interfaces"] = list
+	} else {
+		unsupported = append(unsupported, "net_in", "net_out")
+	}
+	payload["unsupported"] = unsupported
+	if b, merr := json.Marshal(payload); merr == nil {
+		metrics = string(b)
+	} else {
+		metrics = fmt.Sprintf(`{"status":%q,"metrics_scope":"instance","net_scope":"instance","unsupported":["cpu_pct","disk_used","disk_total","load1","uptime"]}`, status)
+	}
 	return metrics, "[]", "[]", info, nil
 }
 

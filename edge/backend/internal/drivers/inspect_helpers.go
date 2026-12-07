@@ -202,10 +202,35 @@ dt=$(df -P / 2>/dev/null | awk 'NR==2{print $2}'); du=$(df -P / 2>/dev/null | aw
 dt=$((dt*1024)); du=$((du*1024))
 
 # ---- Network / load / uptime ----------------------------------------------
-ni=0; no=0
+# Sum only real interfaces: loopback and virtual bridges/taps would double-
+# count traffic (host veth + container eth0, docker0 + br-*, etc.). The
+# interface list is emitted so the panel can detect a NIC change and discard
+# a rate delta that spans two different counters.
+ni=0; no=0; ifaces=""
 if [ -r /proc/net/dev ]; then
-  ni=$(awk 'NR>2 && $1!~/lo:/{s+=$2} END{print s+0}' /proc/net/dev)
-  no=$(awk 'NR>2 && $1!~/lo:/{s+=$10} END{print s+0}' /proc/net/dev)
+  while IFS= read -r line; do
+    case "$line" in
+      *:*) ;;
+      *) continue ;;
+    esac
+    name=${line%%:*}
+    name=$(printf '%s' "$name" | tr -d '[:space:]')
+    [ -z "$name" ] && continue
+    rest=${line#*:}
+    set -- $rest
+    rx=${1:-0}; tx=${9:-0}
+    case "$rx" in ''|*[!0-9]*) rx=0 ;; esac
+    case "$tx" in ''|*[!0-9]*) tx=0 ;; esac
+    virtual=false
+    case "$name" in
+      lo|docker*|br-*|veth*|virbr*|lxcbr*|lxdbr*|tap*|tun*|wg*|tailscale*|zt*|cni*|flannel*|cali*|podman*|dummy*|ifb*) virtual=true ;;
+    esac
+    if [ "$virtual" = false ]; then
+      ni=$((ni+rx)); no=$((no+tx))
+    fi
+    [ -n "$ifaces" ] && ifaces="$ifaces,"
+    ifaces="$ifaces{\"name\":\"$name\",\"rx\":$rx,\"tx\":$tx,\"virtual\":$virtual}"
+  done < /proc/net/dev
 fi
 l1=$(awk '{print $1}' /proc/loadavg 2>/dev/null); [ -z "$l1" ] && l1=0
 # Container-aware uptime: PID 1's elapsed seconds, not host /proc/uptime.
@@ -221,7 +246,7 @@ if command -v ps >/dev/null 2>&1; then
 fi
 [ -z "$up" ] && up=$(awk '{print int($1)}' /proc/uptime 2>/dev/null)
 [ -z "$up" ] && up=0
-printf '{"cpu_pct":%s,"mem_used":%d,"mem_total":%d,"disk_used":%d,"disk_total":%d,"net_in":%d,"net_out":%d,"load1":%s,"uptime":%d,"mem":%d,"disk":%d,"cpu":%s}\n' "$cpu" "$mu" "$mt" "$du" "$dt" "$ni" "$no" "$l1" "$up" "$mu" "$du" "$cpu"
+printf '{"cpu_pct":%s,"mem_used":%d,"mem_total":%d,"disk_used":%d,"disk_total":%d,"net_in":%d,"net_out":%d,"net_interfaces":[%s],"load1":%s,"uptime":%d,"mem":%d,"disk":%d,"cpu":%s}\n' "$cpu" "$mu" "$mt" "$du" "$dt" "$ni" "$no" "$ifaces" "$l1" "$up" "$mu" "$du" "$cpu"
 `
 
 // processesShellScript lists the running processes inside the instance via
@@ -394,8 +419,10 @@ printf ']\n'
 // gatherViaShell runs the metrics/processes/ports shell scripts inside the
 // instance through the driver's Exec and returns the three blobs plus an
 // empty info object. Drivers whose Exec can capture stdout pipe this in
-// directly; the return values are already JSON strings.
-func gatherViaShell(ctx context.Context, name string, drv Driver) (metrics, processes, ports, info string, err error) {
+// directly; the return values are already JSON strings. scope is "instance"
+// for namespaced workloads and "host" for the host driver so the UI can label
+// host-wide numbers honestly.
+func gatherViaShell(ctx context.Context, name string, drv Driver, scope string) (metrics, processes, ports, info string, err error) {
 	info = "{}"
 
 	mctx, mcancel := context.WithTimeout(ctx, 2*time.Second)
@@ -406,6 +433,7 @@ func gatherViaShell(ctx context.Context, name string, drv Driver) (metrics, proc
 		return metrics, "[]", "[]", info, fmt.Errorf("metrics: %w", err)
 	}
 	metrics = normalizeJSON(metrics)
+	metrics = markMetricsScope(metrics, scope)
 
 	pctx, pcancel := context.WithTimeout(ctx, 3*time.Second)
 	defer pcancel()
@@ -423,6 +451,25 @@ func gatherViaShell(ctx context.Context, name string, drv Driver) (metrics, proc
 		ports = "[]"
 	}
 	return metrics, processes, ports, info, nil
+}
+
+// markMetricsScope tags a valid metrics blob with the measurement scope.
+// Empty/invalid blobs are returned unchanged so a failed gather still
+// normalizes to the caller's safe "{}" form.
+func markMetricsScope(metrics, scope string) string {
+	if scope == "" || metrics == "" || metrics == "{}" {
+		return metrics
+	}
+	var m map[string]any
+	if json.Unmarshal([]byte(metrics), &m) != nil || m == nil {
+		return metrics
+	}
+	m["metrics_scope"] = scope
+	m["net_scope"] = scope
+	if b, err := json.Marshal(m); err == nil {
+		return string(b)
+	}
+	return metrics
 }
 
 // normalizeJSON trims surrounding whitespace and, if the string isn't valid

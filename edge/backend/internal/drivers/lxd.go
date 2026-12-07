@@ -329,7 +329,7 @@ func (d *lxd) Runner(ctx context.Context, name string) (metrics, processes, port
 	if err := binMissing("lxc"); err != nil {
 		return "{}", "[]", "[]", "{}", err
 	}
-	metrics, processes, ports, info, err = gatherViaShell(ctx, name, d)
+	metrics, processes, ports, info, err = gatherViaShell(ctx, name, d, "instance")
 	if err != nil {
 		return metrics, processes, ports, info, err
 	}
