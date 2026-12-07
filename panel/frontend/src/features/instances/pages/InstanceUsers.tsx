@@ -97,20 +97,11 @@ const InstanceUsers: React.FC<{ instanceId: number }> = ({ instanceId }) => {
   }, [load]);
 
   const canManage = (snapshot?.can_manage ?? false) && canEditGlobal;
-  const groups = useMemo(() => {
-    const map = new Map<string, InstancePermissionDef[]>();
-    for (const def of snapshot?.permissions ?? []) {
-      const list = map.get(def.group) ?? [];
-      list.push(def);
-      map.set(def.group, list);
-    }
-    return Array.from(map.entries());
-  }, [snapshot]);
 
   const openAdd = () => {
     setEditing(null);
     setIdentifier('');
-    setSelected(defaultPermissions(snapshot?.permissions ?? []));
+    setSelected([...DEFAULT_INSTANCE_USER_PERMISSIONS]);
     setFormError('');
     setModalOpen(true);
   };
@@ -118,7 +109,7 @@ const InstanceUsers: React.FC<{ instanceId: number }> = ({ instanceId }) => {
   const openEdit = (user: InstanceSubuser) => {
     setEditing(user);
     setIdentifier(user.username);
-    setSelected([...user.permissions]);
+    setSelected(user.permissions.filter((key) => KNOWN_PERMISSION_KEYS.has(key)));
     setFormError('');
     setModalOpen(true);
   };
@@ -276,6 +267,7 @@ const InstanceUsers: React.FC<{ instanceId: number }> = ({ instanceId }) => {
         open={modalOpen}
         onClose={() => { if (!saving) { setModalOpen(false); setFormError(''); } }}
         title={editing ? `Edit ${editing.username}` : 'Add instance user'}
+        maxWidth="max-w-2xl"
         footer={(
           <>
             <button type="button" className={btnGhost} onClick={() => { setModalOpen(false); setFormError(''); }} disabled={saving}>Cancel</button>
@@ -300,20 +292,20 @@ const InstanceUsers: React.FC<{ instanceId: number }> = ({ instanceId }) => {
           </label>
         )}
         <div className="space-y-3">
-          {groups.map(([group, defs]) => (
-            <div key={group}>
-              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-1">{group}</p>
+          {PERMISSION_GROUPS.map((group) => (
+            <div key={group.label}>
+              <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-1">{group.label}</p>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
-                {defs.map((def) => (
-                  <label key={def.key} className="flex items-center gap-2 text-xs text-gray-300">
+                {group.options.map((option) => (
+                  <label key={option.key} className="flex items-center gap-2 text-xs text-gray-300">
                     <input
                       type="checkbox"
-                      checked={selected.includes(def.key)}
-                      onChange={() => togglePermission(def.key)}
+                      checked={selected.includes(option.key)}
+                      onChange={() => togglePermission(option.key)}
                       className="accent-white"
                     />
-                    <span>{def.label}</span>
-                    <code className="text-[10px] text-gray-500 font-mono">{def.key}</code>
+                    <code className="text-[11px] text-gray-200 font-mono">{option.key}</code>
+                    {option.hint && <span className="text-[10px] text-gray-500">({option.hint})</span>}
                   </label>
                 ))}
               </div>

@@ -1,11 +1,5 @@
 import client from '@/shared/api/client';
 
-export interface InstancePermissionDef {
-  key: string;
-  label: string;
-  group: string;
-}
-
 export interface InstanceSubuser {
   id: number;
   instance_id: number;
@@ -25,7 +19,6 @@ export interface InstanceOwner {
 export interface InstanceUsersSnapshot {
   owner: InstanceOwner | null;
   users: InstanceSubuser[];
-  permissions: InstancePermissionDef[];
   can_manage: boolean;
 }
 
@@ -35,7 +28,6 @@ export async function getInstanceUsers(instanceId: number): Promise<InstanceUser
   return {
     owner: data.owner ?? null,
     users: Array.isArray(data.users) ? data.users : [],
-    permissions: Array.isArray(data.permissions) ? data.permissions : [],
     can_manage: data.can_manage === true,
   };
 }
