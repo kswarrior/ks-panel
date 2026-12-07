@@ -784,10 +784,14 @@ func GetActiveFrontendFileSystem() (http.FileSystem, string) {
 	dataDir := config.DataDir()
 	pkgDir := filepath.Join(dataDir, "frontends", activeID)
 	// Serve from the directory that contains index.html (root when
-	// index_html is bare "index.html", subfolder otherwise).
+	// index_html is bare "index.html", subfolder otherwise). Guard against a
+	// corrupted DB row: the resolved serve root must stay inside pkgDir.
 	serveRoot := pkgDir
 	if pkg.IndexHTML != "" && pkg.IndexHTML != "index.html" {
-		serveRoot = filepath.Join(pkgDir, filepath.Dir(pkg.IndexHTML))
+		candidate := filepath.Join(pkgDir, filepath.Dir(pkg.IndexHTML))
+		if strings.HasPrefix(filepath.Clean(candidate), filepath.Clean(pkgDir)+string(os.PathSeparator)) {
+			serveRoot = candidate
+		}
 	}
 	fs := ui.CustomFrontendFileSystem(serveRoot)
 	if fs == nil {
