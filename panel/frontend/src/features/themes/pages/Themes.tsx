@@ -143,9 +143,9 @@ const Themes: React.FC = () => {
   const [filterOpen, setFilterOpen] = useState(false);
   const filterRef = useRef<HTMLDivElement>(null);
 
-  // Install modal state — supports three tabs: file upload + URL install + Studio
+  // Install modal state — supports four tabs: file upload + URL install + Studio + Frontend Package
   const [installOpen, setInstallOpen] = useState(false);
-  const [installTab, setInstallTab] = useState<'file' | 'url' | 'studio'>('file');
+  const [installTab, setInstallTab] = useState<'file' | 'url' | 'studio' | 'frontend'>('file');
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [uploadParsed, setUploadParsed] = useState<Record<string, any> | null>(null);
   const [uploadError, setUploadError] = useState('');
@@ -154,6 +154,13 @@ const Themes: React.FC = () => {
   const [urlInput, setUrlInput] = useState('');
   const [urlBusy, setUrlBusy] = useState(false);
   const [urlError, setUrlError] = useState('');
+  // Frontend package install state
+  const [fpUploadFile, setFpUploadFile] = useState<File | null>(null);
+  const [fpUploadError, setFpUploadError] = useState('');
+  const [fpUploading, setFpUploading] = useState(false);
+  const [fpUrlInput, setFpUrlInput] = useState('');
+  const [fpUrlError, setFpUrlError] = useState('');
+  const [fpUrlBusy, setFpUrlBusy] = useState(false);
 
   // Close filter dropdown when clicking outside
   useEffect(() => {
@@ -360,6 +367,10 @@ const Themes: React.FC = () => {
     setUploadError('');
     setUrlInput('');
     setUrlError('');
+    setFpUploadFile(null);
+    setFpUploadError('');
+    setFpUrlInput('');
+    setFpUrlError('');
   };
 
   return (
