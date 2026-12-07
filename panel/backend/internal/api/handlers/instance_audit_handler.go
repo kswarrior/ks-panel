@@ -38,24 +38,18 @@ func ListInstanceAuditHandler(w http.ResponseWriter, r *http.Request) {
 		q.Get("from") != "" || q.Get("to") != "" || q.Get("ip") != ""
 
 	limit := 25
+	maxLimit := 100
 	if !pageMode {
 		limit = 100
+		maxLimit = 500
 	}
-	legacyLimit := 100
 	if v := q.Get("limit"); v != "" {
 		if n, perr := strconv.Atoi(v); perr == nil && n > 0 {
-			legacyLimit = n
-			if legacyLimit > 500 {
-				legacyLimit = 500
-			}
-			limit = legacyLimit
-			if pageMode && limit > 100 {
-				limit = 100
-			}
+			limit = n
 		}
 	}
 
-	filter := repository.InstanceAuditFilter{InstanceID: id, Limit: limit}
+	filter := repository.InstanceAuditFilter{InstanceID: id, Limit: limit, MaxLimit: maxLimit}
 	filter.Action = strings.TrimSpace(q.Get("action"))
 	filter.Actor = strings.TrimSpace(q.Get("actor"))
 	filter.Source = strings.TrimSpace(q.Get("source"))

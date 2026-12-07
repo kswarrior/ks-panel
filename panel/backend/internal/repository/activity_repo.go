@@ -74,7 +74,7 @@ func (r *ActivityRepository) Create(in ActivityInput) (int64, error) {
 		source = source[:32]
 	}
 	metadata := strings.TrimSpace(in.Metadata)
-	if metadata == "" || len(metadata) > 16<<10 || !json.Valid([]byte(metadata)) {
+	if metadata == "" || len(metadata) > 16<<10 || !isJSONObject(metadata) {
 		metadata = "{}"
 	}
 

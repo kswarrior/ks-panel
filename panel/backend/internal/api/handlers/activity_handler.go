@@ -98,10 +98,10 @@ func hasPermissionKey(con *sql.DB, r *http.Request, key string) bool {
 // keeps this handler independent of that package.
 func repoPermissionsForUser(con *sql.DB, uid int64) ([]string, error) {
 	rows, err := con.Query(
-		`SELECT p.key FROM users u
+		db.Rebind(config.DatabaseConfig().Engine, `SELECT p.key FROM users u
 		 JOIN role_permissions rp ON rp.role_id = u.role_id
 		 JOIN permissions p ON p.id = rp.permission_id
-		 WHERE u.id = ? ORDER BY p.key`, uid)
+		 WHERE u.id = ? ORDER BY p.key`), uid)
 	if err != nil {
 		return nil, err
 	}

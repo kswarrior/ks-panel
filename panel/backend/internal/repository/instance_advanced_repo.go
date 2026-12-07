@@ -111,6 +111,9 @@ type InstanceAuditFilter struct {
 	CursorID        int64
 	HasCursor       bool
 	Limit           int
+	// MaxLimit caps Limit for this caller. The paginated UI uses 100; the
+	// legacy bare-array contract allows up to 500. Zero defaults to 100.
+	MaxLimit        int
 	IncludeMetadata bool
 	IncludeFacets   bool
 }
@@ -140,8 +143,12 @@ func (r *InstanceAuditRepository) ListPage(f InstanceAuditFilter) (*InstanceAudi
 	if limit <= 0 {
 		limit = 25
 	}
-	if limit > 100 {
-		limit = 100
+	maxLimit := f.MaxLimit
+	if maxLimit <= 0 || maxLimit > 500 {
+		maxLimit = 100
+	}
+	if limit > maxLimit {
+		limit = maxLimit
 	}
 
 	baseConds := []string{"al.category = ?", "al.target_id = ?"}
