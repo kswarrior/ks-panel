@@ -45,6 +45,7 @@ const NodeStats = React.lazy(() => import('@/features/nodes/pages/NodeStats'));
 const NodeSchedules = React.lazy(() => import('@/features/nodes/pages/NodeSchedules'));
 const AdminSettings = React.lazy(() => import('@/features/settings/pages/Settings'));
 const PanelPageView = React.lazy(() => import('@/features/settings/pages/PanelPageView'));
+const FrontendPackages = React.lazy(() => import('@/features/settings/pages/FrontendPackages'));
 
 const AdminApiKeys = React.lazy(() => import('@/features/api-keys/pages/ApiKeys'));
 const AdminNodes = React.lazy(() => import('@/features/nodes/pages/Nodes'));
