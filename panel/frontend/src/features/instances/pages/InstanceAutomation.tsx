@@ -21,8 +21,8 @@ import type {
   AutomationRunStatus,
 } from '@/features/instances/types/instanceAdvanced';
 import { resolveAutomationControls } from '@/features/instances/utils/automationControls';
-import { useAuthStore } from '@/shared/stores/authStore';
-import { PermissionKey, hasPermissionAny } from '@/shared/types/permissions';
+import { useInstanceAccess } from '@/features/instances/hooks/useInstanceAccess';
+import { instanceAllows } from '@/features/instances/utils/instancePermissions';
 import { useConfirm } from '@/shared/stores/confirmStore';
 
 function toast(msg: string, type: 'success' | 'error' | 'info' = 'info') {
@@ -81,8 +81,8 @@ function jobSummary(job: Automation): string {
 
 const InstanceAutomation: React.FC<{ instanceId: number; config?: string }> = ({ instanceId, config }) => {
   const navigate = useNavigate();
-  const permissions = useAuthStore((s) => s.permissions);
-  const canEditPermission = hasPermissionAny(permissions, PermissionKey.INSTANCES_EDIT, PermissionKey.MANAGE_INSTANCES);
+  const access = useInstanceAccess(instanceId);
+  const canEditPermission = instanceAllows(access, 'schedule.update');
   const autoConfig = useMemo(() => resolveAutomationControls(config), [config]);
   const canEdit = canEditPermission && autoConfig.allowEdit;
   const confirm = useConfirm();

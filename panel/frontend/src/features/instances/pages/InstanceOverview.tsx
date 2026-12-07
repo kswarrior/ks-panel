@@ -158,6 +158,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
   const confirm = useConfirm();
   const { instance, loading, error, reload } = useInstance(instanceId);
   const permissions = useAuthStore((s) => s.permissions);
+  const access = useInstanceAccess(instanceId);
   const storeActive = useOverviewSectionStore((s) => s.active) as TabId;
   const setStoreActive = useOverviewSectionStore((s) => s.setActive);
   const activeTab: TabId = section ?? storeActive;

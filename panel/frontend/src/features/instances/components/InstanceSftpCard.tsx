@@ -7,9 +7,8 @@ import {
   revealSFTPPassword,
   SFTPInfo,
 } from '@/shared/api/instanceSftp';
-import { useAuthStore } from '@/shared/stores/authStore';
-import { PermissionKey } from '@/shared/types/permissions';
-import { hasPermissionAny } from '@/shared/types/permissions';
+import { useInstanceAccess } from '@/features/instances/hooks/useInstanceAccess';
+import { instanceAllows } from '@/features/instances/utils/instancePermissions';
 import { useConfirm } from '@/shared/stores/confirmStore';
 
 function toast(msg: string, type: 'success' | 'error' | 'info' = 'info') {
@@ -40,8 +39,8 @@ interface Props {
 }
 
 const InstanceSftpCard: React.FC<Props> = ({ instanceId }) => {
-  const permissions = useAuthStore((s) => s.permissions);
-  const canEdit = hasPermissionAny(permissions, PermissionKey.INSTANCES_EDIT, PermissionKey.MANAGE_INSTANCES);
+  const access = useInstanceAccess(instanceId);
+  const canEdit = instanceAllows(access, 'file.sftp');
   const confirm = useConfirm();
 
   const [info, setInfo] = useState<SFTPInfo | null>(null);
