@@ -73,7 +73,7 @@ const LivePortsTable: React.FC<{ ports: LivePort[] }> = ({ ports }) => {
 
 const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
   const access = useInstanceAccess(instanceId);
-  const canManage = instanceAllows(access, 'port.update');
+  const canManage = instanceAllows(access, 'ports.update');
   const confirm = useConfirm();
 
   const [allocations, setAllocations] = useState<InstancePort[]>([]);

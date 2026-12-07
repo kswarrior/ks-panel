@@ -145,10 +145,10 @@ const InstancePowerMenu: React.FC = () => {
     ? instanceAllows(access, 'details.restart')
     : hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_RESTART);
   const canKill = access
-    ? instanceAllows(access, 'control.kill')
+    ? instanceAllows(access, 'details.kill')
     : hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_KILL);
   const canControl = access
-    ? instanceAllows(access, 'control.console') || canStart || canStop || canRestart || canKill
+    ? instanceAllows(access, 'terminal.access') || canStart || canStop || canRestart || canKill
     : hasPermissionAny(
         permissions,
         PermissionKey.MANAGE_INSTANCES,
