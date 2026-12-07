@@ -40,11 +40,11 @@ const HostPanel: React.FC<HostPanelProps> = React.memo(({ host, samples, recentC
 
   return (
     <section>
+      <div id="system-host-title" className="text-sm font-semibold text-white mb-4">Host</div>
       {/* Metrics tiles */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
         <div className="ks-stat-card rounded-xl flex flex-col gap-2 animate-slide-up">
           <div className="flex items-center justify-between gap-2">
-            <span id="system-host-title" className="text-sm font-semibold text-white">Host</span>
             <button
               type="button"
               onClick={onRefresh}
