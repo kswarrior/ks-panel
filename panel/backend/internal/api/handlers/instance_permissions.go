@@ -35,13 +35,10 @@ const (
 	InstPermFileSftp    = "file.sftp"
 
 	InstPermAllocationRead   = "allocation.read"
-	InstPermAllocationCreate = "allocation.create"
 	InstPermAllocationUpdate = "allocation.update"
-	InstPermAllocationDelete = "allocation.delete"
 
 	InstPermStartupRead   = "startup.read"
 	InstPermStartupUpdate = "startup.update"
-	InstPermStartupDocker = "startup.docker"
 
 	InstPermDatabaseCreate = "database.create"
 	InstPermDatabaseRead   = "database.read"
@@ -53,9 +50,8 @@ const (
 	InstPermScheduleUpdate = "schedule.update"
 	InstPermScheduleDelete = "schedule.delete"
 
-	InstPermSettingsRename    = "settings.rename"
-	InstPermSettingsUpdate    = "settings.update"
-	InstPermSettingsReinstall = "settings.reinstall"
+	InstPermSettingsRename = "settings.rename"
+	InstPermSettingsUpdate = "settings.update"
 
 	InstPermActivityRead = "activity.read"
 )
@@ -89,30 +85,26 @@ var instancePermissionCatalog = []instancePermissionDef{
 	{InstPermFileUpdate, "Update files", "Files"},
 	{InstPermFileDelete, "Delete files", "Files"},
 	{InstPermFileArchive, "Archive files", "Files"},
-	{InstPermFileSftp, "SFTP access", "Files"},
+	{InstPermFileSftp, "SFTP access", "SFTP"},
 
-	{InstPermAllocationRead, "View allocations", "Allocations"},
-	{InstPermAllocationCreate, "Create allocations", "Allocations"},
-	{InstPermAllocationUpdate, "Update allocations", "Allocations"},
-	{InstPermAllocationDelete, "Delete allocations", "Allocations"},
+	{InstPermAllocationRead, "View ports", "Ports"},
+	{InstPermAllocationUpdate, "Update ports", "Ports"},
 
-	{InstPermStartupRead, "View startup", "Startup"},
-	{InstPermStartupUpdate, "Update startup", "Startup"},
-	{InstPermStartupDocker, "Docker image", "Startup"},
+	{InstPermStartupRead, "View env secrets", "Env"},
+	{InstPermStartupUpdate, "Update env secrets", "Env"},
 
 	{InstPermDatabaseCreate, "Create databases", "Databases"},
 	{InstPermDatabaseRead, "View databases", "Databases"},
 	{InstPermDatabaseUpdate, "Update databases", "Databases"},
 	{InstPermDatabaseDelete, "Delete databases", "Databases"},
 
-	{InstPermScheduleCreate, "Create schedules", "Schedules"},
-	{InstPermScheduleRead, "View schedules", "Schedules"},
-	{InstPermScheduleUpdate, "Update schedules", "Schedules"},
-	{InstPermScheduleDelete, "Delete schedules", "Schedules"},
+	{InstPermScheduleCreate, "Create automation", "Automation"},
+	{InstPermScheduleRead, "View automation", "Automation"},
+	{InstPermScheduleUpdate, "Update automation", "Automation"},
+	{InstPermScheduleDelete, "Delete automation", "Automation"},
 
-	{InstPermSettingsRename, "Rename server", "Settings"},
-	{InstPermSettingsUpdate, "Update settings", "Settings"},
-	{InstPermSettingsReinstall, "Reinstall server", "Settings"},
+	{InstPermSettingsRename, "Rename server", "Manage"},
+	{InstPermSettingsUpdate, "Update config", "Manage"},
 
 	{InstPermActivityRead, "View activity", "Activity"},
 }

@@ -27,30 +27,26 @@ export const INSTANCE_PERMISSION_CATALOG: InstancePermissionDef[] = [
   { key: 'file.update', label: 'Update files', group: 'Files' },
   { key: 'file.delete', label: 'Delete files', group: 'Files' },
   { key: 'file.archive', label: 'Archive files', group: 'Files' },
-  { key: 'file.sftp', label: 'SFTP access', group: 'Files' },
+  { key: 'file.sftp', label: 'SFTP access', group: 'SFTP' },
 
-  { key: 'allocation.read', label: 'View allocations', group: 'Allocations' },
-  { key: 'allocation.create', label: 'Create allocations', group: 'Allocations' },
-  { key: 'allocation.update', label: 'Update allocations', group: 'Allocations' },
-  { key: 'allocation.delete', label: 'Delete allocations', group: 'Allocations' },
+  { key: 'allocation.read', label: 'View ports', group: 'Ports' },
+  { key: 'allocation.update', label: 'Update ports', group: 'Ports' },
 
-  { key: 'startup.read', label: 'View startup', group: 'Startup' },
-  { key: 'startup.update', label: 'Update startup', group: 'Startup' },
-  { key: 'startup.docker', label: 'Docker image', group: 'Startup' },
+  { key: 'startup.read', label: 'View env secrets', group: 'Env' },
+  { key: 'startup.update', label: 'Update env secrets', group: 'Env' },
 
   { key: 'database.create', label: 'Create databases', group: 'Databases' },
   { key: 'database.read', label: 'View databases', group: 'Databases' },
   { key: 'database.update', label: 'Update databases', group: 'Databases' },
   { key: 'database.delete', label: 'Delete databases', group: 'Databases' },
 
-  { key: 'schedule.create', label: 'Create schedules', group: 'Schedules' },
-  { key: 'schedule.read', label: 'View schedules', group: 'Schedules' },
-  { key: 'schedule.update', label: 'Update schedules', group: 'Schedules' },
-  { key: 'schedule.delete', label: 'Delete schedules', group: 'Schedules' },
+  { key: 'schedule.create', label: 'Create automation', group: 'Automation' },
+  { key: 'schedule.read', label: 'View automation', group: 'Automation' },
+  { key: 'schedule.update', label: 'Update automation', group: 'Automation' },
+  { key: 'schedule.delete', label: 'Delete automation', group: 'Automation' },
 
-  { key: 'settings.rename', label: 'Rename server', group: 'Settings' },
-  { key: 'settings.update', label: 'Update settings', group: 'Settings' },
-  { key: 'settings.reinstall', label: 'Reinstall server', group: 'Settings' },
+  { key: 'settings.rename', label: 'Rename server', group: 'Manage' },
+  { key: 'settings.update', label: 'Update config', group: 'Manage' },
 
   { key: 'activity.read', label: 'View activity', group: 'Activity' },
 ];
