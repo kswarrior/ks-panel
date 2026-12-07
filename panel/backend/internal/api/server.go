@@ -1197,8 +1197,7 @@ func NewRouter() http.Handler {
 		r.With(requireUmbrellaOrAction(notificationsG, permissions.ActionCreate)).Post("/api/notifications", handlers.CreateNotificationHandler)
 	})
 
-	// Serve SPA from embedded UI – any route not matched above falls through to UI
-	uiFS := ui.FileSystem()
+	// Serve SPA from UI (embedded or custom frontend) – any route not matched above falls through to UI
 	r.Handle("/*", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Stack-app mounts first: an admin-configured proxy root (e.g.
 		// /dash for a dashboard on 127.0.0.1:6600) serves the external Go
@@ -1212,6 +1211,12 @@ func NewRouter() http.Handler {
 			)).ServeHTTP(w, r)
 			return
 		}
+
+		// Get the active frontend filesystem (custom or embedded)
+		uiFS, _ := handlers.GetActiveFrontendFileSystem()
+		// Wrap with SPA fallback so client-side routing works
+		spaFS := ui.SPAFileSystem(uiFS)
+
 		// Serve static files; index.html (and any unmatched path) gets
 		// brand-injected so the SPA boots already knowing its name + logo,
 		// fixing the "KS Panel" flash on hard reload.
@@ -1235,7 +1240,7 @@ func NewRouter() http.Handler {
 			writeBrandedIndex(w, r, uiFS)
 			return
 		}
-		http.FileServer(uiFS).ServeHTTP(w, r)
+		http.FileServer(spaFS).ServeHTTP(w, r)
 	}))
 
 	return r
