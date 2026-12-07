@@ -960,7 +960,7 @@ func NewRouter() http.Handler {
 		// Transfer routes (/import, /import/url, /{job_id}/download) sit
 		// before the {job_id} param routes so the literals win.
 		r.Route("/api/instances/{id}/automation", func(r chi.Router) {
-			// Reads: automation.read. Writes/runs: automation.create/update/delete.
+			// Reads: schedule.read. Writes/runs: schedule.create/update/delete.
 			r.With(handlers.RequireInstancePermission(handlers.InstPermAutomationRead)).Get("/", handlers.ListAutomationHandler)
 			r.With(handlers.RequireInstancePermission(handlers.InstPermAutomationRead)).Get("/runs", handlers.ListAutomationRunsHandler)
 			r.With(handlers.RequireInstancePermission(handlers.InstPermAutomationRead)).Get("/runs/{run_id}", handlers.GetAutomationRunHandler)
