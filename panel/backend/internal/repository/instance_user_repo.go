@@ -62,7 +62,7 @@ func (r *InstanceUserRepository) insertID(q string, args ...any) (int64, error) 
 // username/email, ordered by username.
 func (r *InstanceUserRepository) List(instanceID int64) ([]InstanceUser, error) {
 	var n int
-	if err := r.db.QueryRow(`SELECT COUNT(*) FROM instance_users WHERE instance_id = ?`, instanceID).Scan(&n); err != nil {
+	if err := r.db.QueryRow(r.rebind(`SELECT COUNT(*) FROM instance_users WHERE instance_id = ?`), instanceID).Scan(&n); err != nil {
 		return nil, err
 	}
 	out := make([]InstanceUser, 0, n)
@@ -70,12 +70,12 @@ func (r *InstanceUserRepository) List(instanceID int64) ([]InstanceUser, error) 
 		return out, nil
 	}
 	rows, err := r.db.Query(
-		`SELECT iu.id, iu.instance_id, iu.user_id, COALESCE(u.username, ''), COALESCE(u.email, ''),
+		r.rebind(`SELECT iu.id, iu.instance_id, iu.user_id, COALESCE(u.username, ''), COALESCE(u.email, ''),
 		        iu.permissions, iu.created_at
 		 FROM instance_users iu
 		 JOIN users u ON u.id = iu.user_id
 		 WHERE iu.instance_id = ?
-		 ORDER BY u.username ASC`, instanceID,
+		 ORDER BY u.username ASC`), instanceID,
 	)
 	if err != nil {
 		return nil, err
@@ -99,7 +99,7 @@ func (r *InstanceUserRepository) List(instanceID int64) ([]InstanceUser, error) 
 func (r *InstanceUserRepository) Permissions(instanceID, userID int64) (perms []string, linked bool, err error) {
 	var raw sql.NullString
 	err = r.db.QueryRow(
-		`SELECT permissions FROM instance_users WHERE instance_id = ? AND user_id = ?`,
+		r.rebind(`SELECT permissions FROM instance_users WHERE instance_id = ? AND user_id = ?`),
 		instanceID, userID,
 	).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -113,7 +113,7 @@ func (r *InstanceUserRepository) Permissions(instanceID, userID int64) (perms []
 
 // Add links a panel user to an instance with the given permission keys.
 func (r *InstanceUserRepository) Add(instanceID, userID int64, perms []string) (int64, error) {
-	res, err := r.db.Exec(
+	id, err := r.insertID(
 		`INSERT INTO instance_users (instance_id, user_id, permissions) VALUES (?, ?, ?)`,
 		instanceID, userID, encodeInstancePermissions(perms),
 	)
@@ -123,13 +123,13 @@ func (r *InstanceUserRepository) Add(instanceID, userID int64, perms []string) (
 		}
 		return 0, err
 	}
-	return res.LastInsertId()
+	return id, nil
 }
 
 // UpdatePermissions replaces the permission keys for one linked account.
 func (r *InstanceUserRepository) UpdatePermissions(instanceID, userID int64, perms []string) error {
 	res, err := r.db.Exec(
-		`UPDATE instance_users SET permissions = ? WHERE instance_id = ? AND user_id = ?`,
+		r.rebind(`UPDATE instance_users SET permissions = ? WHERE instance_id = ? AND user_id = ?`),
 		encodeInstancePermissions(perms), instanceID, userID,
 	)
 	if err != nil {
@@ -145,7 +145,7 @@ func (r *InstanceUserRepository) UpdatePermissions(instanceID, userID int64, per
 // matched.
 func (r *InstanceUserRepository) Remove(instanceID, userID int64) error {
 	res, err := r.db.Exec(
-		`DELETE FROM instance_users WHERE instance_id = ? AND user_id = ?`,
+		r.rebind(`DELETE FROM instance_users WHERE instance_id = ? AND user_id = ?`),
 		instanceID, userID,
 	)
 	if err != nil {
@@ -160,7 +160,7 @@ func (r *InstanceUserRepository) Remove(instanceID, userID int64) error {
 // Count returns how many accounts are linked to an instance.
 func (r *InstanceUserRepository) Count(instanceID int64) (int, error) {
 	var n int
-	err := r.db.QueryRow(`SELECT COUNT(*) FROM instance_users WHERE instance_id = ?`, instanceID).Scan(&n)
+	err := r.db.QueryRow(r.rebind(`SELECT COUNT(*) FROM instance_users WHERE instance_id = ?`), instanceID).Scan(&n)
 	return n, err
 }
 

@@ -3,6 +3,8 @@ package repository
 import (
 	"database/sql"
 	"errors"
+
+	ksdb "github.com/example/kspanel/internal/db"
 )
 
 // InstanceDatabase is one database allocation record for an instance. The
@@ -45,10 +47,31 @@ func NewInstanceDatabaseRepository(db *sql.DB) *InstanceDatabaseRepository {
 	return &InstanceDatabaseRepository{db: db}
 }
 
+func (r *InstanceDatabaseRepository) engine() string { return detectEngine(r.db) }
+
+func (r *InstanceDatabaseRepository) rebind(q string) string { return ksdb.Rebind(r.engine(), q) }
+
+// insertID executes an INSERT and returns the new primary key on every engine
+// (pgx has no LastInsertId, so Postgres appends RETURNING id).
+func (r *InstanceDatabaseRepository) insertID(q string, args ...any) (int64, error) {
+	if r.engine() == "postgres" {
+		var id int64
+		if err := r.db.QueryRow(r.rebind(q+" RETURNING id"), args...).Scan(&id); err != nil {
+			return 0, err
+		}
+		return id, nil
+	}
+	res, err := r.db.Exec(r.rebind(q), args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
 // List returns allocation records without password material.
 func (r *InstanceDatabaseRepository) List(instanceID int64) ([]InstanceDatabase, error) {
 	var n int
-	if err := r.db.QueryRow(`SELECT COUNT(*) FROM instance_databases WHERE instance_id = ?`, instanceID).Scan(&n); err != nil {
+	if err := r.db.QueryRow(r.rebind(`SELECT COUNT(*) FROM instance_databases WHERE instance_id = ?`), instanceID).Scan(&n); err != nil {
 		return nil, err
 	}
 	out := make([]InstanceDatabase, 0, n)
@@ -56,8 +79,8 @@ func (r *InstanceDatabaseRepository) List(instanceID int64) ([]InstanceDatabase,
 		return out, nil
 	}
 	rows, err := r.db.Query(
-		`SELECT id, instance_id, name, engine, host, port, username, created_at, updated_at
-		 FROM instance_databases WHERE instance_id = ? ORDER BY name ASC`, instanceID,
+		r.rebind(`SELECT id, instance_id, name, engine, host, port, username, created_at, updated_at
+		 FROM instance_databases WHERE instance_id = ? ORDER BY name ASC`), instanceID,
 	)
 	if err != nil {
 		return nil, err
@@ -81,8 +104,8 @@ func (r *InstanceDatabaseRepository) Get(instanceID, id int64) (*InstanceDatabas
 	var db InstanceDatabase
 	var created, updated sql.NullString
 	err := r.db.QueryRow(
-		`SELECT id, instance_id, name, engine, host, port, username, created_at, updated_at
-		 FROM instance_databases WHERE instance_id = ? AND id = ?`, instanceID, id,
+		r.rebind(`SELECT id, instance_id, name, engine, host, port, username, created_at, updated_at
+		 FROM instance_databases WHERE instance_id = ? AND id = ?`), instanceID, id,
 	).Scan(&db.ID, &db.InstanceID, &db.Name, &db.Engine, &db.Host, &db.Port, &db.Username, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrInstanceDatabaseNotFound
@@ -102,7 +125,7 @@ func (r *InstanceDatabaseRepository) Create(instanceID int64, in InstanceDatabas
 	if err != nil {
 		return nil, err
 	}
-	res, err := r.db.Exec(
+	id, err := r.insertID(
 		`INSERT INTO instance_databases (instance_id, name, engine, host, port, username, password_blob)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		instanceID, in.Name, in.Engine, in.Host, in.Port, in.Username, blob,
@@ -113,10 +136,6 @@ func (r *InstanceDatabaseRepository) Create(instanceID int64, in InstanceDatabas
 		}
 		return nil, err
 	}
-	id, err := res.LastInsertId()
-	if err != nil {
-		return nil, err
-	}
 	return r.Get(instanceID, id)
 }
 
@@ -124,7 +143,7 @@ func (r *InstanceDatabaseRepository) Create(instanceID int64, in InstanceDatabas
 func (r *InstanceDatabaseRepository) RevealPassword(instanceID, id int64) (string, error) {
 	var blob []byte
 	err := r.db.QueryRow(
-		`SELECT password_blob FROM instance_databases WHERE instance_id = ? AND id = ?`,
+		r.rebind(`SELECT password_blob FROM instance_databases WHERE instance_id = ? AND id = ?`),
 		instanceID, id,
 	).Scan(&blob)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -147,8 +166,8 @@ func (r *InstanceDatabaseRepository) RotatePassword(instanceID, id int64, passwo
 		return err
 	}
 	res, err := r.db.Exec(
-		`UPDATE instance_databases SET password_blob = ?, updated_at = CURRENT_TIMESTAMP
-		 WHERE instance_id = ? AND id = ?`, blob, instanceID, id,
+		r.rebind(`UPDATE instance_databases SET password_blob = ?, updated_at = CURRENT_TIMESTAMP
+		 WHERE instance_id = ? AND id = ?`), blob, instanceID, id,
 	)
 	if err != nil {
 		return err
@@ -162,7 +181,7 @@ func (r *InstanceDatabaseRepository) RotatePassword(instanceID, id int64, passwo
 // Delete removes one allocation.
 func (r *InstanceDatabaseRepository) Delete(instanceID, id int64) error {
 	res, err := r.db.Exec(
-		`DELETE FROM instance_databases WHERE instance_id = ? AND id = ?`, instanceID, id,
+		r.rebind(`DELETE FROM instance_databases WHERE instance_id = ? AND id = ?`), instanceID, id,
 	)
 	if err != nil {
 		return err
