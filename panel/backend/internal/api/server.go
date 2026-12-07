@@ -928,10 +928,10 @@ func NewRouter() http.Handler {
 		// Secrets / env vault. VIEW_INSTANCES gates everything; reveal/delete
 		// are audited both in the per-instance timeline and globally.
 		r.Route("/api/instances/{id}/secrets", func(r chi.Router) {
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/", handlers.ListSecretsHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/", handlers.SetSecretHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/{key}", handlers.RevealSecretHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Delete("/{key}", handlers.DeleteSecretHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermStartupRead)).Get("/", handlers.ListSecretsHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermStartupUpdate)).Post("/", handlers.SetSecretHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermStartupRead)).Get("/{key}", handlers.RevealSecretHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermStartupUpdate)).Delete("/{key}", handlers.DeleteSecretHandler)
 		})
 
 		// Native instance users (access roster) + databases (allocation
@@ -940,21 +940,17 @@ func NewRouter() http.Handler {
 		// per-user instance permission key. Both pages honour
 		// instance_controls.show_users_page / show_databases_page.
 		r.Route("/api/instances/{id}/users", func(r chi.Router) {
-			viewInstances := requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)
-			editInstances := requireUmbrellaOrAction(instancesG, permissions.ActionEdit)
-			r.With(viewInstances).Get("/", handlers.ListInstanceUsersHandler)
-			r.With(editInstances).Post("/", handlers.AddInstanceUserHandler)
-			r.With(editInstances).Put("/{user_id}", handlers.UpdateInstanceUserHandler)
-			r.With(editInstances).Delete("/{user_id}", handlers.DeleteInstanceUserHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermUserRead)).Get("/", handlers.ListInstanceUsersHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermUserCreate)).Post("/", handlers.AddInstanceUserHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermUserUpdate)).Put("/{user_id}", handlers.UpdateInstanceUserHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermUserDelete)).Delete("/{user_id}", handlers.DeleteInstanceUserHandler)
 		})
 		r.Route("/api/instances/{id}/databases", func(r chi.Router) {
-			viewInstances := requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)
-			editInstances := requireUmbrellaOrAction(instancesG, permissions.ActionEdit)
-			r.With(viewInstances).Get("/", handlers.ListInstanceDatabasesHandler)
-			r.With(editInstances).Post("/", handlers.CreateInstanceDatabaseHandler)
-			r.With(viewInstances).Post("/{db_id}/reveal", handlers.RevealInstanceDatabaseHandler)
-			r.With(editInstances).Post("/{db_id}/rotate", handlers.RotateInstanceDatabasePasswordHandler)
-			r.With(editInstances).Delete("/{db_id}", handlers.DeleteInstanceDatabaseHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseRead)).Get("/", handlers.ListInstanceDatabasesHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseCreate)).Post("/", handlers.CreateInstanceDatabaseHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseRead)).Post("/{db_id}/reveal", handlers.RevealInstanceDatabaseHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseUpdate)).Post("/{db_id}/rotate", handlers.RotateInstanceDatabasePasswordHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseDelete)).Delete("/{db_id}", handlers.DeleteInstanceDatabaseHandler)
 		})
 
 		// Automation jobs + runs. Trigger is the manual "Run now" hit.

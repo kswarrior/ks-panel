@@ -17,7 +17,6 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/example/kspanel/internal/config"
 	"github.com/example/kspanel/internal/models"
-	"github.com/example/kspanel/internal/permissions"
 	"github.com/example/kspanel/internal/repository"
 	"github.com/example/kspanel/internal/ui"
 	"github.com/go-chi/chi/v5"
@@ -177,20 +176,20 @@ func InstallFrontendPackageFromURLHandler(w http.ResponseWriter, r *http.Request
 		},
 	}
 
-	resp, err := client.Do(req)
+	httpResp, err := client.Do(req)
 	if err != nil {
 		http.Error(w, "failed to download: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	defer resp.Body.Close()
+	defer httpResp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
-		http.Error(w, fmt.Sprintf("download failed with status %d", resp.StatusCode), http.StatusBadGateway)
+	if httpResp.StatusCode != http.StatusOK {
+		http.Error(w, fmt.Sprintf("download failed with status %d", httpResp.StatusCode), http.StatusBadGateway)
 		return
 	}
 
 	// Limit download size
-	limitedReader := io.LimitReader(resp.Body, frontendPackageDownloadMax+1)
+	limitedReader := io.LimitReader(httpResp.Body, frontendPackageDownloadMax+1)
 	tmpDir, err := os.MkdirTemp("", "fp-download-*")
 	if err != nil {
 		http.Error(w, "failed to create temp dir", http.StatusInternalServerError)
