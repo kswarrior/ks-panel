@@ -2,10 +2,9 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"log"
-	"net"
 	"net/http"
-	"strings"
 
 	"github.com/example/kspanel/internal/models"
 	"github.com/example/kspanel/internal/repository"
@@ -43,27 +42,40 @@ func currentUserFromContext(ctx context.Context) (*models.User, string, bool) {
 	return c.User, c.Role, true
 }
 
-// clientIP returns the best-effort client IP for the request. We honour
-// X-Forwarded-For (first hop), X-Real-Ip, and RemoteAddr in that order so
-// the panel works behind a reverse proxy without leaking the loopback IP.
+// clientIP returns the client IP using trusted-proxy-aware header handling.
+// X-Forwarded-For is only read when the immediate peer is a trusted proxy;
+// the chain is walked right-to-left so a client-supplied leftmost value can
+// never spoof the audit trail. Malformed chains fail closed to RemoteAddr.
 func clientIP(r *http.Request) string {
+	remote := remoteIP(r.RemoteAddr)
+	trusted := trustedProxyPrefixes()
+	if remote == "" || !ipInPrefixes(remote, trusted) {
+		return remote
+	}
 	if v := r.Header.Get("X-Forwarded-For"); v != "" {
-		// XFF is a comma list; the first entry is the originating client.
-		if parts := strings.Split(v, ","); len(parts) > 0 {
-			ip := strings.TrimSpace(parts[0])
-			if ip != "" {
-				return ip
+		var chain []string
+		for _, part := range strings.Split(v, ",") {
+			ip := parseRemoteIP(part)
+			if ip == "" {
+				return remote
 			}
+			chain = append(chain, ip)
+		}
+		for i := len(chain) - 1; i >= 0; i-- {
+			if !ipInPrefixes(chain[i], trusted) {
+				return chain[i]
+			}
+		}
+		if len(chain) > 0 {
+			return chain[0]
 		}
 	}
 	if v := r.Header.Get("X-Real-Ip"); v != "" {
-		return strings.TrimSpace(v)
+		if ip := parseRemoteIP(v); ip != "" {
+			return ip
+		}
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err == nil {
-		return host
-	}
-	return r.RemoteAddr
+	return remote
 }
 
 // RecordActivity writes a single audit row. Errors are swallowed (logged)
@@ -86,6 +98,17 @@ func RecordActivity(r *http.Request, in repository.ActivityInput) {
 		if in.UserID == nil {
 			in.UserID = uid
 		}
+	}
+	if in.Source == "" {
+		in.Source = models.ActivitySourceDashboard
+	}
+	if in.Metadata == "" {
+		meta, _ := json.Marshal(map[string]any{
+			"schema": 1,
+			"method": r.Method,
+			"path":   r.URL.Path,
+		})
+		in.Metadata = string(meta)
 	}
 	in.IPAddress = clientIP(r)
 	in.UserAgent = r.UserAgent()
