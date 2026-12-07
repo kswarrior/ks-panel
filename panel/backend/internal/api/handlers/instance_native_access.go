@@ -21,7 +21,7 @@ import (
 //   - Unrestricted: owner, All scope, legacy caller with no instance scope,
 //     or an unauthenticated internal call. Every permission is granted.
 //   - Allowed + Permissions: linked instance_users member. Only the listed
-//     catalog keys are granted.
+//     panel permission keys are granted.
 //   - !Allowed: no access.
 type instanceAccess struct {
 	Allowed      bool
@@ -29,7 +29,9 @@ type instanceAccess struct {
 	Permissions  []string
 }
 
-// allows reports whether the access grants the given instance permission key.
+// allows reports whether the access grants the given panel permission key.
+// Area umbrellas and CONTROL-style sub-umbrellas imply their child keys,
+// matching the Roles form / route-gate contract.
 func (a instanceAccess) allows(perm string) bool {
 	if !a.Allowed {
 		return false
@@ -37,9 +39,30 @@ func (a instanceAccess) allows(perm string) bool {
 	if a.Unrestricted {
 		return true
 	}
+	granted := make(map[string]bool, len(a.Permissions))
 	for _, p := range a.Permissions {
 		if p == perm {
 			return true
+		}
+		granted[p] = true
+	}
+	for _, group := range permissions.AllGroups() {
+		if group.Umbrella != "" && granted[group.Umbrella] {
+			for _, key := range group.AllKeys() {
+				if key == perm {
+					return true
+				}
+			}
+		}
+		for parent, children := range group.SubKeys {
+			if !granted[parent] {
+				continue
+			}
+			for _, key := range children {
+				if key == perm {
+					return true
+				}
+			}
 		}
 	}
 	return false

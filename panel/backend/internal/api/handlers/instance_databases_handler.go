@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/example/kspanel/internal/permissions"
 	"github.com/example/kspanel/internal/repository"
 	"github.com/go-chi/chi/v5"
 )
@@ -42,7 +43,7 @@ func ListInstanceDatabasesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows("database.read") {
+	if !access.allows(permissions.InstancesViewKey) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
@@ -59,7 +60,7 @@ func ListInstanceDatabasesHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
 		"databases":  rows,
 		"engines":    engines,
-		"can_manage": access.Unrestricted || access.allows("database.update"),
+		"can_manage": access.Unrestricted || access.allows(permissions.InstancesEditKey),
 	})
 }
 
@@ -70,7 +71,7 @@ func CreateInstanceDatabaseHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows("database.create") {
+	if !access.allows(permissions.InstancesEditKey) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
@@ -162,7 +163,7 @@ func RevealInstanceDatabaseHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows("database.read") {
+	if !access.allows(permissions.InstancesViewKey) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
@@ -191,7 +192,7 @@ func RotateInstanceDatabasePasswordHandler(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	defer con.Close()
-	if !access.allows("database.update") {
+	if !access.allows(permissions.InstancesEditKey) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
@@ -231,7 +232,7 @@ func DeleteInstanceDatabaseHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows("database.delete") {
+	if !access.allows(permissions.InstancesEditKey) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
