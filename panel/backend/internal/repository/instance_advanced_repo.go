@@ -2,7 +2,10 @@ package repository
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"strings"
+	"time"
 
 	dbpkg "github.com/example/kspanel/internal/db"
 	"github.com/example/kspanel/internal/models"
@@ -85,62 +88,213 @@ func NewInstanceAuditRepository(db *sql.DB) *InstanceAuditRepository {
 	return &InstanceAuditRepository{db: db}
 }
 
-// AuditInput is the write payload. Actor may be "" (system).
-type AuditInput struct {
-	InstanceID int64
-	Actor      string
-	Action     string
-	Detail     string
+// AuditInput was the legacy instance_audit writer. It is intentionally gone:
+// audit writes now go through ActivityRepository so the per-instance feed and
+// the global Activity page share one canonical, queryable store.
+
+// InstanceAuditFilter scopes a page of the canonical activity_logs feed.
+// To is exclusive; callers that accept a calendar date should pass the next
+// day at 00:00 UTC.
+type InstanceAuditFilter struct {
+	InstanceID      int64
+	Action          string
+	Actor           string
+	Source          string
+	IP              string
+	From            time.Time
+	To              time.Time
+	CursorCreatedAt time.Time
+	CursorID        int64
+	HasCursor       bool
+	Limit           int
+	IncludeMetadata bool
+	IncludeFacets   bool
 }
 
-// Append inserts one audit row.
-func (r *InstanceAuditRepository) Append(in AuditInput) (int64, error) {
-	res, err := r.db.Exec(`INSERT INTO instance_audit (instance_id, actor, action, detail)
-		VALUES (?, ?, ?, ?)`, in.InstanceID, in.Actor, in.Action, in.Detail)
-	if err != nil {
-		return 0, err
+type InstanceAuditFacets struct {
+	Actions []string `json:"actions"`
+	Actors  []string `json:"actors"`
+	Sources []string `json:"sources"`
+}
+
+type InstanceAuditPage struct {
+	Rows            []models.InstanceAuditRow `json:"rows"`
+	NextCreatedAt   time.Time                 `json:"-"`
+	NextID          int64                     `json:"-"`
+	HasMore         bool                      `json:"has_more"`
+	Total           int64                     `json:"total"`
+	Facets          InstanceAuditFacets       `json:"facets"`
+	CanViewMetadata bool                      `json:"can_view_metadata"`
+}
+
+// ListPage returns one keyset-paginated page of the instance's audit feed.
+// activity_logs is canonical: lifecycle rows (deploy/start/stop/...) and
+// page-action rows (ports/automation/snapshots/...) all live there with
+// category='instance' and target_id=<instance id>.
+func (r *InstanceAuditRepository) ListPage(f InstanceAuditFilter) (*InstanceAuditPage, error) {
+	limit := f.Limit
+	if limit <= 0 {
+		limit = 25
 	}
-	return res.LastInsertId()
-}
-
-// List returns the per-instance audit feed newest-first, capped to limit.
-// The feed is the UNION of instance_audit (page actions: ports, automation,
-// snapshots) and the global activity_logs rows scoped to this instance
-// (lifecycle: deploy/start/stop/restart/rename/reinstall/destroy/...), so the
-// Activity tab shows everything that happened to the instance, not just the
-// page-action subset. auditInst() writes page actions to both tables, so the
-// GROUP BY collapses those duplicate rows (same actor/action/detail/second).
-// activity_logs ids are offset by 1e9 so a merged row keeps a unique React
-// key even when both sources contributed an id.
-func (r *InstanceAuditRepository) List(instanceID int64, limit int) ([]models.InstanceAuditRow, error) {
-	if limit <= 0 || limit > 500 {
+	if limit > 100 {
 		limit = 100
 	}
-	rows, err := r.db.Query(`SELECT MAX(id) AS id, instance_id, actor, action, detail, created_at FROM (
-			SELECT id, instance_id, actor, action, detail, created_at
-				FROM instance_audit WHERE instance_id = ?
-			UNION ALL
-			SELECT al.id + 1000000000, al.target_id, al.username, al.action, al.message, al.created_at
-				FROM activity_logs al
-				WHERE al.category = ? AND al.target_id = ?
-		) GROUP BY instance_id, actor, action, detail, created_at
-		ORDER BY created_at DESC, MAX(id) DESC LIMIT ?`,
-		instanceID, string(models.ActivityCategoryInstance), instanceID, limit)
+
+	baseConds := []string{"al.category = ?", "al.target_id = ?"}
+	baseArgs := []any{string(models.ActivityCategoryInstance), f.InstanceID}
+	if !f.From.IsZero() {
+		baseConds = append(baseConds, "al.created_at >= ?")
+		baseArgs = append(baseArgs, r.auditTimeArg(f.From))
+	}
+	if !f.To.IsZero() {
+		baseConds = append(baseConds, "al.created_at < ?")
+		baseArgs = append(baseArgs, r.auditTimeArg(f.To))
+	}
+	if f.IP != "" {
+		baseConds = append(baseConds, "al.ip_address = ?")
+		baseArgs = append(baseArgs, f.IP)
+	}
+
+	filterConds := append([]string{}, baseConds...)
+	filterArgs := append([]any{}, baseArgs...)
+	if f.Action != "" {
+		filterConds = append(filterConds, "al.action = ?")
+		filterArgs = append(filterArgs, f.Action)
+	}
+	if f.Actor != "" {
+		filterConds = append(filterConds, "COALESCE(u.username, al.username) = ?")
+		filterArgs = append(filterArgs, f.Actor)
+	}
+	if f.Source != "" {
+		filterConds = append(filterConds, "al.source = ?")
+		filterArgs = append(filterArgs, f.Source)
+	}
+
+	var total int64
+	countQ := `SELECT COUNT(*) FROM activity_logs al LEFT JOIN users u ON u.id = al.user_id WHERE ` + strings.Join(filterConds, " AND ")
+	if err := r.db.QueryRow(r.rebind(countQ), filterArgs...).Scan(&total); err != nil {
+		return nil, err
+	}
+
+	pageConds := append([]string{}, filterConds...)
+	pageArgs := append([]any{}, filterArgs...)
+	if f.HasCursor && !f.CursorCreatedAt.IsZero() {
+		pageConds = append(pageConds, "(al.created_at < ? OR (al.created_at = ? AND al.id < ?))")
+		t := r.auditTimeArg(f.CursorCreatedAt)
+		pageArgs = append(pageArgs, t, t, f.CursorID)
+	}
+	pageArgs = append(pageArgs, limit+1)
+
+	query := `SELECT al.id, al.target_id, COALESCE(u.username, al.username), al.action,
+		al.message, al.source, al.metadata, al.ip_address, al.user_agent, al.created_at
+		FROM activity_logs al
+		LEFT JOIN users u ON u.id = al.user_id
+		WHERE ` + strings.Join(pageConds, " AND ") +
+		` ORDER BY al.created_at DESC, al.id DESC LIMIT ?`
+	rows, err := r.db.Query(r.rebind(query), pageArgs...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := make([]models.InstanceAuditRow, 0, 64)
+
+	out := make([]models.InstanceAuditRow, 0, limit)
 	for rows.Next() {
-		var a models.InstanceAuditRow
-		var created string
-		if err := rows.Scan(&a.ID, &a.InstanceID, &a.Actor, &a.Action, &a.Detail, &created); err != nil {
+		var (
+			a        models.InstanceAuditRow
+			actor    sql.NullString
+			action   sql.NullString
+			detail   sql.NullString
+			source   sql.NullString
+			metadata sql.NullString
+			ip       sql.NullString
+			ua       sql.NullString
+			created  any
+		)
+		if err := rows.Scan(&a.ID, &a.InstanceID, &actor, &action, &detail,
+			&source, &metadata, &ip, &ua, &created); err != nil {
 			return nil, err
 		}
-		a.CreatedAt, _ = parseDBTime(created)
+		a.Actor = actor.String
+		a.Action = action.String
+		a.Detail = detail.String
+		a.Source = source.String
+		a.CreatedAt = parseDBTimeValue(created)
+		if f.IncludeMetadata {
+			a.IPAddress = ip.String
+			a.UserAgent = ua.String
+			if metadata.Valid && json.Valid([]byte(metadata.String)) {
+				a.Metadata = json.RawMessage(metadata.String)
+			}
+		}
 		out = append(out, a)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	page := &InstanceAuditPage{
+		Rows:            out,
+		Total:           total,
+		CanViewMetadata: f.IncludeMetadata,
+		Facets:          InstanceAuditFacets{Actions: []string{}, Actors: []string{}, Sources: []string{}},
+	}
+	if len(out) > limit {
+		page.HasMore = true
+		out = out[:limit]
+		page.Rows = out
+		last := out[len(out)-1]
+		page.NextCreatedAt = last.CreatedAt
+		page.NextID = last.ID
+	}
+
+	if f.IncludeFacets {
+		facets, err := r.auditFacets(baseConds, baseArgs)
+		if err != nil {
+			return nil, err
+		}
+		page.Facets = facets
+	}
+	return page, nil
+}
+
+func (r *InstanceAuditRepository) auditFacets(conds []string, args []any) (InstanceAuditFacets, error) {
+	where := strings.Join(conds, " AND ")
+	out := InstanceAuditFacets{Actions: []string{}, Actors: []string{}, Sources: []string{}}
+	queries := []struct {
+		dest  *[]string
+		query string
+	}{
+		{&out.Actions, `SELECT DISTINCT al.action FROM activity_logs al LEFT JOIN users u ON u.id = al.user_id WHERE ` + where + ` AND al.action <> '' ORDER BY al.action LIMIT 200`},
+		{&out.Actors, `SELECT DISTINCT COALESCE(u.username, al.username) FROM activity_logs al LEFT JOIN users u ON u.id = al.user_id WHERE ` + where + ` AND COALESCE(u.username, al.username) <> '' ORDER BY 1 LIMIT 200`},
+		{&out.Sources, `SELECT DISTINCT al.source FROM activity_logs al LEFT JOIN users u ON u.id = al.user_id WHERE ` + where + ` AND al.source <> '' ORDER BY al.source LIMIT 200`},
+	}
+	for _, q := range queries {
+		rows, err := r.db.Query(r.rebind(q.query), args...)
+		if err != nil {
+			return out, err
+		}
+		for rows.Next() {
+			var v string
+			if err := rows.Scan(&v); err != nil {
+				rows.Close()
+				return out, err
+			}
+			*q.dest = append(*q.dest, v)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return out, err
+		}
+		rows.Close()
+	}
+	return out, nil
+}
+
+func (r *InstanceAuditRepository) auditTimeArg(t time.Time) any {
+	if detectEngine(r.db) == "postgres" {
+		return t.UTC()
+	}
+	return dbTimeArg(t)
 }
 
 // ---------------- Live state cache ------------------------------------------
