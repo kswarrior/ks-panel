@@ -37,6 +37,8 @@ func NewRouter() http.Handler {
 	// Stacks group by label (appended last in AreaGroups so the positional
 	// indexes above keep pointing at the same areas).
 	stacksG := *permissions.GroupByLabel("Stacks")
+	// Frontend Packages group (after Stacks)
+	frontendPackagesG := *permissions.GroupByLabel("Frontend Packages")
 
 	// Boot the Mod Engine v2 runtime: spin up a Goja VM for every active mod
 	// so its slots + hooks are live before the first request lands. A per-mod
