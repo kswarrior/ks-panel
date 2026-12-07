@@ -387,6 +387,7 @@ func RecordSecurityActivity(r *http.Request, event SecurityEvent) {
 			TargetLabel: event.Path,
 			Message:     message,
 			UserID:      event.UserID,
+			Source:      models.ActivitySourceSystem,
 		})
 	}()
 }

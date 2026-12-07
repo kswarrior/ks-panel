@@ -42,6 +42,7 @@ func recordSystemActivity(category models.ActivityCategory, action, targetLabel,
 		Username:    "system",
 		TargetLabel: targetLabel,
 		Message:     message,
+		Source:      models.ActivitySourceSystem,
 	})
 }
 

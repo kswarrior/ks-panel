@@ -12,6 +12,7 @@ package scheduler
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
@@ -84,6 +85,9 @@ var workerID = func() string {
 // issuing a DELETE on every minute tick.
 var lastRetentionSweep time.Time
 
+// lastAuditRetentionSweep bounds canonical audit_logs pruning to once/hour.
+var lastAuditRetentionSweep time.Time
+
 // Start launches the background scheduler loop and returns immediately. The
 // loop runs until ctx is cancelled.
 func Start(ctx context.Context) {
@@ -118,7 +122,7 @@ func sweep(ctx context.Context) {
 	automationRepo := repository.NewAutomationRepository(con)
 	instRepo := repository.NewInstanceRepository(con)
 	nodeRepo := repository.NewNodeRepository(con)
-	auditRepo := repository.NewInstanceAuditRepository(con)
+	activityRepo := repository.NewActivityRepository(con)
 
 	now := time.Now()
 	// Crash recovery first: a run whose worker died must not keep its job
@@ -207,7 +211,7 @@ func sweep(ctx context.Context) {
 			if !ok {
 				return
 			}
-			runJob(ctx, job, token, con, instRepo, nodeRepo, automationRepo, auditRepo)
+			runJob(ctx, job, token, con, instRepo, nodeRepo, automationRepo, activityRepo)
 		}(due[i], gate)
 	}
 
@@ -222,6 +226,33 @@ func sweep(ctx context.Context) {
 			log.Println("automation scheduler: prune runs:", perr)
 		} else if n > 0 {
 			log.Printf("automation scheduler: pruned %d automation run(s) older than %d days", n, days)
+		}
+	}
+
+	// Canonical audit retention (settings KV audit_retention_days, default 0
+	// = keep forever). Bounded to once per hour and batched so a very old
+	// installation never takes a giant write lock.
+	if lastAuditRetentionSweep.IsZero() || time.Since(lastAuditRetentionSweep) > time.Hour {
+		lastAuditRetentionSweep = time.Now()
+		if days, derr := activityRepo.RetentionDays(); derr != nil {
+			log.Println("audit retention: read setting:", derr)
+		} else if days > 0 {
+			cutoff := time.Now().UTC().Add(-time.Duration(days) * 24 * time.Hour)
+			var pruned int64
+			for i := 0; i < 20; i++ {
+				n, perr := activityRepo.PruneAudit(cutoff, 5000)
+				if perr != nil {
+					log.Println("audit retention: prune:", perr)
+					break
+				}
+				pruned += n
+				if n < 5000 {
+					break
+				}
+			}
+			if pruned > 0 {
+				log.Printf("audit retention: pruned %d activity row(s) older than %d days", pruned, days)
+			}
 		}
 	}
 
@@ -412,9 +443,18 @@ func runSnapshotSchedule(ctx context.Context, schedRepo *repository.BackupSchedu
 		InstanceID: inst.ID, Name: snapName, ExternalRef: resp.ExternalRef, SizeBytes: resp.SizeBytes,
 		Note: "scheduled",
 	})
-	_, _ = repository.NewInstanceAuditRepository(dbCon).Append(repository.AuditInput{
-		InstanceID: inst.ID, Actor: "system", Action: "snapshot.create",
-		Detail: fmt.Sprintf("scheduled snapshot %q (ref=%s)", snapName, resp.ExternalRef),
+	meta, _ := json.Marshal(map[string]any{
+		"schema": 1, "trigger": "schedule", "schedule_id": s.ID,
+		"snapshot": snapName, "ref": resp.ExternalRef,
+	})
+	iid := inst.ID
+	_, _ = repository.NewActivityRepository(dbCon).Create(repository.ActivityInput{
+		Category: models.ActivityCategoryInstance,
+		Action:   "snapshot.create",
+		TargetID: &iid,
+		Message:  fmt.Sprintf("scheduled snapshot %q (ref=%s)", snapName, resp.ExternalRef),
+		Source:   models.ActivitySourceAutomation,
+		Metadata: string(meta),
 	})
 	pruneSnapshots(dbCon, ec, inst, s.KeepLastN, s.MaxAgeDays)
 	_ = schedRepo.MarkRan(s.ID, nextBackupRun(s.Cron))
@@ -466,7 +506,7 @@ func effectiveJobTimeout(job models.Automation) int {
 // RecoverExpired can close out. Whole-job retries advance the same row.
 func runJob(ctx context.Context, job models.Automation, lockToken string, dbCon *sql.DB,
 	instRepo *repository.InstanceRepository, nodeRepo *repository.NodeRepository,
-	automationRepo *repository.AutomationRepository, auditRepo *repository.InstanceAuditRepository,
+	automationRepo *repository.AutomationRepository, activityRepo *repository.ActivityRepository,
 ) {
 	// The claim is always released: success, failure, denial or cancellation.
 	defer func() { _ = automationRepo.ReleaseLock(job.ID, lockToken) }()
@@ -700,11 +740,21 @@ func runJob(ctx context.Context, job models.Automation, lockToken string, dbCon 
 		return
 	}
 
-	_, _ = auditRepo.Append(repository.AuditInput{
-		InstanceID: job.InstanceID, Actor: "system",
-		Action: "automation.run",
-		Detail: fmt.Sprintf("scheduled job %q fired (status=%s, exit=%d, attempt=%d/%d, %dms)",
+	meta, _ := json.Marshal(map[string]any{
+		"schema": 1, "trigger": "schedule", "job_id": job.ID, "run_id": runID,
+		"status": status, "exit_code": lastRes.ExitCode,
+		"attempt": attemptsRun, "max_attempts": maxAttempts,
+		"duration_ms": finished.Sub(runStart).Milliseconds(),
+	})
+	id := job.InstanceID
+	_, _ = activityRepo.Create(repository.ActivityInput{
+		Category: models.ActivityCategoryInstance,
+		Action:   "automation.run",
+		TargetID: &id,
+		Message: fmt.Sprintf("scheduled job %q fired (status=%s, exit=%d, attempt=%d/%d, %dms)",
 			job.Name, status, lastRes.ExitCode, attemptsRun, maxAttempts, finished.Sub(runStart).Milliseconds()),
+		Source:   models.ActivitySourceAutomation,
+		Metadata: string(meta),
 	})
 
 	// Re-arm next_run_at from the current row (not the claim snapshot) so an

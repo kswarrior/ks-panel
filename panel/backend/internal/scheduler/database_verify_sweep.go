@@ -139,6 +139,7 @@ func runAndRecordVerify(cronExpr string) {
 		Message:     "scheduled database verification failed on " + res.Engine + ": " + strings.Join(res.Issues, "; "),
 		IPAddress:   "127.0.0.1",
 		UserAgent:   "kspanel-scheduler",
+		Source:      models.ActivitySourceSystem,
 	}); aerr != nil {
 		log.Println("database verify sweep: activity failed:", aerr)
 	}
