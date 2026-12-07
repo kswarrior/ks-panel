@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -54,6 +55,7 @@ func ListInstanceDatabasesHandler(w http.ResponseWriter, r *http.Request) {
 	for engine := range instanceDBEngines {
 		engines = append(engines, engine)
 	}
+	sort.Strings(engines)
 	writeJSON(w, map[string]any{
 		"databases":  rows,
 		"engines":    engines,
