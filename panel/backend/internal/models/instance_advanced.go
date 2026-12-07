@@ -1,6 +1,9 @@
 package models
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // Instance advanced feature models: per-instance automation jobs and their
 // run history, snapshots, the instance audit log, and the cached live-state

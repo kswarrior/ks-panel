@@ -1,6 +1,9 @@
 package models
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // ActivityCategory is the broad bucket the Activity page groups by.
 type ActivityCategory string
@@ -32,6 +35,15 @@ const (
 	ActivityCategoryStack ActivityCategory = "stack"
 )
 
+// Audit event sources. A row's source answers "which surface produced this
+// event?" and is independent from the category (what was changed).
+const (
+	ActivitySourceDashboard  = "dashboard"
+	ActivitySourceAPI        = "api"
+	ActivitySourceSystem     = "system"
+	ActivitySourceAutomation = "automation"
+)
+
 // ActivityLog is one row of the admin audit timeline.
 //
 // UserID / UserIDValid model the "deleted user" case — a historically valid
@@ -49,5 +61,11 @@ type ActivityLog struct {
 	Message     string           `json:"message"`
 	IPAddress   string           `json:"ip_address"`
 	UserAgent   string           `json:"user_agent"`
-	CreatedAt   time.Time        `json:"created_at"`
+	// Source is dashboard / api / system / automation. Metadata is a small
+	// JSON object with structured, non-secret request context. Both are
+	// omitted from the response by the handler when the caller lacks
+	// AUDIT_VIEW_METADATA.
+	Source    string          `json:"source,omitempty"`
+	Metadata  json.RawMessage `json:"metadata,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
 }

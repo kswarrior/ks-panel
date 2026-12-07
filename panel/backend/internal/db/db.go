@@ -850,6 +850,44 @@ func RunMigrations(d Dialect, db *sql.DB) error {
 				return err
 			}
 			continue
+		case name == "086_audit_metadata.sql":
+			// Structured audit metadata + per-instance feed indexes, plus a
+			// one-way copy of legacy instance_audit rows into canonical
+			// activity_logs. The DDL is runtime-guarded (SQLite/MySQL cannot
+			// re-add columns/indexes on the every-launch replay); the body's
+			// INSERT ... WHERE NOT EXISTS is idempotent and must still run
+			// after the guards, so this case strips the DDL and execs the
+			// remaining copy instead of continuing past the whole file.
+			if err := guardedAddColumns(d, db, name, "activity_logs", []columnSpec{
+				{"source", "VARCHAR(32) NOT NULL DEFAULT 'dashboard'"},
+				{"metadata", "TEXT"},
+			}); err != nil {
+				return err
+			}
+			indexes := []struct{ name, columns string }{
+				{"activity_logs_instance_feed_idx", "category, target_id, created_at, id"},
+				{"activity_logs_instance_action_idx", "category, target_id, action, created_at"},
+				{"activity_logs_instance_actor_idx", "category, target_id, username, created_at"},
+				{"activity_logs_instance_source_idx", "category, target_id, source, created_at"},
+			}
+			for _, idx := range indexes {
+				if err := guardedCreateIndex(d, db, name, "activity_logs", idx.name, idx.columns); err != nil {
+					return err
+				}
+			}
+			body, rerr := readMigrationsFile(fsys, name)
+			if rerr != nil {
+				return rerr
+			}
+			body = stripAlterColumnLines(body, "activity_logs", "source")
+			body = stripAlterColumnLines(body, "activity_logs", "metadata")
+			for _, idx := range indexes {
+				body = stripCreateIndexLines(body, idx.name)
+			}
+			if err := execMigrationBody(d, db, name, body); err != nil {
+				return err
+			}
+			continue
 		case name == "065_tickets_attachments_sla_notify.sql":
 			// Ticket attachments + SLA sidecar + notification prefs. The
 			// CREATE TABLEs are IF NOT EXISTS on every dialect, but the
