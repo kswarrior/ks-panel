@@ -3,24 +3,67 @@ package handlers
 import (
 	"strings"
 	"testing"
+
+	"github.com/example/kspanel/internal/permissions"
 )
 
 func TestSanitizeInstancePermissions(t *testing.T) {
 	got, err := sanitizeInstancePermissions([]string{
-		" control.stop ", "control.console", "control.stop", "",
+		" USERS_VIEW ", permissions.InstancesControlKey, permissions.UsersViewKey, "",
+		permissions.InstancesStartKey, permissions.InstancesOwnKey,
 	})
 	if err != nil {
 		t.Fatalf("sanitize: %v", err)
 	}
-	if len(got) != 2 || got[0] != "control.console" || got[1] != "control.stop" {
-		t.Fatalf("sanitize = %v, want sorted unique keys", got)
+	want := []string{
+		permissions.InstancesControlKey,
+		permissions.InstancesOwnKey,
+		permissions.InstancesStartKey,
+		permissions.UsersViewKey,
 	}
-	if _, err := sanitizeInstancePermissions([]string{"control.console", "root.everything"}); err == nil {
-		t.Fatal("unknown permission must be rejected")
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("sanitize = %v, want sorted unique panel keys %v", got, want)
+	}
+	for _, key := range []string{"control.console", "user.read", "root.everything"} {
+		if _, err := sanitizeInstancePermissions([]string{permissions.UsersViewKey, key}); err == nil {
+			t.Fatalf("non-panel permission %q must be rejected", key)
+		}
 	}
 	empty, err := sanitizeInstancePermissions(nil)
 	if err != nil || empty == nil || len(empty) != 0 {
 		t.Fatalf("nil input = (%v,%v), want empty non-nil slice", empty, err)
+	}
+}
+
+func TestInstanceAccessAllowsPanelKeys(t *testing.T) {
+	unrestricted := instanceAccess{Allowed: true, Unrestricted: true}
+	if !unrestricted.allows(permissions.UsersViewKey) {
+		t.Fatal("unrestricted access must grant every key")
+	}
+	denied := instanceAccess{Allowed: false, Unrestricted: true}
+	if denied.allows(permissions.UsersViewKey) {
+		t.Fatal("denied access must not grant keys")
+	}
+	umbrella := instanceAccess{Allowed: true, Permissions: []string{permissions.ManageUsersKey}}
+	if !umbrella.allows(permissions.UsersViewKey) || !umbrella.allows(permissions.UsersDeleteKey) {
+		t.Fatal("area umbrella must imply its action keys")
+	}
+	if umbrella.allows(permissions.InstancesStartKey) {
+		t.Fatal("area umbrella must not grant another area")
+	}
+	control := instanceAccess{Allowed: true, Permissions: []string{permissions.InstancesControlKey}}
+	if !control.allows(permissions.InstancesStartKey) {
+		t.Fatal("INSTANCES_CONTROL must imply its sub-keys")
+	}
+	if control.allows(permissions.InstancesEditKey) {
+		t.Fatal("INSTANCES_CONTROL must not grant edit")
+	}
+	granular := instanceAccess{Allowed: true, Permissions: []string{permissions.InstancesStartKey}}
+	if !granular.allows(permissions.InstancesStartKey) {
+		t.Fatal("granular key must grant itself")
+	}
+	if granular.allows(permissions.InstancesStopKey) {
+		t.Fatal("granular key must not grant siblings")
 	}
 }
 
