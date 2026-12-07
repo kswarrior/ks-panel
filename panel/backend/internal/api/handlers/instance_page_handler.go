@@ -2946,18 +2946,13 @@ func ExecuteCustomPageActionHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "instance not found", http.StatusNotFound)
 		return
 	}
-	// Ownership scope: Own without All may only execute on own instances.
-	if uid, uerr := UserIDFromContext(r); uerr == nil && uid != 0 {
-		chk2 := permissions.NewChecker(con)
-		hasOwn, hasAll, serr := chk2.HasScope(uid, permissions.InstancesOwnKey, permissions.InstancesAllKey, permissions.ManageInstancesKey)
-		if serr != nil {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		if !hasAll && hasOwn && instance.OwnerID != uid {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
+	// Shared access resolver: owner / All / linked subuser / legacy global
+	// instance manager.
+	uid, _ := UserIDFromContext(r)
+	access, aerr := resolveInstanceAccess(con, instance, uid)
+	if aerr != nil || !access.Allowed {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
 	}
 	if suspended, until, _ := instanceRepo.IsInstanceSuspended(req.InstanceID); suspended {
 		msg := "instance is suspended indefinitely"

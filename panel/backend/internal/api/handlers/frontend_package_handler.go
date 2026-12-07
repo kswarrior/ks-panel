@@ -32,6 +32,14 @@ const (
 	frontendPackageTimeout     = 60 * time.Second
 )
 
+// isDupKeyErr reports a duplicate-key violation across SQLite
+// ("UNIQUE constraint failed"), MySQL ("Duplicate entry") and Postgres
+// ("duplicate key value violates unique constraint").
+func isDupKeyErr(err error) bool {
+	low := strings.ToLower(err.Error())
+	return strings.Contains(low, "duplicate") || strings.Contains(low, "unique")
+}
+
 // frontendPackageResponse is the shape returned to the frontend.
 type frontendPackageResponse struct {
 	ID           string `json:"id"`
