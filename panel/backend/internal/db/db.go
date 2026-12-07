@@ -888,6 +888,27 @@ func RunMigrations(d Dialect, db *sql.DB) error {
 				return err
 			}
 			continue
+		case name == "087_instance_metrics_history.sql":
+			// Bounded per-instance metrics history. CREATE TABLE IF NOT
+			// EXISTS is portable; the two indexes need runtime guards
+			// because MySQL has no CREATE INDEX IF NOT EXISTS and every
+			// migration re-runs on launch.
+			body, rerr := readMigrationsFile(fsys, name)
+			if rerr != nil {
+				return rerr
+			}
+			body = stripCreateIndexLines(body, "instance_metrics_history_inst_idx")
+			body = stripCreateIndexLines(body, "instance_metrics_history_retention_idx")
+			if err := execMigrationBody(d, db, name, body); err != nil {
+				return err
+			}
+			if err := guardedCreateIndex(d, db, name, "instance_metrics_history", "instance_metrics_history_inst_idx", "instance_id, recorded_at DESC"); err != nil {
+				return err
+			}
+			if err := guardedCreateIndex(d, db, name, "instance_metrics_history", "instance_metrics_history_retention_idx", "recorded_at"); err != nil {
+				return err
+			}
+			continue
 		case name == "065_tickets_attachments_sla_notify.sql":
 			// Ticket attachments + SLA sidecar + notification prefs. The
 			// CREATE TABLEs are IF NOT EXISTS on every dialect, but the
