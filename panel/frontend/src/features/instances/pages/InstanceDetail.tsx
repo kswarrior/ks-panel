@@ -106,6 +106,15 @@ export const InstancePanel: React.FC = () => {
 // EmptyState renders when the instance's spec exposes no pages at all —
 // templates start with an empty page list by design; operators import pages
 // from the Instance Pages library via the template/deploy editor.
+const NoPermissionState: React.FC<{ permission: string }> = ({ permission }) => (
+  <div className="ks-card ks-form-card rounded-xl text-center text-gray-400">
+    <p className="text-sm">You do not have access to this page.</p>
+    <p className="text-xs text-gray-500 mt-1">
+      Required instance permission: <code className="text-gray-300">{permission}</code>
+    </p>
+  </div>
+);
+
 const NoPagesState: React.FC<{ slug: string }> = ({ slug }) => (
   <div className="glass-card rounded-xl text-center text-gray-400 space-y-2">
     <p className="text-sm pt-2">This instance has no pages yet.</p>
@@ -127,6 +136,7 @@ export const InstanceDynamicPage: React.FC = () => {
   const instanceId = Number(id);
   const navigate = useNavigate();
   const { instance, loading, error } = useInstance(instanceId);
+  const access = useInstanceAccess(instanceId);
 
   if (loading) return <div className="glass-card rounded-xl flex items-center gap-4 animate-pulse"><div className="w-9 h-9 rounded-lg bg-neutral-800 shrink-0" /><div className="h-5 w-1/3 bg-neutral-800 rounded" /></div>;
   if (!instance || error) return (
@@ -150,6 +160,13 @@ export const InstanceDynamicPage: React.FC = () => {
   const spec = instance.config ? parseConfig(instance.config) : null;
   const slug = (wildcard ?? '').replace(/\/+$/, '');
   const effectiveSlug = slug === '' ? '.' : slug;
+
+  // Built-in pages map to an instance permission; while access is still
+  // loading we render the page and let the backend 403 surface naturally.
+  const requiredPageKey = instancePermissionForPageSlug(effectiveSlug);
+  if (requiredPageKey && access && !instanceAllows(access, requiredPageKey)) {
+    return <NoPermissionState permission={requiredPageKey} />;
+  }
 
   // SFTP card is a built-in page (not a custom spec.pages entry).
   // The masked dial params are safe for any instance viewer; the card itself
