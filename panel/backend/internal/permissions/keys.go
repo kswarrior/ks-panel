@@ -102,6 +102,13 @@ const (
 	// INSERT in db.go SeedCore.
 	ManagePanelUpdateKey = "MANAGE_PANEL_UPDATE"
 
+	// ManageFrontendPackagesKey gates the Frontend Packages admin page —
+	// operators install/activate/remove completely custom frontend packages
+	// (ZIP files containing a full React SPA) that replace the embedded
+	// default frontend at runtime. No rebuild/restart required. Admin gets it
+	// by default via the seed-all-permissions INSERT in db.go SeedCore.
+	ManageFrontendPackagesKey = "MANAGE_FRONTEND_PACKAGES"
+
 	// ManageNotificationsKey gates the powerful notification inbox — creating
 	// broadcast announcements, clearing another user's inbox, and the admin
 	// notification-ops surface. Every authenticated user can ALWAYS read +
@@ -471,6 +478,11 @@ var AreaGroups = []Group{
 	// Own/All scope: the update surface is a single global verb. Appended
 	// after Stacks so the positional indexes above are untouched.
 	{Label: "System", Umbrella: ManagePanelUpdateKey},
+	// Frontend Packages cluster: MANAGE_FRONTEND_PACKAGES is the umbrella for
+	// installing/activating/removing custom frontends. No CRUD verbs and no
+	// Own/All scope: the surface is a single global verb. Appended after System
+	// so the positional indexes above are untouched.
+	{Label: "Frontend Packages", Umbrella: ManageFrontendPackagesKey},
 }
 
 // AllGroups is the ordered slice of every regulatable area. It is the union of
