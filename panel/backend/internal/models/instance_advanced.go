@@ -281,17 +281,20 @@ type InstanceSnapshot struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
-// InstanceAuditRow is one entry in the per-instance audit feed. The panel
-// appends rows on lifecycle transitions (start/stop/destroy/snapshot/...)
-// so an operator can trace who did what when without spelunking the global
-// activity log.
+// InstanceAuditRow is one entry in the per-instance audit feed. Rows are
+// read from canonical activity_logs; Source/Metadata/IP/UserAgent are omitted
+// (or redacted) unless the caller holds AUDIT_VIEW_METADATA.
 type InstanceAuditRow struct {
-	ID         int64     `json:"id"`
-	InstanceID int64     `json:"instance_id"`
-	Actor      string    `json:"actor"`
-	Action     string    `json:"action"`
-	Detail     string    `json:"detail,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID         int64           `json:"id"`
+	InstanceID int64           `json:"instance_id"`
+	Actor      string          `json:"actor"`
+	Action     string          `json:"action"`
+	Detail     string          `json:"detail,omitempty"`
+	Source     string          `json:"source,omitempty"`
+	Metadata   json.RawMessage `json:"metadata,omitempty"`
+	IPAddress  string          `json:"ip_address,omitempty"`
+	UserAgent  string          `json:"user_agent,omitempty"`
+	CreatedAt  time.Time       `json:"created_at"`
 }
 
 // InstanceLiveState is the cached, most-recently-reported runtime state of an

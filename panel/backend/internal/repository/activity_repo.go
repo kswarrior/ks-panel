@@ -2,8 +2,11 @@ package repository
 
 import (
 	"database/sql"
+	"encoding/json"
 	"strings"
+	"time"
 
+	dbpkg "github.com/example/kspanel/internal/db"
 	"github.com/example/kspanel/internal/models"
 )
 
@@ -16,6 +19,10 @@ type ActivityRepository struct {
 
 func NewActivityRepository(db *sql.DB) *ActivityRepository {
 	return &ActivityRepository{db: db}
+}
+
+func (r *ActivityRepository) rebind(q string) string {
+	return dbpkg.Rebind(detectEngine(r.db), q)
 }
 
 // ActivityInput is the write-time payload. All fields except Category and
@@ -32,6 +39,12 @@ type ActivityInput struct {
 	Message     string
 	IPAddress   string
 	UserAgent   string
+	// Source is dashboard / api / system / automation. Empty values are
+	// normalized from the actor (user event → dashboard, no user → system).
+	Source string
+	// Metadata is a JSON object with small, non-secret structured context.
+	// Empty/invalid values are stored as "{}".
+	Metadata string
 }
 
 // Create appends a new audit row. Returns the assigned id so callers can
