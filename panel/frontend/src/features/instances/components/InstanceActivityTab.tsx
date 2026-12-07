@@ -77,7 +77,7 @@ const InstanceActivityTab: React.FC<{ instanceId: number }> = ({ instanceId }) =
   const [filters, setFilters] = useState<AuditFilters>({ ...EMPTY_FILTERS });
   const [ipDraft, setIpDraft] = useState('');
   const [page, setPage] = useState<InstanceAuditPage | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [expanded, setExpanded] = useState<number | null>(null);
