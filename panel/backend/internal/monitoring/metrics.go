@@ -99,7 +99,9 @@ func decodeObject(raw string) (map[string]any, bool) {
 		return nil, false
 	}
 	var obj map[string]any
-	if err := json.Unmarshal([]byte(raw), &obj); err != nil || obj == nil {
+	dec := json.NewDecoder(strings.NewReader(raw))
+	dec.UseNumber() // keep 64-bit byte counters exact (>2^53 would lose precision as float64)
+	if err := dec.Decode(&obj); err != nil || obj == nil {
 		return nil, false
 	}
 	return obj, true
