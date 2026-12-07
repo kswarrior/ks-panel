@@ -1530,6 +1530,16 @@ export async function deletePanelUpdateWindow(id: number): Promise<void> {
   await client.delete(`/api/system/update-windows/${id}`);
 }
 
+export async function toggleAllPanelUpdateWindows(enabled: boolean): Promise<{ enabled: boolean }> {
+  const res = await client.put<{ enabled: boolean }>('/api/system/update-windows/toggle-all', { enabled });
+  return res.data;
+}
+
+export async function toggleAllFleetUpdateWindows(enabled: boolean): Promise<{ enabled: boolean }> {
+  const res = await client.put<{ enabled: boolean }>('/api/nodes/update-windows/toggle-all', { enabled });
+  return res.data;
+}
+
 // Fleet surface (MANAGE_NODES view/edit): cron schedules that run the
 // rolling update over every node inside a maintenance window.
 export async function listFleetUpdateWindows(): Promise<UpdateWindow[]> {
