@@ -94,7 +94,7 @@ func TestInstanceUserRepositoryLifecycle(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 	perms, _, _ = repo.Permissions(10, 2)
-	if len(perms) != 1 || perms[0] != "user.read" {
+	if len(perms) != 1 || perms[0] != "users.read" {
 		t.Fatalf("updated permissions = %v", perms)
 	}
 	if n, err := repo.Count(10); err != nil || n != 1 {
