@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { getMetrics, getMetricsHistory } from '@/features/instances/api/instanceAdvanced';
-import type { MetricsSnapshot } from '@/shared/types/instanceAdvanced';
+import type { MetricsSnapshot } from '@/features/instances/types/instanceAdvanced';
 
 // num coerces a metrics blob field to a finite non-negative number or null.
 export function metricsNum(v: unknown): number | null {

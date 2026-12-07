@@ -251,7 +251,27 @@ export interface MetricsSnapshot {
   net_tx?: number;
   net_in?: number;
   net_out?: number;
+  net_rx_rate?: number;
+  net_tx_rate?: number;
+  net_rate_available?: boolean;
+  net_counter_reset?: boolean;
+  net_interface_changed?: boolean;
+  net_scope?: string;
+  metrics_scope?: string;
+  net_interfaces?: Array<{ name?: string; rx?: number; tx?: number; virtual?: boolean }>;
+  unsupported?: string[];
   load1?: number;
   uptime?: number;
   [k: string]: unknown;
+}
+
+export interface MetricsHistoryPoint extends MetricsSnapshot {
+  t: number;
+}
+
+export interface MetricsHistoryResponse {
+  points: MetricsHistoryPoint[];
+  window_minutes: number;
+  retention_minutes: number;
+  sample_seconds: number;
 }
