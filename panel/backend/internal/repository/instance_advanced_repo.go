@@ -88,6 +88,10 @@ func NewInstanceAuditRepository(db *sql.DB) *InstanceAuditRepository {
 	return &InstanceAuditRepository{db: db}
 }
 
+func (r *InstanceAuditRepository) rebind(q string) string {
+	return dbpkg.Rebind(detectEngine(r.db), q)
+}
+
 // AuditInput was the legacy instance_audit writer. It is intentionally gone:
 // audit writes now go through ActivityRepository so the per-instance feed and
 // the global Activity page share one canonical, queryable store.

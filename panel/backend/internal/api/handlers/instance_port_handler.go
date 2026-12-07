@@ -125,8 +125,8 @@ func ListPortsHandler(w http.ResponseWriter, r *http.Request) {
 // PUT /api/instances/{id}/ports  body {ports: [{host,container,protocol,ip}]}
 // Validates 1-65535, protocol tcp/udp, ip optional net.ParseIP, rejects
 // duplicates host+ip+protocol. Persists to DB, then calls edge UpdatePorts
-// when the instance is live (status running). Audited via RecordActivity +
-// instance_audit.
+// when the instance is live (status running). Audited through the canonical
+// activity_logs row written by RecordActivity.
 func UpdatePortsHandler(w http.ResponseWriter, r *http.Request) {
 	// Self-sufficient builtin like ListPortsHandler: no spec.pages gate.
 	// Write permission already ran in middleware (ActionEdit umbrella).

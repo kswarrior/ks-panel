@@ -48,12 +48,12 @@ const (
 	// ASSIGN_THEMES        – bind a theme to a page or an area (the "Apply to"
 	//   action on the Themes page); can be granted without EDIT/CREATE so a
 	//   moderator can pick from the available pool without authoring rights.
-	UseLocalThemesKey    = "USE_LOCAL_THEMES"
-	CreateLocalThemesKey = "CREATE_LOCAL_THEMES"
-	UseGlobalThemesKey   = "USE_GLOBAL_THEMES"
+	UseLocalThemesKey     = "USE_LOCAL_THEMES"
+	CreateLocalThemesKey  = "CREATE_LOCAL_THEMES"
+	UseGlobalThemesKey    = "USE_GLOBAL_THEMES"
 	CreateGlobalThemesKey = "CREATE_GLOBAL_THEMES"
-	EditThemesKey        = "EDIT_THEMES"
-	AssignThemesKey      = "ASSIGN_THEMES"
+	EditThemesKey         = "EDIT_THEMES"
+	AssignThemesKey       = "ASSIGN_THEMES"
 	// ManageModsKey gates the Mods admin page. Mods are extensible add-on
 	// packages (extra pages, tools, integrations…) that an admin uploads and
 	// then activates. Activation is gated by an explicit per-requested-
@@ -64,22 +64,22 @@ const (
 	// edit / activate lifecycle.
 	ManageModsKey = "MANAGE_MODS"
 
-// ManageApplicationsKey gates the Applications admin page. Applications
-// are admin-curated bot / service templates (Discord, WhatsApp, custom…)
-// that users install under their own account. Activation is gated by an
-// explicit per-capability grant: an application declares what resources
-// it needs (network access, file storage, outbound http, ...) and the
-// panel refuses to flip active=1 until the admin has approved every
-// requested capability.
-ManageApplicationsKey = "MANAGE_APPLICATIONS"
+	// ManageApplicationsKey gates the Applications admin page. Applications
+	// are admin-curated bot / service templates (Discord, WhatsApp, custom…)
+	// that users install under their own account. Activation is gated by an
+	// explicit per-capability grant: an application declares what resources
+	// it needs (network access, file storage, outbound http, ...) and the
+	// panel refuses to flip active=1 until the admin has approved every
+	// requested capability.
+	ManageApplicationsKey = "MANAGE_APPLICATIONS"
 
-// ManageStacksKey gates the Stacks admin page. Stacks are admin-uploaded
-// full-stack isolated apps (dashboards, tools, trackers — one stack is one
-// item like one mod is one item in Mods). Activation is gated by an
-// explicit per-capability grant, mirroring Mods/Applications: the panel
-// refuses to flip active=1 until the admin has approved every requested
-// capability.
-ManageStacksKey = "MANAGE_STACKS"
+	// ManageStacksKey gates the Stacks admin page. Stacks are admin-uploaded
+	// full-stack isolated apps (dashboards, tools, trackers — one stack is one
+	// item like one mod is one item in Mods). Activation is gated by an
+	// explicit per-capability grant, mirroring Mods/Applications: the panel
+	// refuses to flip active=1 until the admin has approved every requested
+	// capability.
+	ManageStacksKey = "MANAGE_STACKS"
 
 	// ManageTicketsKey gates the Tickets support system. Tickets are user-
 	// opened requests (general, billing, technical, feature, bug, abuse)
@@ -149,31 +149,31 @@ ManageStacksKey = "MANAGE_STACKS"
 	// frontend Permissions block driven from one source of truth.
 	// ----------------------------------------------------------------------
 
-	UsersViewKey    = "USERS_VIEW"
-	UsersCreateKey  = "USERS_CREATE"
-	UsersEditKey    = "USERS_EDIT"
-	UsersDeleteKey  = "USERS_DELETE"
+	UsersViewKey   = "USERS_VIEW"
+	UsersCreateKey = "USERS_CREATE"
+	UsersEditKey   = "USERS_EDIT"
+	UsersDeleteKey = "USERS_DELETE"
 
-	RolesViewKey    = "ROLES_VIEW"
-	RolesCreateKey  = "ROLES_CREATE"
-	RolesEditKey    = "ROLES_EDIT"
-	RolesDeleteKey  = "ROLES_DELETE"
+	RolesViewKey   = "ROLES_VIEW"
+	RolesCreateKey = "ROLES_CREATE"
+	RolesEditKey   = "ROLES_EDIT"
+	RolesDeleteKey = "ROLES_DELETE"
 
-	NodesViewKey    = "NODES_VIEW"
-	NodesCreateKey  = "NODES_CREATE"
-	NodesEditKey    = "NODES_EDIT"
-	NodesDeleteKey  = "NODES_DELETE"
+	NodesViewKey   = "NODES_VIEW"
+	NodesCreateKey = "NODES_CREATE"
+	NodesEditKey   = "NODES_EDIT"
+	NodesDeleteKey = "NODES_DELETE"
 
 	TemplatesViewKey   = "TEMPLATES_VIEW"
 	TemplatesCreateKey = "TEMPLATES_CREATE"
 	TemplatesEditKey   = "TEMPLATES_EDIT"
-	TemplatesDeleteKey  = "TEMPLATES_DELETE"
+	TemplatesDeleteKey = "TEMPLATES_DELETE"
 
-	InstancesViewKey   = "INSTANCES_VIEW"
-	InstancesCreateKey = "INSTANCES_CREATE"
-	InstancesEditKey   = "INSTANCES_EDIT"    // edit config (spec, identity, ports, env, SFTP)
+	InstancesViewKey    = "INSTANCES_VIEW"
+	InstancesCreateKey  = "INSTANCES_CREATE"
+	InstancesEditKey    = "INSTANCES_EDIT"    // edit config (spec, identity, ports, env, SFTP)
 	InstancesControlKey = "INSTANCES_CONTROL" // power control (start / stop / restart / kill / reinstall / suspend)
-	InstancesDeleteKey = "INSTANCES_DELETE"
+	InstancesDeleteKey  = "INSTANCES_DELETE"
 
 	// AuditViewMetadataKey additionally reveals actor IP / user-agent / the
 	// structured metadata object on audit rows. Base audit view stays behind
@@ -189,12 +189,12 @@ ManageStacksKey = "MANAGE_STACKS"
 	// restart/kill/reinstall/suspend. INSTANCES_SUSPEND gates BOTH the
 	// /suspend and /unsuspend routes (one suspend verb, like Own/All pairs).
 	// ----------------------------------------------------------------------
-	InstancesStartKey    = "INSTANCES_START"    // start a stopped instance
-	InstancesStopKey     = "INSTANCES_STOP"     // graceful stop a running instance
-	InstancesRestartKey  = "INSTANCES_RESTART"  // restart a running instance
-	InstancesKillKey     = "INSTANCES_KILL"     // force-stop (kill, skips graceful shutdown)
+	InstancesStartKey     = "INSTANCES_START"     // start a stopped instance
+	InstancesStopKey      = "INSTANCES_STOP"      // graceful stop a running instance
+	InstancesRestartKey   = "INSTANCES_RESTART"   // restart a running instance
+	InstancesKillKey      = "INSTANCES_KILL"      // force-stop (kill, skips graceful shutdown)
 	InstancesReinstallKey = "INSTANCES_REINSTALL" // wipe + redeploy from stored spec
-	InstancesSuspendKey  = "INSTANCES_SUSPEND"  // suspend + unsuspend an instance
+	InstancesSuspendKey   = "INSTANCES_SUSPEND"   // suspend + unsuspend an instance
 
 	ApiKeysViewKey   = "API_KEYS_VIEW"
 	ApiKeysCreateKey = "API_KEYS_CREATE"
@@ -206,15 +206,15 @@ ManageStacksKey = "MANAGE_STACKS"
 	ModsEditKey   = "MODS_EDIT" // upload / edit / activate / grants
 	ModsDeleteKey = "MODS_DELETE"
 
-ApplicationsViewKey   = "APPLICATIONS_VIEW"
-ApplicationsCreateKey = "APPLICATIONS_CREATE"
-ApplicationsEditKey   = "APPLICATIONS_EDIT"
-ApplicationsDeleteKey = "APPLICATIONS_DELETE"
+	ApplicationsViewKey   = "APPLICATIONS_VIEW"
+	ApplicationsCreateKey = "APPLICATIONS_CREATE"
+	ApplicationsEditKey   = "APPLICATIONS_EDIT"
+	ApplicationsDeleteKey = "APPLICATIONS_DELETE"
 
-StacksViewKey   = "STACKS_VIEW"
-StacksCreateKey = "STACKS_CREATE"
-StacksEditKey   = "STACKS_EDIT"
-StacksDeleteKey = "STACKS_DELETE"
+	StacksViewKey   = "STACKS_VIEW"
+	StacksCreateKey = "STACKS_CREATE"
+	StacksEditKey   = "STACKS_EDIT"
+	StacksDeleteKey = "STACKS_DELETE"
 
 	InstancePagesViewKey   = "INSTANCE_PAGES_VIEW"
 	InstancePagesCreateKey = "INSTANCE_PAGES_CREATE"
@@ -231,8 +231,8 @@ StacksDeleteKey = "STACKS_DELETE"
 	NotificationsEditKey   = "NOTIFICATIONS_EDIT"
 	NotificationsDeleteKey = "NOTIFICATIONS_DELETE"
 
-	SettingsViewKey  = "SETTINGS_VIEW"
-	SettingsEditKey  = "SETTINGS_EDIT"
+	SettingsViewKey = "SETTINGS_VIEW"
+	SettingsEditKey = "SETTINGS_EDIT"
 
 	// ----------------------------------------------------------------------
 	// Account / profile customization sub-capabilities. VIEW_ACCOUNT is the
@@ -244,11 +244,11 @@ StacksDeleteKey = "STACKS_DELETE"
 	// can be limited to, e.g., just uploading an avatar without touching the
 	// about-me text or accent colour. The umbrella VIEW_ACCOUNT implies all
 	// of them so existing seeded roles still get full customization.
-	AccountEditBannerKey      = "ACCOUNT_EDIT_BANNER"      // upload / replace / remove the profile banner image
-	AccountEditAboutKey       = "ACCOUNT_EDIT_ABOUT"       // edit the "about me" bio + display name + pronouns
-	AccountEditAccentKey      = "ACCOUNT_EDIT_ACCENT"      // change the profile accent colour (also used by banner fallback)
+	AccountEditBannerKey      = "ACCOUNT_EDIT_BANNER"       // upload / replace / remove the profile banner image
+	AccountEditAboutKey       = "ACCOUNT_EDIT_ABOUT"        // edit the "about me" bio + display name + pronouns
+	AccountEditAccentKey      = "ACCOUNT_EDIT_ACCENT"       // change the profile accent colour (also used by banner fallback)
 	AccountUseAvatarSymbolKey = "ACCOUNT_USE_AVATAR_SYMBOL" // pick a default avatar symbol when no uploaded picture
-	AccountUploadAvatarKey    = "ACCOUNT_UPLOAD_AVATAR"    // upload / replace / remove the avatar image
+	AccountUploadAvatarKey    = "ACCOUNT_UPLOAD_AVATAR"     // upload / replace / remove the avatar image
 
 	// ----------------------------------------------------------------------
 	// Ownership-scope keys — Own vs All per area.
@@ -319,11 +319,11 @@ StacksDeleteKey = "STACKS_DELETE"
 type Action string
 
 const (
-	ActionView   Action = "VIEW"
-	ActionCreate Action = "CREATE"
-	ActionEdit   Action = "EDIT"
+	ActionView    Action = "VIEW"
+	ActionCreate  Action = "CREATE"
+	ActionEdit    Action = "EDIT"
 	ActionControl Action = "CONTROL"
-	ActionDelete Action = "DELETE"
+	ActionDelete  Action = "DELETE"
 )
 
 // AllActions is the canonical order the Roles form renders sub-permissions in.
@@ -427,7 +427,7 @@ var AreaGroups = []Group{
 	// long-standing meanings documented at the top of this file intact.
 	{Label: "Themes", Umbrella: ManageThemesKey, Keys: map[Action]string{
 		ActionCreate: CreateGlobalThemesKey, // publish global themes
-		ActionEdit:   EditThemesKey,        // rename / re-spec themes
+		ActionEdit:   EditThemesKey,         // rename / re-spec themes
 	}, ExtraKeys: []string{
 		UseLocalThemesKey,
 		CreateLocalThemesKey,
@@ -565,4 +565,3 @@ func (g Group) KeysForControlSubKey(subKey string) []string {
 	}
 	return out
 }
-

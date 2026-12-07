@@ -124,12 +124,12 @@ func ListInstanceAuditHandler(w http.ResponseWriter, r *http.Request) {
 		next = encodeAuditCursor(page.NextCreatedAt, page.NextID)
 	}
 	writeJSON(w, struct {
-		Rows            []models.InstanceAuditRow   `json:"rows"`
-		NextCursor      string                      `json:"next_cursor,omitempty"`
-		HasMore         bool                        `json:"has_more"`
-		Total           int64                       `json:"total"`
+		Rows            []models.InstanceAuditRow      `json:"rows"`
+		NextCursor      string                         `json:"next_cursor,omitempty"`
+		HasMore         bool                           `json:"has_more"`
+		Total           int64                          `json:"total"`
 		Facets          repository.InstanceAuditFacets `json:"facets"`
-		CanViewMetadata bool                        `json:"can_view_metadata"`
+		CanViewMetadata bool                           `json:"can_view_metadata"`
 	}{
 		Rows: page.Rows, NextCursor: next, HasMore: page.HasMore,
 		Total: page.Total, Facets: page.Facets, CanViewMetadata: canViewMetadata,
