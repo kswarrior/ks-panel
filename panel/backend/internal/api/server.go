@@ -1038,6 +1038,8 @@ func NewRouter() http.Handler {
 		// Activity feed — now strictly permission-gated (permission is King).
 		// No longer open to any authenticated user; requires ACCESS_ADMIN_PANEL.
 		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Get("/api/activity", handlers.ListActivityHandler)
+		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Get("/api/activity/retention", handlers.ActivityRetentionHandler)
+		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Put("/api/activity/retention", handlers.ActivityRetentionHandler)
 
 		// Database page (ACCESS_ADMIN_PANEL). The GET is the read-only
 		// SQLite-flavoured inspector; the two POSTs drive the admin

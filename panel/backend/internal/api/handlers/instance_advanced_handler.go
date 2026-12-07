@@ -96,19 +96,10 @@ func loadInstNode(w http.ResponseWriter, r *http.Request) (inst *models.Instance
 	return inst, edge.New(*node, token), name, true
 }
 
-// auditInst writes a per-instance audit row + a global activity row. Used by
-// every mutating instance_advanced endpoint so the per-instance Audit page
-// mirrors the global feed.
+// auditInst writes the canonical activity_logs row for a per-instance
+// mutation. The instance Activity tab and the global Activity page both read
+// that table, so there is no second legacy write to keep in sync.
 func auditInst(r *http.Request, instanceID int64, action, detail string) {
-	con, err := repository.OpenDB()
-	if err != nil {
-		return
-	}
-	defer con.Close()
-	repository.NewInstanceAuditRepository(con).Append(repository.AuditInput{
-		InstanceID: instanceID, Actor: auditActor(r), Action: action, Detail: detail,
-	})
-	_ = auditActor
 	RecordActivity(r, repository.ActivityInput{
 		Category: models.ActivityCategoryInstance, Action: action,
 		TargetID: &instanceID, Message: detail,
