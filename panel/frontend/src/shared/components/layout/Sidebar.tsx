@@ -293,7 +293,9 @@ const adminSubItems: SubItem[] = [
   { to: '/applications', label: 'Applications', permission: PermissionKey.MANAGE_APPLICATIONS, icon: 'Applications' },
   { to: '/stacks', label: 'Stacks', permission: PermissionKey.MANAGE_STACKS, icon: 'Stacks' },
   { to: '/themes', label: 'Themes', permission: PermissionKey.MANAGE_THEMES, icon: 'Themes' },
-  { to: '/instances', label: 'All Instances', permission: PermissionKey.MANAGE_INSTANCES, icon: 'Instances' },
+  // Visible to every signed-in user: the list is filtered to owned and
+  // linked instances for users without fleet-wide instance permissions.
+  { to: '/instances', label: 'Instances', permission: '', icon: 'Instances' },
 ];
 
 const Sidebar: React.FC<SidebarProps> = ({ open, onClose, collapsed, setCollapsed }) => {

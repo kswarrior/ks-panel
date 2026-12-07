@@ -138,9 +138,7 @@ const Router: React.FC = () => (
         path="/instances"
         element={
           <RequireAuth>
-            <RequirePermission permission={PermissionKey.MANAGE_INSTANCES}>
-              <Instances />
-             </RequirePermission>
+            <Instances />
           </RequireAuth>
         }
       />
@@ -164,16 +162,14 @@ const Router: React.FC = () => (
           </RequireAuth>
         }
       />
-      {/* Instance panel (top-level) — visible to any user with instance view permission.
-          When you're inside an instance, the global sidebar opens its
-          "Instances" group and reveals this entry. */}
+      {/* Instance panel (top-level) — reachable by owners and linked
+          sub-users. Per-instance access is enforced by the backend and
+          reflected in the UI via the instance access context. */}
       <Route
         path="/instances/:id/*"
         element={
           <RequireAuth>
-            <RequirePermission permission={PermissionKey.MANAGE_INSTANCES}>
-              <InstancePanel />
-             </RequirePermission>
+            <InstancePanel />
           </RequireAuth>
         }
       >
