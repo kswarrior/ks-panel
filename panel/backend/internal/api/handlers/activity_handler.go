@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/example/kspanel/internal/permissions"
 	"github.com/example/kspanel/internal/repository"
 )
 
@@ -25,6 +26,7 @@ func ListActivityHandler(w http.ResponseWriter, r *http.Request) {
 	repo := repository.NewActivityRepository(con)
 	filter := repository.ListFilter{
 		Category: r.URL.Query().Get("category"),
+		Source:   r.URL.Query().Get("source"),
 	}
 	// Allow non-admins (no ACCESS_ADMIN_PANEL) to view *their own* audit
 	// timeline by injecting their user_id filter. Admin users see every
@@ -50,6 +52,15 @@ func ListActivityHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
 	}
+	// IP / user-agent / structured metadata are sensitive; strip them from
+	// the global feed for everyone without AUDIT_VIEW_METADATA.
+	if !hasPermissionKey(con, r, permissions.AuditViewMetadataKey) {
+		for i := range rows {
+			rows[i].IPAddress = ""
+			rows[i].UserAgent = ""
+			rows[i].Metadata = nil
+		}
+	}
 	writeJSON(w, rows)
 }
 
@@ -57,6 +68,12 @@ func ListActivityHandler(w http.ResponseWriter, r *http.Request) {
 // permission key. The Activity page uses this to decide whether to show
 // every user's activity or only the caller's own.
 func hasAdminAccess(con *sql.DB, r *http.Request) bool {
+	return hasPermissionKey(con, r, permissions.AccessAdminPanelKey)
+}
+
+// hasPermissionKey answers one permission question from the caller's role
+// without constructing a full checker.
+func hasPermissionKey(con *sql.DB, r *http.Request, key string) bool {
 	uid, err := UserIDFromContext(r)
 	if err != nil {
 		return false
@@ -66,7 +83,7 @@ func hasAdminAccess(con *sql.DB, r *http.Request) bool {
 		return false
 	}
 	for _, p := range perms {
-		if p == "ACCESS_ADMIN_PANEL" {
+		if p == key {
 			return true
 		}
 	}
