@@ -43,6 +43,7 @@ export const InstancePanel: React.FC = () => {
   const { id } = useParams();
   const instanceId = Number(id);
   const { instance, loading } = useInstance(instanceId);
+  const access = useInstanceAccess(instanceId);
   const navigate = useNavigate();
   // Host-origin pages (markdown/blocks render inside the SPA, not an iframe)
   // request navigation through the sdk.navigate() → 'ks-navigate' window
@@ -76,7 +77,7 @@ export const InstancePanel: React.FC = () => {
   // made in the deploy form) instead of the live template's pages. Passing
   // null when the instance hasn't loaded yet keeps the sidebar empty until
   // we know what to show — better than flashing the wrong tabs.
-  useInstanceNavSync(instanceId, spec, loading);
+  useInstanceNavSync(instanceId, spec, loading, access);
 
   // Stable context for the mod slot — a new object every render would bust
   // the memoised <Slot /> and re-render every mounted mod component.

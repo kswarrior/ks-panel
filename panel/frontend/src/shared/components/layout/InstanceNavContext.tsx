@@ -1,6 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useLocation, matchPath } from 'react-router-dom';
 import { resolveInstanceNav, ResolvedNavEntry } from '@/shared/utils/instancePages';
+import {
+  instanceAllows,
+  instancePermissionForPageSlug,
+  type InstanceAccess,
+} from '@/features/instances/utils/instancePermissions';
 
 // InstanceNavContext carries the resolved sidebar nav for the currently
 // active /instances/:id/ route. The Sidebar is mounted far up the tree so
@@ -25,13 +30,20 @@ interface InstanceNavContextValue {
   nav: ResolvedNavEntry[];
   instanceId: number | null;
   loading: boolean;
-  setActiveInstance: (id: number | null, spec: Record<string, any> | null, loading?: boolean) => void;
+  access: InstanceAccess | null;
+  setActiveInstance: (
+    id: number | null,
+    spec: Record<string, any> | null,
+    loading?: boolean,
+    access?: InstanceAccess | null,
+  ) => void;
 }
 
 const Ctx = createContext<InstanceNavContextValue>({
   nav: [],
   instanceId: null,
   loading: false,
+  access: null,
   setActiveInstance: () => {},
 });
 
@@ -39,6 +51,7 @@ export const InstanceNavProvider: React.FC<{ children: React.ReactNode }> = ({ c
   const [instanceId, setInstanceId] = useState<number | null>(null);
   const [spec, setSpec] = useState<Record<string, any> | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
+  const [access, setAccess] = useState<InstanceAccess | null>(null);
 
   // setActiveInstance must be referentially stable: it's a dependency of the
   // useInstanceNavSync effect and the provider re-renders whenever the spec
@@ -46,19 +59,35 @@ export const InstanceNavProvider: React.FC<{ children: React.ReactNode }> = ({ c
   // effects on every provider render, which — combined with a freshly-parsed
   // spec object — drove an infinite render loop ("Too many re-renders") that
   // blanked the whole app the moment an instance's pages loaded.
-  const setActiveInstance = useCallback((id: number | null, s: Record<string, any> | null, isLoading?: boolean) => {
-    setInstanceId(id);
-    setSpec(s);
-    if (typeof isLoading === 'boolean') setLoading(isLoading);
-  }, []);
+  const setActiveInstance = useCallback(
+    (
+      id: number | null,
+      s: Record<string, any> | null,
+      isLoading?: boolean,
+      nextAccess?: InstanceAccess | null,
+    ) => {
+      setInstanceId(id);
+      setSpec(s);
+      if (typeof isLoading === 'boolean') setLoading(isLoading);
+      setAccess(nextAccess ?? null);
+    },
+    [],
+  );
 
   const nav = useMemo<ResolvedNavEntry[]>(() => {
     if (instanceId == null) return [];
-    return resolveInstanceNav(spec);
-  }, [instanceId, spec]);
+    const entries = resolveInstanceNav(spec);
+    // While access is still loading show every configured page (avoids an
+    // empty tab bar flash); once it resolves hide pages the caller can't use.
+    if (!access) return entries;
+    return entries.filter((entry) => {
+      const key = instancePermissionForPageSlug(entry.to);
+      return !key || instanceAllows(access, key);
+    });
+  }, [instanceId, spec, access]);
 
   return (
-    <Ctx.Provider value={{ nav, instanceId, loading, setActiveInstance }}>
+    <Ctx.Provider value={{ nav, instanceId, loading, access, setActiveInstance }}>
       {children}
     </Ctx.Provider>
   );
@@ -78,12 +107,18 @@ export const useInstanceNavSync = (
   instanceId: number | null,
   spec: Record<string, any> | null,
   loading: boolean = false,
+  access: InstanceAccess | null = null,
 ): void => {
   const { setActiveInstance } = useContext(Ctx);
   const location = useLocation();
   useEffect(() => {
     const m = matchPath('/instances/:id/*', location.pathname);
     const activeId = m && instanceId != null ? instanceId : null;
-    setActiveInstance(activeId, activeId != null ? spec : null, activeId != null ? loading : false);
-  }, [location.pathname, instanceId, spec, loading, setActiveInstance]);
+    setActiveInstance(
+      activeId,
+      activeId != null ? spec : null,
+      activeId != null ? loading : false,
+      activeId != null ? access : null,
+    );
+  }, [location.pathname, instanceId, spec, loading, access, setActiveInstance]);
 };
