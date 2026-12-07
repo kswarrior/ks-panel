@@ -430,6 +430,9 @@ func EnrichMetricsWithDiskQuota(metricsJSON, configJSON string) string {
 	if err := json.Unmarshal([]byte(metricsJSON), &m); err != nil || m == nil {
 		return metricsJSON
 	}
+	if metricFieldUnsupported(m, "disk_total") {
+		return metricsJSON
+	}
 	m["disk_total"] = quota
 	if b, err := json.Marshal(m); err == nil {
 		return string(b)
@@ -454,9 +457,29 @@ func EnrichMetricsWithDiskQuotaFallback(metricsJSON, configJSON, templateSpecJSO
 	if err := json.Unmarshal([]byte(metricsJSON), &m); err != nil || m == nil {
 		return metricsJSON
 	}
+	if metricFieldUnsupported(m, "disk_total") {
+		return metricsJSON
+	}
 	m["disk_total"] = quota
 	if b, err := json.Marshal(m); err == nil {
 		return string(b)
 	}
 	return metricsJSON
+}
+
+// metricFieldUnsupported reports whether the driver's metrics blob explicitly
+// says it cannot produce field (KVM/host fallbacks). Enrichment must not add a
+// quota value that would contradict that contract and make the UI look like it
+// has real disk data when it does not.
+func metricFieldUnsupported(m map[string]any, field string) bool {
+	list, ok := m["unsupported"].([]any)
+	if !ok {
+		return false
+	}
+	for _, item := range list {
+		if s, ok := item.(string); ok && s == field {
+			return true
+		}
+	}
+	return false
 }
