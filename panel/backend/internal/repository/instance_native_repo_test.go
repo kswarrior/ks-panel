@@ -90,7 +90,7 @@ func TestInstanceUserRepositoryLifecycle(t *testing.T) {
 		t.Fatalf("owner must not be linked: linked=%v err=%v", linked, err)
 	}
 
-	if err := repo.UpdatePermissions(10, 2, []string{"user.read"}); err != nil {
+	if err := repo.UpdatePermissions(10, 2, []string{"users.read"}); err != nil {
 		t.Fatalf("update: %v", err)
 	}
 	perms, _, _ = repo.Permissions(10, 2)
