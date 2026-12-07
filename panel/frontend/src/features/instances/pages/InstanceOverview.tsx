@@ -34,6 +34,8 @@ import { Sparkline, fmtBytes, fmtPct } from '@/features/system/components/System
 import { monitoringThresholds } from '../utils/monitoringThresholds';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { PermissionKey, hasPermissionAny } from '@/shared/types/permissions';
+import { useInstanceAccess } from '@/features/instances/hooks/useInstanceAccess';
+import { instanceAllows } from '@/features/instances/utils/instancePermissions';
 import { useConfirm } from '@/shared/stores/confirmStore';
 import ErrorBoundary from '@/shared/components/ui/ErrorBoundary';
 import ErrorState from '@/shared/components/ui/ErrorState';
@@ -174,31 +176,21 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
   const [powerBusy, setPowerBusy] = useState<'start' | 'stop' | 'restart' | 'kill' | null>(null);
   const [powerErr, setPowerErr] = useState('');
 
-  const canControl = hasPermissionAny(
-    permissions,
-    PermissionKey.MANAGE_INSTANCES,
-    PermissionKey.INSTANCES_CONTROL,
-    PermissionKey.INSTANCES_START,
-    PermissionKey.INSTANCES_STOP,
-    PermissionKey.INSTANCES_RESTART,
-    PermissionKey.INSTANCES_KILL,
-    PermissionKey.INSTANCES_REINSTALL,
-    PermissionKey.INSTANCES_SUSPEND,
-  );
-  // Reinstall rides on its own sub-key (CONTROL implies it for legacy roles).
-  const canReinstall = hasPermissionAny(
-    permissions,
-    PermissionKey.MANAGE_INSTANCES,
-    PermissionKey.INSTANCES_CONTROL,
-    PermissionKey.INSTANCES_REINSTALL,
-  );
-  // EDIT covers config-only mutations (rename, advanced config editor).
-  // DELETE covers destroy. CONTROL covers power/lifecycle (reinstall).
-  const canEdit = hasPermissionAny(
-    permissions,
-    PermissionKey.MANAGE_INSTANCES,
-    PermissionKey.INSTANCES_EDIT,
-  );
+  // Instance-scoped permissions: sub-users get exactly the dot keys their
+  // per-instance role grants, while owners/global admins are unrestricted.
+  const canControl =
+    instanceAllows(access, 'control.console') ||
+    instanceAllows(access, 'control.start') ||
+    instanceAllows(access, 'control.stop') ||
+    instanceAllows(access, 'control.restart') ||
+    instanceAllows(access, 'control.kill') ||
+    instanceAllows(access, 'control.reinstall') ||
+    instanceAllows(access, 'control.suspend');
+  const canReinstall = instanceAllows(access, 'control.reinstall');
+  // Rename and advanced config ride on their own instance keys.
+  const canRename = instanceAllows(access, 'settings.rename');
+  const canEdit = instanceAllows(access, 'settings.update');
+  // Destroy stays a fleet-wide operation (not exposed to instance sub-users).
   const canDelete = hasPermissionAny(
     permissions,
     PermissionKey.MANAGE_INSTANCES,
@@ -206,10 +198,10 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
   );
   // Per-verb power gates — same narrowing as the floating Instance controls
   // menu (InstancePowerMenu): a role with only e.g. START sees just Start.
-  const canStart = hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_START);
-  const canStop = hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_STOP);
-  const canRestart = hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_RESTART);
-  const canKill = hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_KILL);
+  const canStart = instanceAllows(access, 'control.start');
+  const canStop = instanceAllows(access, 'control.stop');
+  const canRestart = instanceAllows(access, 'control.restart');
+  const canKill = instanceAllows(access, 'control.kill');
   // Page-action visibility reuses existing keys only — no new permission
   // keys. Template / node links need their area keys; everything mutating
   // rides on the instance control umbrella above.
@@ -490,7 +482,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
 
 
   const onRename = async () => {
-    if (!canEdit || !controls.allow_rename || renameBusy) return;
+    if (!canRename || !controls.allow_rename || renameBusy) return;
     setRenameBusy(true);
     setRenameMsg('');
     try {
@@ -1108,7 +1100,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
               Changes the display name shown on cards and titles. The container name (
               <span className="ks-mono">{instance.name}</span>) on the edge never changes.
             </p>
-            {canEdit ? (
+            {canRename ? (
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   value={rename}
@@ -1128,7 +1120,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
                 </button>
               </div>
             ) : (
-              <p className="text-xs text-gray-500">You need instance edit permission to rename.</p>
+              <p className="text-xs text-gray-500">You need the settings.rename permission to rename.</p>
             )}
             {renameMsg && <p className="text-xs text-gray-400 mt-2">{renameMsg}</p>}
           </div>
