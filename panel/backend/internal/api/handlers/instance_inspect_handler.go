@@ -100,6 +100,8 @@ func refreshLiveState(inst *models.Instance, ec *edge.Client) *models.InstanceLi
 	if prev != nil {
 		ls = *prev
 	}
+	now := time.Now().UTC()
+	freshMetrics := false
 	if len(resp.Metrics) > 0 {
 		ls.Metrics = string(resp.Metrics)
 		// The edge reports host-filesystem disk_total for docker (df / inside
@@ -108,6 +110,10 @@ func refreshLiveState(inst *models.Instance, ec *edge.Client) *models.InstanceLi
 		// Overview shows the reservation the operator configured. disk_used
 		// stays edge-owned (SizeRw + bind-mounts). No quota → unchanged.
 		ls.Metrics = enrich(ls.Metrics)
+		if prev != nil {
+			ls.Metrics = monitoring.ApplyNetworkRates(prev.Metrics, prev.UpdatedAt, ls.Metrics, now)
+		}
+		freshMetrics = ls.Metrics != "" && ls.Metrics != "{}"
 	}
 	if len(resp.Processes) > 0 {
 		ls.Processes = string(resp.Processes)
@@ -131,7 +137,10 @@ func refreshLiveState(inst *models.Instance, ec *edge.Client) *models.InstanceLi
 		ls.Info = "{}"
 	}
 	_ = liveRepo.Save(ls)
-	ls.UpdatedAt = time.Now()
+	if freshMetrics {
+		_ = repository.NewMetricsHistoryRepository(con).Record(inst.ID, now, ls.Metrics)
+	}
+	ls.UpdatedAt = now
 	return &ls
 }
 

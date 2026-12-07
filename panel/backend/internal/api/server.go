@@ -952,6 +952,7 @@ func NewRouter() http.Handler {
 		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/processes", handlers.ListProcessesHandler)
 		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/api/instances/{id}/processes/kill", handlers.KillProcessHandler)
 		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/metrics", handlers.MetricsHandler)
+		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/metrics/history", handlers.MetricsHistoryHandler)
 		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/live", handlers.GetInstanceLiveHandler)
 		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/ports", handlers.ListPortsHandler)
 		// Ports editor: PUT requires EDIT (MANAGE_INSTANCES umbrella or INSTANCES_EDIT).
@@ -1040,6 +1041,8 @@ func NewRouter() http.Handler {
 		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Get("/api/activity", handlers.ListActivityHandler)
 		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Get("/api/activity/retention", handlers.ActivityRetentionHandler)
 		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Put("/api/activity/retention", handlers.ActivityRetentionHandler)
+		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Get("/api/monitoring/retention", handlers.MonitoringRetentionHandler)
+		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Put("/api/monitoring/retention", handlers.MonitoringRetentionHandler)
 
 		// Database page (ACCESS_ADMIN_PANEL). The GET is the read-only
 		// SQLite-flavoured inspector; the two POSTs drive the admin
