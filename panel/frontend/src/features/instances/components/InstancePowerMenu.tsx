@@ -136,13 +136,13 @@ const InstancePowerMenu: React.FC = () => {
   // Instance-scoped permissions. Fall back to the legacy global keys while
   // the access fetch is in flight so the controls don't vanish for admins.
   const canStart = access
-    ? instanceAllows(access, 'control.start')
+    ? instanceAllows(access, 'details.start')
     : hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_START);
   const canStop = access
-    ? instanceAllows(access, 'control.stop')
+    ? instanceAllows(access, 'details.stop')
     : hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_STOP);
   const canRestart = access
-    ? instanceAllows(access, 'control.restart')
+    ? instanceAllows(access, 'details.restart')
     : hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_RESTART);
   const canKill = access
     ? instanceAllows(access, 'control.kill')

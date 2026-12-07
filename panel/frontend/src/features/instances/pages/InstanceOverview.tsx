@@ -178,7 +178,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
 
   // Instance-scoped permissions: sub-users get exactly the dot keys their
   // per-instance role grants, while owners/global admins are unrestricted.
-  const canReinstall = instanceAllows(access, 'control.reinstall');
+  const canReinstall = instanceAllows(access, 'details.reinstall');
   // Rename and advanced config ride on their own instance keys.
   const canRename = instanceAllows(access, 'manage.rename');
   const canEdit = instanceAllows(access, 'manage.update');
@@ -190,10 +190,10 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
   );
   // Per-verb power gates — same narrowing as the floating Instance controls
   // menu (InstancePowerMenu): a role with only e.g. START sees just Start.
-  const canStart = instanceAllows(access, 'control.start');
-  const canStop = instanceAllows(access, 'control.stop');
-  const canRestart = instanceAllows(access, 'control.restart');
-  const canKill = instanceAllows(access, 'control.kill');
+  const canStart = instanceAllows(access, 'details.start');
+  const canStop = instanceAllows(access, 'details.stop');
+  const canRestart = instanceAllows(access, 'details.restart');
+  const canKill = instanceAllows(access, 'details.kill');
   // Page-action visibility reuses existing keys only — no new permission
   // keys. Template / node links need their area keys; everything mutating
   // rides on the instance control umbrella above.
