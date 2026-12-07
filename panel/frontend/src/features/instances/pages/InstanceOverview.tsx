@@ -441,7 +441,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
   }
 
   const displayName = instance.display_name || instance.name;
-  const diskPct = last?.diskPct ?? 0;
+  const diskPct = last?.diskPct ?? null;
 
   // Power buttons — same state-aware gating as the floating Instance controls
   // menu: stopped/errored → Start only; running → Stop + Restart + Kill;
@@ -587,12 +587,43 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
       {activeTab === 'monitoring' && controls.show_monitoring_tab && (
         <ErrorBoundary label="instance-overview-monitoring">
           <>
+            {!isRunning && (
+              <div className="glass-card rounded-xl px-4 py-3 text-[12px] text-gray-400">
+                Start the instance to collect live CPU, memory, disk and network metrics.
+              </div>
+            )}
+            {isRunning && metricsDenied && (
+              <div className="glass-card rounded-xl px-4 py-3 text-[12px] text-amber-300 border border-amber-400/30">
+                Monitoring is not available for this instance with your current permissions.
+              </div>
+            )}
+            {isRunning && !metricsDenied && metricsError && (
+              <div className="glass-card rounded-xl px-4 py-3 text-[12px] text-amber-300 border border-amber-400/30">
+                Live metrics unavailable: {metricsError}. Showing the last known values.
+              </div>
+            )}
+            {isRunning && !metricsDenied && !metricsError && metricsStale && (
+              <div className="glass-card rounded-xl px-4 py-3 text-[12px] text-amber-300 border border-amber-400/30">
+                Metrics are stale — the node has not reported a fresh sample recently.
+              </div>
+            )}
+            {isRunning && (last?.netCounterReset || last?.netInterfaceChanged) && (
+              <div className="glass-card rounded-xl px-4 py-3 text-[12px] text-cyan-200 border border-cyan-400/30">
+                Network counters changed ({last?.netCounterReset ? 'reset detected' : 'interface set changed'}); the
+                throughput baseline was restarted.
+              </div>
+            )}
+
             {/* Stat tiles */}
-            <div className={`grid grid-cols-1 sm:grid-cols-3 gap-4 ${!isRunning ? 'opacity-50 pointer-events-none' : ''}`}>
+            <div className={`grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 ${!isRunning ? 'opacity-50 pointer-events-none' : ''}`}>
               <div className="ks-stat-card rounded-xl flex flex-col gap-1 animate-slide-up">
                 <div className="text-[10px] text-gray-400 uppercase tracking-wide">CPU</div>
                 <div className="text-2xl font-semibold leading-none tabular-nums text-sky-300">
-                  {last?.cpu !== null && last?.cpu !== undefined ? fmtPct(last.cpu) : '0%'}
+                  {last?.cpu !== null && last?.cpu !== undefined
+                    ? fmtPct(last.cpu)
+                    : metricsLoading
+                      ? '…'
+                      : '—'}
                 </div>
                 {recentCPU.length > 1 && (
                   <div className="-mb-1 -mx-1">
@@ -603,12 +634,12 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
               <div className="ks-stat-card rounded-xl flex flex-col gap-1 animate-slide-up">
                 <div className="text-[10px] text-gray-400 uppercase tracking-wide">Memory</div>
                 <div className="text-2xl font-semibold leading-none tabular-nums text-emerald-300">
-                  {liveBytes.memUsed !== null ? fmtBytes(liveBytes.memUsed) : '0 B'}
+                  {liveBytes.memUsed !== null ? fmtBytesZero(liveBytes.memUsed) : metricsLoading ? '…' : '—'}
                 </div>
                 <div className="text-[10px] text-gray-500 font-mono">
                   {liveBytes.memUsed !== null && liveBytes.memTotal !== null
-                    ? `${fmtBytes(liveBytes.memUsed)} / ${fmtBytes(liveBytes.memTotal)}`
-                    : '0 B / 0 B'}
+                    ? `${fmtBytesZero(liveBytes.memUsed)} / ${fmtBytesZero(liveBytes.memTotal)}`
+                    : '—'}
                 </div>
                 {recentRAM.length > 1 && (
                   <div className="-mb-1 -mx-1">
@@ -619,58 +650,129 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
               <div className="ks-stat-card rounded-xl flex flex-col gap-1 animate-slide-up">
                 <div className="text-[10px] text-gray-400 uppercase tracking-wide">Disk</div>
                 <div className="text-2xl font-semibold leading-none tabular-nums text-amber-300">
-                  {liveBytes.diskUsed !== null ? fmtBytes(liveBytes.diskUsed) : '0 B'}
+                  {liveBytes.diskUsed !== null ? fmtBytesZero(liveBytes.diskUsed) : metricsLoading ? '…' : '—'}
                 </div>
                 <div className="text-[10px] text-gray-500 font-mono">
                   {liveBytes.diskUsed !== null && liveBytes.diskTotal !== null
-                    ? `${fmtBytes(liveBytes.diskUsed)} / ${fmtBytes(liveBytes.diskTotal)}`
-                    : '0 B / 0 B'}
+                    ? `${fmtBytesZero(liveBytes.diskUsed)} / ${fmtBytesZero(liveBytes.diskTotal)}`
+                    : '—'}
+                </div>
+              </div>
+              <div className="ks-stat-card rounded-xl flex flex-col gap-1 animate-slide-up">
+                <div className="flex items-center justify-between">
+                  <div className="text-[10px] text-gray-400 uppercase tracking-wide">Network</div>
+                  {netIsHost && <span className="text-[9px] text-gray-500 uppercase">host-wide</span>}
+                </div>
+                <div className="text-lg font-semibold leading-none tabular-nums text-cyan-300 flex flex-wrap items-baseline gap-x-2">
+                  <span>↓ {fmtRate(last?.netRxRate ?? null)}</span>
+                  <span className="text-xs text-violet-300">↑ {fmtRate(last?.netTxRate ?? null)}</span>
+                </div>
+                <div className="text-[10px] text-gray-500 font-mono">
+                  {netUnsupported
+                    ? 'Counters not exposed by this driver'
+                    : netActive
+                      ? `${fmtBytesZero(last?.netRx ?? null)} in / ${fmtBytesZero(last?.netTx ?? null)} out`
+                      : metricsLoading
+                        ? 'Waiting for the first sample…'
+                        : '—'}
                 </div>
               </div>
             </div>
 
             {/* Charts */}
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
+            <div className={`grid grid-cols-1 xl:grid-cols-3 gap-4 ${!isRunning ? 'opacity-50 pointer-events-none' : ''}`}>
               <div className="glass-card rounded-xl">
                 <div className="flex items-center justify-between mb-2">
                   <div>
                     <h3 className="text-sm font-semibold text-white">CPU</h3>
-                    <p className="text-[11px] text-gray-500">Live usage · warning at 80%</p>
+                    <p className="text-[11px] text-gray-500">Live usage · warning at {thresholds.cpuWarn}%</p>
                   </div>
                   <span className="text-[10px] text-gray-500 font-mono">
-                    {last?.cpu !== null && last?.cpu !== undefined ? fmtPct(last.cpu) : '0%'}
+                    {last?.cpu !== null && last?.cpu !== undefined ? fmtPct(last.cpu) : '—'}
                   </span>
                 </div>
-                <AreaChart samples={cpuSamples} max={100} color="#7dd3fc" unit="%" label="CPU %" threshold={80} heightClass="h-48" />
+                <AreaChart samples={cpuSamples} max={100} color="#7dd3fc" unit="%" label="CPU %" threshold={thresholds.cpuWarn} heightClass="h-48" />
               </div>
               <div className="glass-card rounded-xl">
                 <div className="flex items-center justify-between mb-2">
                   <div>
                     <h3 className="text-sm font-semibold text-white">Memory</h3>
-                    <p className="text-[11px] text-gray-500">Live usage · warning at 85%</p>
+                    <p className="text-[11px] text-gray-500">Live usage · warning at {thresholds.memWarn}%</p>
                   </div>
                   <span className="text-[10px] text-gray-500 font-mono">
-                    {liveBytes.memUsed !== null ? fmtBytes(liveBytes.memUsed) : '0 B'}
+                    {liveBytes.memUsed !== null ? fmtBytesZero(liveBytes.memUsed) : '—'}
                   </span>
                 </div>
-                <AreaChart samples={ramSamples} max={100} color="#6ee7b7" unit="%" label="MEM %" threshold={85} heightClass="h-48" />
+                <AreaChart samples={ramSamples} max={100} color="#6ee7b7" unit="%" label="MEM %" threshold={thresholds.memWarn} heightClass="h-48" />
               </div>
               <div className="glass-card rounded-xl flex flex-col items-center justify-center p-4">
                 <h3 className="text-sm font-semibold text-white self-start mb-2">Disk</h3>
                 <DonutChart
-                  pct={Math.min(100, Math.max(0, diskPct))}
+                  pct={Math.min(100, Math.max(0, diskPct ?? 0))}
                   color="#fcd34d"
-                  label={`${diskPct.toFixed(1)}%`}
+                  label={diskPct === null ? '—' : `${diskPct.toFixed(1)}%`}
                   sub={
                     liveBytes.diskUsed !== null && liveBytes.diskTotal !== null
-                      ? `${fmtBytes(liveBytes.diskUsed)} / ${fmtBytes(liveBytes.diskTotal)}`
-                      : '0 B / 0 B'
+                      ? `${fmtBytesZero(liveBytes.diskUsed)} / ${fmtBytesZero(liveBytes.diskTotal)}`
+                      : '—'
                   }
-                  warnAt={80}
-                  dangerAt={92}
+                  warnAt={thresholds.diskWarn}
+                  dangerAt={thresholds.diskDanger}
                   size={150}
                 />
               </div>
+            </div>
+
+            {/* Network */}
+            <div className="glass-card rounded-xl">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-white">Network</h3>
+                  <p className="text-[11px] text-gray-500">
+                    {netIsHost
+                      ? 'Host-wide interface counters · not isolated to this workload'
+                      : 'RX / TX throughput · KiB/s'}
+                    {historyLoading ? ' · loading history…' : ''}
+                  </p>
+                </div>
+                <span className="text-[10px] text-gray-400 font-mono">
+                  ↓ {fmtRate(last?.netRxRate ?? null)} · ↑ {fmtRate(last?.netTxRate ?? null)}
+                </span>
+              </div>
+              {netUnsupported ? (
+                <div className="py-10 text-center text-[12px] text-gray-500">
+                  This driver does not expose network counters. CPU, memory and disk data above is real.
+                </div>
+              ) : netSamples.rx.length === 0 && netSamples.tx.length === 0 ? (
+                <div className="py-10 text-center text-[12px] text-gray-500">
+                  {metricsLoading || historyLoading
+                    ? 'Waiting for network samples…'
+                    : isRunning
+                      ? 'No network samples yet.'
+                      : 'Start the instance to collect network throughput.'}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <AreaChart
+                    samples={netSamples.rx}
+                    max={netMax}
+                    color="#67e8f9"
+                    unit=" KiB/s"
+                    label="RX"
+                    optimistic={false}
+                    heightClass="h-40"
+                  />
+                  <AreaChart
+                    samples={netSamples.tx}
+                    max={netMax}
+                    color="#c4b5fd"
+                    unit=" KiB/s"
+                    label="TX"
+                    optimistic={false}
+                    heightClass="h-40"
+                  />
+                </div>
+              )}
             </div>
           </>
         </ErrorBoundary>
