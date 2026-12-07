@@ -564,7 +564,7 @@ func NewRouter() http.Handler {
 			r.With(requireUmbrellaOrAction(nodesG, permissions.ActionEdit)).Post("/update-windows", handlers.CreateFleetUpdateWindowHandler)
 			r.With(requireUmbrellaOrAction(nodesG, permissions.ActionEdit)).Put("/update-windows/{wid}", handlers.UpdateFleetUpdateWindowHandler)
 			r.With(requireUmbrellaOrAction(nodesG, permissions.ActionEdit)).Delete("/update-windows/{wid}", handlers.DeleteFleetUpdateWindowHandler)
-		r.With(requireUmbrellaOrAction(nodesG, permissions.ActionEdit)).Put("/update-windows/toggle-all", handlers.ToggleAllFleetUpdateWindowsHandler)
+			r.With(requireUmbrellaOrAction(nodesG, permissions.ActionEdit)).Put("/update-windows/toggle-all", handlers.ToggleAllFleetUpdateWindowsHandler)
 		})
 
 		// Admin: template management. MANAGE_TEMPLATES (umbrella) implies
