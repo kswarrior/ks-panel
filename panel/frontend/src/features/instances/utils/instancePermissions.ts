@@ -9,37 +9,36 @@ export interface InstancePermissionDef {
 }
 
 export const INSTANCE_PERMISSION_CATALOG: InstancePermissionDef[] = [
-  { key: 'terminal.access', label: 'Console access', group: 'Terminal' },
+  { key: 'control.console', label: 'Console access', group: 'Control' },
+  { key: 'control.start', label: 'Start server', group: 'Control' },
+  { key: 'control.stop', label: 'Stop server', group: 'Control' },
+  { key: 'control.restart', label: 'Restart server', group: 'Control' },
+  { key: 'control.kill', label: 'Kill server', group: 'Control' },
+  { key: 'control.reinstall', label: 'Reinstall server', group: 'Control' },
+  { key: 'control.suspend', label: 'Suspend server', group: 'Control' },
 
-  { key: 'details.start', label: 'Start server', group: 'Details' },
-  { key: 'details.stop', label: 'Stop server', group: 'Details' },
-  { key: 'details.restart', label: 'Restart server', group: 'Details' },
-  { key: 'details.kill', label: 'Kill server', group: 'Details' },
-  { key: 'details.reinstall', label: 'Reinstall server', group: 'Details' },
-  { key: 'details.suspend', label: 'Suspend server', group: 'Details' },
+  { key: 'user.create', label: 'Create users', group: 'Users' },
+  { key: 'user.read', label: 'View users', group: 'Users' },
+  { key: 'user.update', label: 'Update users', group: 'Users' },
+  { key: 'user.delete', label: 'Delete users', group: 'Users' },
 
-  { key: 'users.create', label: 'Create users', group: 'Users' },
-  { key: 'users.read', label: 'View users', group: 'Users' },
-  { key: 'users.update', label: 'Update users', group: 'Users' },
-  { key: 'users.delete', label: 'Delete users', group: 'Users' },
-
-  { key: 'files.create', label: 'Create files', group: 'Files' },
-  { key: 'files.read', label: 'Read files', group: 'Files' },
-  { key: 'files.update', label: 'Update files', group: 'Files' },
-  { key: 'files.delete', label: 'Delete files', group: 'Files' },
-  { key: 'files.archive', label: 'Archive files', group: 'Files' },
+  { key: 'file.create', label: 'Create files', group: 'Files' },
+  { key: 'file.read', label: 'Read files', group: 'Files' },
+  { key: 'file.update', label: 'Update files', group: 'Files' },
+  { key: 'file.delete', label: 'Delete files', group: 'Files' },
+  { key: 'file.archive', label: 'Archive files', group: 'Files' },
   { key: 'sftp.access', label: 'SFTP access', group: 'SFTP' },
 
-  { key: 'ports.read', label: 'View ports', group: 'Ports' },
-  { key: 'ports.update', label: 'Update ports', group: 'Ports' },
+  { key: 'port.read', label: 'View ports', group: 'Ports' },
+  { key: 'port.update', label: 'Update ports', group: 'Ports' },
 
   { key: 'env.read', label: 'View env secrets', group: 'Env' },
   { key: 'env.update', label: 'Update env secrets', group: 'Env' },
 
-  { key: 'databases.create', label: 'Create databases', group: 'Databases' },
-  { key: 'databases.read', label: 'View databases', group: 'Databases' },
-  { key: 'databases.update', label: 'Update databases', group: 'Databases' },
-  { key: 'databases.delete', label: 'Delete databases', group: 'Databases' },
+  { key: 'database.create', label: 'Create databases', group: 'Databases' },
+  { key: 'database.read', label: 'View databases', group: 'Databases' },
+  { key: 'database.update', label: 'Update databases', group: 'Databases' },
+  { key: 'database.delete', label: 'Delete databases', group: 'Databases' },
 
   { key: 'automation.create', label: 'Create automation', group: 'Automation' },
   { key: 'automation.read', label: 'View automation', group: 'Automation' },
@@ -57,10 +56,10 @@ export const INSTANCE_PERMISSION_KEYS = new Set(
 );
 
 export const DEFAULT_INSTANCE_USER_PERMISSIONS = [
-  'terminal.access',
-  'details.start',
-  'details.stop',
-  'details.restart',
+  'control.console',
+  'control.start',
+  'control.stop',
+  'control.restart',
 ];
 
 export interface InstanceAccess {
@@ -80,15 +79,15 @@ export function instanceAllows(access: InstanceAccess | null | undefined, key: s
 export function instancePermissionForPageSlug(slug: string): string | null {
   switch (slug) {
     case 'terminal':
-      return 'terminal.access';
+      return 'control.console';
     case 'files':
-      return 'files.read';
+      return 'file.read';
     case 'ports':
-      return 'ports.read';
+      return 'port.read';
     case 'users':
-      return 'users.read';
+      return 'user.read';
     case 'databases':
-      return 'databases.read';
+      return 'database.read';
     case 'automation':
     case 'automation/edit':
       return 'automation.read';
