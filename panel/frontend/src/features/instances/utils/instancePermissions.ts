@@ -57,10 +57,10 @@ export const INSTANCE_PERMISSION_KEYS = new Set(
 );
 
 export const DEFAULT_INSTANCE_USER_PERMISSIONS = [
-  'control.console',
-  'control.start',
-  'control.stop',
-  'control.restart',
+  'terminal.access',
+  'details.start',
+  'details.stop',
+  'details.restart',
 ];
 
 export interface InstanceAccess {
