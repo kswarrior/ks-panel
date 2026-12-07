@@ -264,7 +264,7 @@ func toggleAllUpdateWindows(w http.ResponseWriter, r *http.Request, target, audi
 	RecordActivity(r, repository.ActivityInput{
 		Category: models.ActivityCategorySystem,
 		Action:   auditAction,
-		Message:  fmt.Sprintf("%s all %s update windows (%s)", map[bool]string{true: "enabled", false: "disabled"}[dto.Enabled], target, dto.Enabled),
+		Message:  fmt.Sprintf("%s all %s update windows (%t)", map[bool]string{true: "enabled", false: "disabled"}[dto.Enabled], target, dto.Enabled),
 	})
 	writeJSON(w, map[string]any{"enabled": dto.Enabled})
 }
