@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"github.com/example/kspanel/internal/permissions"
+	"github.com/example/kspanel/internal/repository"
 )
 
 // Instance-scoped permission keys. Grouped by the page they back.
@@ -227,6 +228,30 @@ func requireInstanceAccessFor(w http.ResponseWriter, access instanceAccess, key 
 	}
 	writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 	return false
+}
+
+// instanceFileOpAllowed re-resolves access for a file-manager request and
+// enforces the permission for the specific ?op= being proxied. The files
+// route admits any instance member because one handler multiplexes every op.
+func instanceFileOpAllowed(w http.ResponseWriter, r *http.Request, id int64, op string) bool {
+	con, err := repository.OpenDB()
+	if err != nil {
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"error": "server error"})
+		return false
+	}
+	defer con.Close()
+	inst, ierr := repository.NewInstanceRepository(con).Get(id)
+	if ierr != nil || inst == nil {
+		writeJSONStatus(w, http.StatusNotFound, map[string]any{"error": "instance not found"})
+		return false
+	}
+	uid, _ := UserIDFromContext(r)
+	access, aerr := resolveInstanceAccess(con, inst, uid)
+	if aerr != nil || !access.Allowed {
+		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
+		return false
+	}
+	return requireInstanceAccessFor(w, access, instancePermissionForFileOp(op))
 }
 
 // InstanceAccessHandler serves GET /api/instances/{id}/access so the SPA can

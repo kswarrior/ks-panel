@@ -123,6 +123,9 @@ func InstanceFilesHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unsupported op "+op, http.StatusBadRequest)
 		return
 	}
+	if !instanceFileOpAllowed(w, r, id, op) {
+		return
+	}
 	// Content-Type must reflect the OP, not a blanket JSON label: list/stat
 	// answer structured JSON, everything else (read/write/…) streams raw
 	// bytes or edge-shaped payloads. Forcing application/json onto reads made

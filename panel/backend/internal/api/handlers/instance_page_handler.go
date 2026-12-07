@@ -44,10 +44,10 @@ func newErrString(s string) error { return errString(s) }
 // configuration UIs within the instance panel sidebar.
 
 type instancePageDTO struct {
-	Name            string `json:"name"`
-	Slug            string `json:"slug"`
-	Kind            string `json:"kind"`
-	Category        string `json:"category"`
+	Name     string `json:"name"`
+	Slug     string `json:"slug"`
+	Kind     string `json:"kind"`
+	Category string `json:"category"`
 	// Type classifies the page flavor (dashboard, status, docs, …) —
 	// persisted as the page_type column. "" == unset.
 	Type            string `json:"type"`
@@ -62,7 +62,7 @@ type instancePageDTO struct {
 	SourceTSX string `json:"source_tsx"`
 	// BundleCSS is optional page CSS for content_type == "react".
 	BundleCSS string `json:"bundle_css"`
-	IconSVG         string `json:"icon_svg"`
+	IconSVG   string `json:"icon_svg"`
 	// IconColor is an optional #rrggbb accent tinting the tile (060).
 	IconColor string `json:"icon_color"`
 	// Actions is a JSON array of executable page actions ("" == none).
@@ -1183,8 +1183,8 @@ const (
 // count so the definition stays manageable and render-time substitution is
 // bounded.
 const (
-	maxInstancePageComponentsBytes = 512 * 1024
-	maxInstancePageComponents      = 50
+	maxInstancePageComponentsBytes  = 512 * 1024
+	maxInstancePageComponents       = 50
 	maxInstancePageComponentNameLen = 64
 )
 
@@ -1696,8 +1696,8 @@ func CreateInstancePageHandler(w http.ResponseWriter, r *http.Request) {
 		SubPages:        req.SubPages,
 		Components:      req.Components,
 		Configure:       req.Configure,
-		OwnerID:           ownerID,
-		Source:            pageSourceStudio,
+		OwnerID:         ownerID,
+		Source:          pageSourceStudio,
 	})
 	if err != nil {
 		log.Println("CreateInstancePage error:", err)
@@ -3324,9 +3324,9 @@ type ImportInstancePageRequest struct {
 	SourceTSX string `json:"source_tsx"`
 	// BundleCSS carries optional React page CSS on import.
 	BundleCSS string `json:"bundle_css"`
-	IconSVG         string `json:"icon_svg"`
-	IconColor       string `json:"icon_color"`
-	Actions         string `json:"actions"`
+	IconSVG   string `json:"icon_svg"`
+	IconColor string `json:"icon_color"`
+	Actions   string `json:"actions"`
 	// Components is a JSON array of reusable UI blocks.
 	Components string `json:"components"`
 	// Configure is a JSON array of page-level env-style var definitions.
@@ -3523,7 +3523,7 @@ func ImportInstancePageHandler(w http.ResponseWriter, r *http.Request) {
 
 	var req ImportInstancePageRequest
 	// Cap the upload at 10 MiB (page content limits are far smaller anyway).
-	raw, err := io.ReadAll(io.LimitReader(file, (10 << 20) + 1))
+	raw, err := io.ReadAll(io.LimitReader(file, (10<<20)+1))
 	if err != nil {
 		http.Error(w, "failed to read file: "+err.Error(), http.StatusBadRequest)
 		return
@@ -4235,7 +4235,7 @@ func ImportInstancePageFromURLHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-// Validate
+	// Validate
 	dto := instancePageDTO{
 		Name:            pageReq.Name,
 		Slug:            pageReq.Slug,
@@ -4540,10 +4540,10 @@ func ImportInstancePageFromMarketplaceHandler(w http.ResponseWriter, r *http.Req
 		SubPages:        dto.SubPages,
 		Components:      dto.Components,
 		Configure:       dto.Configure,
-		OwnerID:           ownerID,
-		Source:            pageSourceMarket,
-		MarketID:          req.PageID,
-		MarketVersion:     catalog.Version,
+		OwnerID:         ownerID,
+		Source:          pageSourceMarket,
+		MarketID:        req.PageID,
+		MarketVersion:   catalog.Version,
 	})
 	if err != nil {
 		log.Println("ImportInstancePageFromMarketplace error:", err)
@@ -4699,7 +4699,7 @@ func ResyncMarketplacePagesHandler(w http.ResponseWriter, r *http.Request) {
 			ContentMarkdown: pageReq.ContentMarkdown,
 			ContentBlocks:   pageReq.ContentBlocks,
 			IconSVG:         pageReq.IconSVG,
-		IconColor:       pageReq.IconColor,
+			IconColor:       pageReq.IconColor,
 			Actions:         pageReq.Actions,
 			SubPages:        pageReq.subPagesJSON(),
 			Components:      pageReq.Components,
@@ -4731,7 +4731,7 @@ func ResyncMarketplacePagesHandler(w http.ResponseWriter, r *http.Request) {
 			ContentBlocks:   dto.ContentBlocks,
 			SourceTSX:       p.SourceTSX,
 			IconSVG:         dto.IconSVG,
-		IconColor:       dto.IconColor,
+			IconColor:       dto.IconColor,
 			Actions:         dto.Actions,
 			SubPages:        dto.SubPages,
 			Components:      dto.Components,

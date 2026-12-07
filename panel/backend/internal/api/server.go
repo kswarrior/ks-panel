@@ -917,9 +917,9 @@ func NewRouter() http.Handler {
 		// owning edge, and proxies the request to ksedge /api/edge/files.
 		// Same VIEW_INSTANCES gate as the terminal bridge so any user that
 		// can see an instance can also browse its files.
-		r.With(handlers.RequireInstancePermission(handlers.InstPermFileRead)).Get("/api/instances/{id}/files", handlers.InstanceFilesHandler)
+		r.With(handlers.RequireInstanceMember()).Get("/api/instances/{id}/files", handlers.InstanceFilesHandler)
 		r.With(handlers.RequireInstanceMember()).Post("/api/instances/{id}/files", handlers.InstanceFilesHandler)
-		r.With(handlers.RequireInstancePermission(handlers.InstPermFileDelete)).Delete("/api/instances/{id}/files", handlers.InstanceFilesHandler)
+		r.With(handlers.RequireInstanceMember()).Delete("/api/instances/{id}/files", handlers.InstanceFilesHandler)
 		r.With(handlers.RequireInstancePermission(handlers.InstPermFileRead)).Get("/api/instances/{id}/files/read", handlers.InstanceFileReadHandler)
 		// Upload-from-URL. The panel fetches the remote URL through the same
 		// SSRF-hardened path the Mod Engine's install-from-URL uses, then
