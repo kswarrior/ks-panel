@@ -67,13 +67,14 @@ type instancePermissionDef struct {
 // user permissions. The frontend mirrors this order (see
 // features/instances/utils/instancePermissions.ts).
 var instancePermissionCatalog = []instancePermissionDef{
-	{InstPermControlConsole, "Console access", "Control"},
-	{InstPermControlStart, "Start server", "Control"},
-	{InstPermControlStop, "Stop server", "Control"},
-	{InstPermControlRestart, "Restart server", "Control"},
-	{InstPermControlKill, "Kill server", "Control"},
-	{InstPermControlReinstall, "Reinstall server", "Control"},
-	{InstPermControlSuspend, "Suspend server", "Control"},
+	{InstPermControlConsole, "Console access", "Terminal"},
+
+	{InstPermControlStart, "Start server", "Details"},
+	{InstPermControlStop, "Stop server", "Details"},
+	{InstPermControlRestart, "Restart server", "Details"},
+	{InstPermControlKill, "Kill server", "Details"},
+	{InstPermControlReinstall, "Reinstall server", "Details"},
+	{InstPermControlSuspend, "Suspend server", "Details"},
 
 	{InstPermUserCreate, "Create users", "Users"},
 	{InstPermUserRead, "View users", "Users"},
