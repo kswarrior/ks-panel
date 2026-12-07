@@ -7,14 +7,12 @@ import {
   type InstanceSubuser,
   type InstanceUsersSnapshot,
 } from '@/features/instances/api/instanceUsers';
-import { useAuthStore } from '@/shared/stores/authStore';
 import {
-  ALL_ACTIONS,
-  PermissionKey,
-  PERMISSION_AREAS,
-  hasPermissionAny,
-  type PermissionArea,
-} from '@/shared/types/permissions';
+  DEFAULT_INSTANCE_USER_PERMISSIONS,
+  INSTANCE_PERMISSION_CATALOG,
+  INSTANCE_PERMISSION_KEYS,
+  type InstancePermissionDef,
+} from '@/features/instances/utils/instancePermissions';
 import { useConfirm } from '@/shared/stores/confirmStore';
 import Modal from '@/shared/components/ui/Modal';
 
