@@ -29,8 +29,6 @@ import {
   stopInstance,
   updateInstanceIdentity,
 } from '@/shared/api/admin';
-import { listInstanceAudit } from '../api/instanceAdvanced';
-import type { InstanceAuditRow } from '@/features/instances/types/instanceAdvanced';
 import { AreaChart, DonutChart, type MetricSample } from '@/shared/components/ui/MetricsChart';
 import { Sparkline, fmtBytes, fmtPct } from '@/features/system/components/SystemCharts';
 import { useAuthStore } from '@/shared/stores/authStore';
@@ -44,6 +42,7 @@ import { resolveInstanceControls } from '../utils/instanceControls';
 import { resolveRedirectTarget } from '@/shared/utils/instancePages';
 import { sanitizeSvgIcon } from '@/shared/utils/sanitizeSvgIcon';
 import { KindIcon } from '../components/InstanceFormComponents';
+import InstanceActivityTab from '../components/InstanceActivityTab';
 import { pickSince, useUptime } from '../components/InstanceInfoRow';
 
 const STATUS_DOT: Record<string, string> = {
@@ -152,25 +151,6 @@ const tileIcon = (inner: React.ReactNode) => (
   </svg>
 );
 
-function actionIcon(action: string): React.ReactNode {
-  const icons: Record<string, React.ReactNode> = {
-    start: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" style={{ color: 'var(--ks-ok)' }}><polygon points="5 3 19 12 5 21 5 3" /></svg>,
-    stop: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" style={{ color: 'var(--ks-bad)' }}><rect x="6" y="6" width="12" height="12" /></svg>,
-    restart: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" style={{ color: 'var(--ks-warn)' }}><path d="M23 4v6h-6" /><path d="M1 20v-6h6" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>,
-    destroy: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" style={{ color: 'var(--ks-bad)' }}><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>,
-    reinstall: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" style={{ color: 'var(--ks-info)' }}><path d="M23 4v6h-6" /><path d="M1 20v-6h6" /><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" /></svg>,
-    create: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" style={{ color: 'var(--ks-purple)' }}><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>,
-    deploy: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" style={{ color: 'var(--ks-cyan)' }}><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>,
-    suspend: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" style={{ color: 'var(--ks-warn)' }}><circle cx="12" cy="12" r="10" /><line x1="4.93" y1="4.93" x2="19.07" y2="19.07" /></svg>,
-    unsuspend: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" style={{ color: 'var(--ks-ok)' }}><circle cx="12" cy="12" r="10" /><path d="M9 12l2 2 4-4" /></svg>,
-    snapshot: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" style={{ color: 'var(--ks-pink)' }}><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="M21 15l-5-5L5 21" /></svg>,
-  };
-  const key = action.replace('_', '');
-  const Icon = icons[key];
-  if (Icon) return Icon;
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4" style={{ color: 'var(--ks-muted)' }}><circle cx="12" cy="12" r="10" /></svg>;
-}
-
 const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ instanceId, section }) => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -276,44 +256,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
     if (instance) setRename(instance.display_name || '');
   }, [instance?.display_name]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Audit trail for this instance — lazy: fetched when the Activity tab
-  // opens via the per-instance endpoint (VIEW-gated + Own-scope aware, so
-  // non-admin owners see their own trail). The global /api/activity feed is
-  // admin-only and truncated to the newest 100 fleet rows, which hid this
-  // instance's events behind other instances' activity.
-  const [audit, setAudit] = useState<InstanceAuditRow[] | null>(null);
-  const [auditErr, setAuditErr] = useState('');
-  const [auditLoading, setAuditLoading] = useState(false);
-  useEffect(() => {
-    if (activeTab !== 'activity' || !Number.isFinite(instanceId)) return;
-    let dead = false;
-    setAuditLoading(true);
-    setAuditErr('');
-    listInstanceAudit(instanceId, 100)
-      .then((rows) => {
-        if (dead) return;
-        setAudit(Array.isArray(rows) ? rows : []);
-      })
-      .catch((e: any) => {
-        if (dead) return;
-        // The endpoint answers plain-text and JSON errors ({error}); never
-        // store the raw payload — an object child crashes the render.
-        const d: unknown = e?.response?.data;
-        const serverMsg =
-          typeof d === 'string'
-            ? d
-            : d && typeof (d as any).error === 'string'
-              ? (d as any).error
-              : '';
-        setAuditErr(serverMsg || e?.message || 'Failed to load activity');
-      })
-      .finally(() => {
-        if (!dead) setAuditLoading(false);
-      });
-    return () => {
-      dead = true;
-    };
-  }, [activeTab, instanceId]);
+
 
   // Live metrics stream (shared hook — same feed the Home tiles and the
   // floating menu's status row read): history ring for graphs plus the
@@ -1110,61 +1053,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
       )}
 
       {activeTab === 'activity' && controls.show_activity_tab && (
-        <>
-          <h2 className="text-xl font-semibold" style={{ color: 'var(--ks-text-heading)' }}>Activity</h2>
-          <div className="glass-card rounded-xl p-6 space-y-4">
-            {auditLoading && !audit ? (
-              <div className="space-y-2 animate-pulse" aria-hidden="true">
-                {[0, 1, 2].map((i) => (
-                  <div key={i} className="h-10 rounded bg-neutral-800" />
-                ))}
-              </div>
-            ) : auditErr ? (
-              <p className="text-[13px] text-gray-400">{auditErr}</p>
-            ) : audit && audit.length > 0 ? (
-              <ul className="max-h-96 overflow-y-auto divide-y divide-white/5">
-                {audit.map((e) => {
-                  const action = e.action.toLowerCase();
-                  const icon = actionIcon(action);
-                  return (
-                    <li key={e.id} className="py-3 flex flex-col gap-1.5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-2">
-                          {icon}
-                          <span className="font-medium text-sm" style={{ color: 'var(--ks-text-heading)' }}>
-                            {action.charAt(0).toUpperCase() + action.slice(1)}
-                          </span>
-                        </div>
-                        {e.actor && e.actor !== 'system' && (
-                          <span
-                            className="shrink-0 px-2 py-0.5 rounded text-[10px] font-medium"
-                            style={{
-                              background: 'color-mix(in srgb, var(--ks-info) 15%, transparent)',
-                              color: 'var(--ks-info)',
-                              border: '1px solid var(--ks-info)',
-                            }}
-                          >
-                            {e.actor}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-end justify-between gap-3">
-                        <p className="text-xs break-words flex-1" style={{ color: 'var(--ks-text-body)', opacity: 0.7 }}>
-                          {e.detail}
-                        </p>
-                        <span className="shrink-0 text-[10px] tabular-nums" style={{ color: 'var(--ks-muted)' }}>
-                          {fmtDate(e.created_at)}
-                        </span>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="text-[13px] text-gray-500">No recorded events for this instance yet.</p>
-            )}
-          </div>
-        </>
+        <InstanceActivityTab instanceId={instanceId} />
       )}
 
     </div>
