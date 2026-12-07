@@ -9,6 +9,8 @@ import { sanitizeSvgIcon } from '@/shared/utils/sanitizeSvgIcon';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { useConfirm } from '@/shared/stores/confirmStore';
 import { PermissionKey, hasPermissionAny } from '@/shared/types/permissions';
+import { useInstanceAccess } from '@/features/instances/hooks/useInstanceAccess';
+import { instanceAllows } from '@/features/instances/utils/instancePermissions';
 
 // actionAllowedStates normalises an action's allowed_states (saved as a
 // string[] by the template form, possibly a CSV string in older specs)
@@ -80,6 +82,7 @@ const InstancePowerMenu: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [actionsOpen, setActionsOpen] = useState(false);
   const permissions = useAuthStore((s) => s.permissions);
+  const access = useInstanceAccess(Number.isFinite(instanceId) ? instanceId : null);
 
   // Template allow-list for the built-in controls (instance.Config
   // snapshot, allow-all default). Gated together with canControl below.
@@ -130,21 +133,31 @@ const InstancePowerMenu: React.FC = () => {
   // Paused while the tab is hidden.
   useVisibleInterval(() => { void reload(true); }, 3000);
 
-  const canControl = hasPermissionAny(
-    permissions,
-    PermissionKey.MANAGE_INSTANCES,
-    PermissionKey.INSTANCES_CONTROL,
-    PermissionKey.INSTANCES_START,
-    PermissionKey.INSTANCES_STOP,
-    PermissionKey.INSTANCES_RESTART,
-    PermissionKey.INSTANCES_KILL,
-  );
-  // Per-verb power gates: a narrowed role with only e.g. START sees just
-  // Start; legacy CONTROL / umbrella roles pass every verb below.
-  const canStart = hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_START);
-  const canStop = hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_STOP);
-  const canRestart = hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_RESTART);
-  const canKill = hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_KILL);
+  // Instance-scoped permissions. Fall back to the legacy global keys while
+  // the access fetch is in flight so the controls don't vanish for admins.
+  const canStart = access
+    ? instanceAllows(access, 'control.start')
+    : hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_START);
+  const canStop = access
+    ? instanceAllows(access, 'control.stop')
+    : hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_STOP);
+  const canRestart = access
+    ? instanceAllows(access, 'control.restart')
+    : hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_RESTART);
+  const canKill = access
+    ? instanceAllows(access, 'control.kill')
+    : hasPermissionAny(permissions, PermissionKey.MANAGE_INSTANCES, PermissionKey.INSTANCES_CONTROL, PermissionKey.INSTANCES_KILL);
+  const canControl = access
+    ? instanceAllows(access, 'control.console') || canStart || canStop || canRestart || canKill
+    : hasPermissionAny(
+        permissions,
+        PermissionKey.MANAGE_INSTANCES,
+        PermissionKey.INSTANCES_CONTROL,
+        PermissionKey.INSTANCES_START,
+        PermissionKey.INSTANCES_STOP,
+        PermissionKey.INSTANCES_RESTART,
+        PermissionKey.INSTANCES_KILL,
+      );
 
   if (!canControl || !Number.isFinite(instanceId)) return null;
 

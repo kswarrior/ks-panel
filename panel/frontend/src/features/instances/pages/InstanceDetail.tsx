@@ -36,6 +36,8 @@ import InstanceAutomation from '@/features/instances/pages/InstanceAutomation';
 import InstanceAutomationEditor from '@/features/instances/pages/InstanceAutomationEditor';
 import { resolveInstanceControls } from '@/features/instances/utils/instanceControls';
 import InstanceSftpCard from '@/features/instances/components/InstanceSftpCard';
+import { useInstanceAccess } from '@/features/instances/hooks/useInstanceAccess';
+import { instanceAllows, instancePermissionForPageSlug } from '@/features/instances/utils/instancePermissions';
 
 export const InstancePanel: React.FC = () => {
   const { id } = useParams();
