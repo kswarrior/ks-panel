@@ -38,6 +38,9 @@ func ListInstanceAuditHandler(w http.ResponseWriter, r *http.Request) {
 		q.Get("from") != "" || q.Get("to") != "" || q.Get("ip") != ""
 
 	limit := 25
+	if !pageMode {
+		limit = 100
+	}
 	legacyLimit := 100
 	if v := q.Get("limit"); v != "" {
 		if n, perr := strconv.Atoi(v); perr == nil && n > 0 {

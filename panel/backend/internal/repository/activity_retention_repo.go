@@ -82,7 +82,10 @@ func (r *ActivityRepository) PruneAudit(cutoff time.Time, batch int) (int64, err
 	if batch <= 0 || batch > 20000 {
 		batch = 5000
 	}
-	cutoffArg := dbTimeArg(cutoff.UTC())
+	var cutoffArg any = dbTimeArg(cutoff.UTC())
+	if detectEngine(r.db) == "postgres" {
+		cutoffArg = cutoff.UTC()
+	}
 
 	var total int64
 	for {

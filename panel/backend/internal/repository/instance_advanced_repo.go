@@ -166,7 +166,7 @@ func (r *InstanceAuditRepository) ListPage(f InstanceAuditFilter) (*InstanceAudi
 		filterArgs = append(filterArgs, f.Action)
 	}
 	if f.Actor != "" {
-		filterConds = append(filterConds, "COALESCE(u.username, al.username) = ?")
+		filterConds = append(filterConds, "al.username = ?")
 		filterArgs = append(filterArgs, f.Actor)
 	}
 	if f.Source != "" {
@@ -175,7 +175,7 @@ func (r *InstanceAuditRepository) ListPage(f InstanceAuditFilter) (*InstanceAudi
 	}
 
 	var total int64
-	countQ := `SELECT COUNT(*) FROM activity_logs al LEFT JOIN users u ON u.id = al.user_id WHERE ` + strings.Join(filterConds, " AND ")
+	countQ := `SELECT COUNT(*) FROM activity_logs al WHERE ` + strings.Join(filterConds, " AND ")
 	if err := r.db.QueryRow(r.rebind(countQ), filterArgs...).Scan(&total); err != nil {
 		return nil, err
 	}
@@ -189,10 +189,9 @@ func (r *InstanceAuditRepository) ListPage(f InstanceAuditFilter) (*InstanceAudi
 	}
 	pageArgs = append(pageArgs, limit+1)
 
-	query := `SELECT al.id, al.target_id, COALESCE(u.username, al.username), al.action,
+	query := `SELECT al.id, al.target_id, al.username, al.action,
 		al.message, al.source, al.metadata, al.ip_address, al.user_agent, al.created_at
 		FROM activity_logs al
-		LEFT JOIN users u ON u.id = al.user_id
 		WHERE ` + strings.Join(pageConds, " AND ") +
 		` ORDER BY al.created_at DESC, al.id DESC LIMIT ?`
 	rows, err := r.db.Query(r.rebind(query), pageArgs...)
@@ -268,9 +267,9 @@ func (r *InstanceAuditRepository) auditFacets(conds []string, args []any) (Insta
 		dest  *[]string
 		query string
 	}{
-		{&out.Actions, `SELECT DISTINCT al.action FROM activity_logs al LEFT JOIN users u ON u.id = al.user_id WHERE ` + where + ` AND al.action <> '' ORDER BY al.action LIMIT 200`},
-		{&out.Actors, `SELECT DISTINCT COALESCE(u.username, al.username) FROM activity_logs al LEFT JOIN users u ON u.id = al.user_id WHERE ` + where + ` AND COALESCE(u.username, al.username) <> '' ORDER BY 1 LIMIT 200`},
-		{&out.Sources, `SELECT DISTINCT al.source FROM activity_logs al LEFT JOIN users u ON u.id = al.user_id WHERE ` + where + ` AND al.source <> '' ORDER BY al.source LIMIT 200`},
+		{&out.Actions, `SELECT DISTINCT al.action FROM activity_logs al WHERE ` + where + ` AND al.action <> '' ORDER BY al.action LIMIT 200`},
+		{&out.Actors, `SELECT DISTINCT al.username FROM activity_logs al WHERE ` + where + ` AND al.username <> '' ORDER BY al.username LIMIT 200`},
+		{&out.Sources, `SELECT DISTINCT al.source FROM activity_logs al WHERE ` + where + ` AND al.source <> '' ORDER BY al.source LIMIT 200`},
 	}
 	for _, q := range queries {
 		rows, err := r.db.Query(r.rebind(q.query), args...)
@@ -298,7 +297,10 @@ func (r *InstanceAuditRepository) auditTimeArg(t time.Time) any {
 	if detectEngine(r.db) == "postgres" {
 		return t.UTC()
 	}
-	return dbTimeArg(t)
+	// The .999999999 layout prints no fractional part for whole seconds and
+	// trims trailing zeros otherwise, matching the DATETIME text SQLite stores
+	// for both CURRENT_TIMESTAMP rows and sub-second writes.
+	return t.UTC().Format("2006-01-02 15:04:05.999999999")
 }
 
 // ---------------- Live state cache ------------------------------------------
