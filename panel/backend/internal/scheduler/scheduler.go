@@ -88,6 +88,9 @@ var lastRetentionSweep time.Time
 // lastAuditRetentionSweep bounds canonical audit_logs pruning to once/hour.
 var lastAuditRetentionSweep time.Time
 
+// lastMetricsRetentionSweep bounds metrics-history pruning to once/hour.
+var lastMetricsRetentionSweep time.Time
+
 // Start launches the background scheduler loop and returns immediately. The
 // loop runs until ctx is cancelled.
 func Start(ctx context.Context) {
@@ -252,6 +255,35 @@ func sweep(ctx context.Context) {
 			}
 			if pruned > 0 {
 				log.Printf("audit retention: pruned %d activity row(s) older than %d days", pruned, days)
+			}
+		}
+	}
+
+	// Per-instance metrics history retention (settings KV
+	// monitoring_retention_minutes, default 360 = 6h; 0 = keep forever).
+	// Bounded to once per hour and batched so a large install never takes a
+	// giant write lock.
+	if lastMetricsRetentionSweep.IsZero() || time.Since(lastMetricsRetentionSweep) > time.Hour {
+		lastMetricsRetentionSweep = time.Now()
+		metricsRepo := repository.NewMetricsHistoryRepository(con)
+		if minutes, merr := metricsRepo.RetentionMinutes(); merr != nil {
+			log.Println("metrics retention: read setting:", merr)
+		} else if minutes > 0 {
+			cutoff := time.Now().UTC().Add(-time.Duration(minutes) * time.Minute)
+			var pruned int64
+			for i := 0; i < 20; i++ {
+				n, perr := metricsRepo.Prune(cutoff, 5000)
+				if perr != nil {
+					log.Println("metrics retention: prune:", perr)
+					break
+				}
+				pruned += n
+				if n < 5000 {
+					break
+				}
+			}
+			if pruned > 0 {
+				log.Printf("metrics retention: pruned %d metrics row(s) older than %d minutes", pruned, minutes)
 			}
 		}
 	}

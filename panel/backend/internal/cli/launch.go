@@ -27,6 +27,7 @@ import (
 	"github.com/example/kspanel/internal/edge"
 	"github.com/example/kspanel/internal/models"
 	"github.com/example/kspanel/internal/modengine"
+	"github.com/example/kspanel/internal/monitoring"
 	"github.com/example/kspanel/internal/probe"
 	"github.com/example/kspanel/internal/repository"
 	"github.com/example/kspanel/internal/scheduler"
@@ -1318,6 +1319,12 @@ func metricsSweepLoop(interval time.Duration) {
 				if metricsBlob != "" && metricsBlob != "{}" {
 					metricsBlob = models.EnrichMetricsWithDiskQuotaFallback(metricsBlob, inst.config, inst.templateSpec)
 				}
+				now := time.Now().UTC()
+				liveRepo := repository.NewLiveStateRepository(con2)
+				prev, _ := liveRepo.Get(inst.id)
+				if prev != nil && metricsBlob != "" && metricsBlob != "{}" {
+					metricsBlob = monitoring.ApplyNetworkRates(prev.Metrics, prev.UpdatedAt, metricsBlob, now)
+				}
 				live := models.InstanceLiveState{
 					InstanceID: inst.id,
 					Metrics:    metricsBlob,
@@ -1337,7 +1344,10 @@ func metricsSweepLoop(interval time.Duration) {
 				if live.Info == "" {
 					live.Info = "{}"
 				}
-				_ = repository.NewLiveStateRepository(con2).Save(live)
+				_ = liveRepo.Save(live)
+				if live.Metrics != "{}" {
+					_ = repository.NewMetricsHistoryRepository(con2).Record(inst.id, now, live.Metrics)
+				}
 			}(ir)
 		}
 	}

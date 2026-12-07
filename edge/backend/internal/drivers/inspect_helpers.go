@@ -72,8 +72,9 @@ func runInsideExec(ctx context.Context, name string, drv Driver, command []strin
 //	mem_total – MemTotal (bytes)
 //	disk_used – used bytes on the filesystem holding "/" (stat -c)
 //	disk_total– total bytes on the same filesystem
-//	net_in    – rx bytes summed across /proc/net/dev interfaces
-//	net_out   – tx bytes summed across /proc/net/dev interfaces
+//	net_in    – rx bytes summed across non-virtual /proc/net/dev interfaces
+//	net_out   – tx bytes summed across non-virtual /proc/net/dev interfaces
+//	net_interfaces – [{name,rx,tx,virtual}] for diagnostics + change detection
 //	load1     – first field of /proc/loadavg
 //	uptime    – seconds since boot (/proc/uptime, floored)
 //
