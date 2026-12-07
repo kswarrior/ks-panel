@@ -24,47 +24,17 @@ const btnPrimary = 'px-3 py-1.5 rounded-md text-sm bg-white text-black hover:bg-
 const btnGhost = 'px-3 py-1.5 rounded-md text-sm border border-white/10 bg-white/5 text-white hover:bg-white/10 disabled:opacity-50 transition-colors';
 const btnDanger = 'px-3 py-1.5 rounded-md text-sm bg-red-800 text-white hover:bg-red-700 disabled:opacity-50 transition-colors';
 
-interface PermissionOption {
-  key: string;
-  hint?: string;
-}
-
-function permissionOptions(area: PermissionArea): PermissionOption[] {
-  const out: PermissionOption[] = [];
-  const seen = new Set<string>();
-  const add = (key: string | undefined, hint?: string) => {
-    if (!key || seen.has(key)) return;
-    seen.add(key);
-    out.push({ key, hint });
-  };
-  add(area.umbrella, 'full access');
-  for (const action of ALL_ACTIONS) add(area.keys[action]);
-  for (const key of area.extraKeys ?? []) add(key);
-  for (const children of Object.values(area.subKeys ?? {})) for (const key of children) add(key);
-  add(area.ownKey, 'own scope');
-  add(area.allKey, 'all scope');
-  return out;
-}
-
-const PERMISSION_GROUPS = PERMISSION_AREAS.map((area) => ({
-  label: area.label,
-  options: permissionOptions(area),
-})).filter((group) => group.options.length > 0);
-
-const KNOWN_PERMISSION_KEYS = new Set(
-  PERMISSION_GROUPS.flatMap((group) => group.options.map((option) => option.key)),
-);
-
-const DEFAULT_INSTANCE_USER_PERMISSIONS = [
-  PermissionKey.INSTANCES_VIEW,
-  PermissionKey.INSTANCES_START,
-  PermissionKey.INSTANCES_STOP,
-  PermissionKey.INSTANCES_RESTART,
-];
+const PERMISSION_GROUPS = (() => {
+  const groups = new Map<string, InstancePermissionDef[]>();
+  for (const def of INSTANCE_PERMISSION_CATALOG) {
+    const list = groups.get(def.group) ?? [];
+    list.push(def);
+    groups.set(def.group, list);
+  }
+  return Array.from(groups, ([label, options]) => ({ label, options }));
+})();
 
 const InstanceUsers: React.FC<{ instanceId: number }> = ({ instanceId }) => {
-  const permissions = useAuthStore((s) => s.permissions);
-  const canEditGlobal = hasPermissionAny(permissions, PermissionKey.INSTANCES_EDIT, PermissionKey.MANAGE_INSTANCES);
   const confirm = useConfirm();
 
   const [snapshot, setSnapshot] = useState<InstanceUsersSnapshot | null>(null);
@@ -94,7 +64,7 @@ const InstanceUsers: React.FC<{ instanceId: number }> = ({ instanceId }) => {
     load();
   }, [load]);
 
-  const canManage = (snapshot?.can_manage ?? false) && canEditGlobal;
+  const canManage = snapshot?.can_manage ?? false;
 
   const openAdd = () => {
     setEditing(null);
@@ -107,7 +77,7 @@ const InstanceUsers: React.FC<{ instanceId: number }> = ({ instanceId }) => {
   const openEdit = (user: InstanceSubuser) => {
     setEditing(user);
     setIdentifier(user.username);
-    setSelected(user.permissions.filter((key) => KNOWN_PERMISSION_KEYS.has(key)));
+    setSelected(user.permissions.filter((key) => INSTANCE_PERMISSION_KEYS.has(key)));
     setFormError('');
     setModalOpen(true);
   };
@@ -303,7 +273,7 @@ const InstanceUsers: React.FC<{ instanceId: number }> = ({ instanceId }) => {
                       className="accent-white"
                     />
                     <code className="text-[11px] text-gray-200 font-mono">{option.key}</code>
-                    {option.hint && <span className="text-[10px] text-gray-500">({option.hint})</span>}
+                    <span className="text-[10px] text-gray-500">{option.label}</span>
                   </label>
                 ))}
               </div>
