@@ -922,6 +922,29 @@ func NewRouter() http.Handler {
 			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Delete("/{key}", handlers.DeleteSecretHandler)
 		})
 
+		// Native instance users (access roster) + databases (allocation
+		// records). Reads ride the instance-view gate; mutations use the
+		// instances EDIT umbrella, and the handlers additionally enforce the
+		// per-user instance permission key. Both pages honour
+		// instance_controls.show_users_page / show_databases_page.
+		r.Route("/api/instances/{id}/users", func(r chi.Router) {
+			viewInstances := requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)
+			editInstances := requireUmbrellaOrAction(instancesG, permissions.ActionEdit)
+			r.With(viewInstances).Get("/", handlers.ListInstanceUsersHandler)
+			r.With(editInstances).Post("/", handlers.AddInstanceUserHandler)
+			r.With(editInstances).Put("/{user_id}", handlers.UpdateInstanceUserHandler)
+			r.With(editInstances).Delete("/{user_id}", handlers.DeleteInstanceUserHandler)
+		})
+		r.Route("/api/instances/{id}/databases", func(r chi.Router) {
+			viewInstances := requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)
+			editInstances := requireUmbrellaOrAction(instancesG, permissions.ActionEdit)
+			r.With(viewInstances).Get("/", handlers.ListInstanceDatabasesHandler)
+			r.With(editInstances).Post("/", handlers.CreateInstanceDatabaseHandler)
+			r.With(viewInstances).Post("/{db_id}/reveal", handlers.RevealInstanceDatabaseHandler)
+			r.With(editInstances).Post("/{db_id}/rotate", handlers.RotateInstanceDatabasePasswordHandler)
+			r.With(editInstances).Delete("/{db_id}", handlers.DeleteInstanceDatabaseHandler)
+		})
+
 		// Automation jobs + runs. Trigger is the manual "Run now" hit.
 		// Transfer routes (/import, /import/url, /{job_id}/download) sit
 		// before the {job_id} param routes so the literals win.
