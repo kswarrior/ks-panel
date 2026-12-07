@@ -28,12 +28,17 @@ export const PermissionKey = {
   MANAGE_INSTANCE_PAGES: 'MANAGE_INSTANCE_PAGES',
   MANAGE_TICKETS: 'MANAGE_TICKETS',
   MANAGE_NOTIFICATIONS: 'MANAGE_NOTIFICATIONS',
-  // Gates the "Updates" tab on the admin System page — checking for a newer
-  // release + downloading + swapping + restarting the panel binary. Admin
-  // gets it by default; other roles can be denied the self-update verb
-  // without losing the rest of the system telemetry (ACCESS_ADMIN_PANEL).
-  MANAGE_PANEL_UPDATE: 'MANAGE_PANEL_UPDATE',
-  // AI Chat group: AI_CHAT_USE is the umbrella (full assistant access).
+	// Gates the "Updates" tab on the admin System page — checking for a newer
+	// release + downloading + swapping + restarting the panel binary. Admin
+	// gets it by default; other roles can be denied the self-update verb
+	// without losing the rest of the system telemetry (ACCESS_ADMIN_PANEL).
+	MANAGE_PANEL_UPDATE: 'MANAGE_PANEL_UPDATE',
+	// Gates the Frontend Packages admin page — operators install/activate/remove
+	// completely custom frontend packages (ZIP files containing a full React SPA)
+	// that replace the embedded default frontend at runtime. No rebuild/restart
+	// required. Admin gets it by default.
+	MANAGE_FRONTEND_PACKAGES: 'MANAGE_FRONTEND_PACKAGES',
+	// AI Chat group: AI_CHAT_USE is the umbrella (full assistant access).
   // The four sub-caps narrow it so a role can be limited to just Q&A
   // without fleet tools, or Q&A + read tools without write proposals.
   // Keep in sync with internal/permissions/keys.go.
@@ -461,6 +466,15 @@ export const PERMISSION_AREAS: PermissionArea[] = [
   {
     label: 'System',
     umbrella: PermissionKey.MANAGE_PANEL_UPDATE,
+    keys: {},
+  },
+  // Frontend Packages cluster: MANAGE_FRONTEND_PACKAGES is the umbrella for
+  // installing/activating/removing custom frontend packages (ZIP files containing
+  // a full React SPA) that replace the embedded default frontend at runtime.
+  // No CRUD verbs and no Own/All scope: the surface is a single global verb.
+  {
+    label: 'Frontend Packages',
+    umbrella: PermissionKey.MANAGE_FRONTEND_PACKAGES,
     keys: {},
   },
 ];
