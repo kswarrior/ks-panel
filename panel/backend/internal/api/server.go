@@ -332,7 +332,7 @@ func NewRouter() http.Handler {
 		// Self-service Instances — now strictly permission-gated (permission is King).
 		// Requires any instance view permission (VIEW_INSTANCES page key or
 		// MANAGE_INSTANCES umbrella / INSTANCES_VIEW / OWN / ALL).
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/me/instances", handlers.ListMyInstancesHandler)
+		r.Get("/api/me/instances", handlers.ListMyInstancesHandler)
 
 		// Admin: users management. MANAGE_USERS (umbrella) implies every
 		// action on this area, so each route accepts the umbrella OR the
@@ -715,7 +715,10 @@ func NewRouter() http.Handler {
 			r.With(requireUmbrellaOrAction(instancePagesG, permissions.ActionCreate)).Post("/bulk", handlers.BulkCreateInstancePagesHandler)
 			// Static literals before param routes so "/execute-action", "/marketplace",
 			// "/local", "/import" etc. are not captured as {id}.
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/execute-action", handlers.ExecuteCustomPageActionHandler)
+			// Access is resolved inside the handler from the body's instance_id
+			// (owner / All / linked subuser / legacy global manager) and the
+			// executed action type is checked against the instance catalog.
+			r.Post("/execute-action", handlers.ExecuteCustomPageActionHandler)
 			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/execute-module-action", handlers.ExecuteModulePageActionHandler)
 			// Per-page server KV store (migration 078): same VIEW_INSTANCES
 			// gate as execute-action; each handler additionally enforces the
@@ -957,37 +960,32 @@ func NewRouter() http.Handler {
 		// Transfer routes (/import, /import/url, /{job_id}/download) sit
 		// before the {job_id} param routes so the literals win.
 		r.Route("/api/instances/{id}/automation", func(r chi.Router) {
-			// Reads: any instance viewer. Writes/runs: EDIT on the instances
-			// area (MANAGE_INSTANCES umbrella or INSTANCES_EDIT), so a
-			// read-only viewer can inspect schedules/runs but cannot create,
-			// edit, delete, pause or fire a job — and cannot import YAML.
-			viewInstances := requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)
-			editInstances := requireUmbrellaOrAction(instancesG, permissions.ActionEdit)
-			r.With(viewInstances).Get("/", handlers.ListAutomationHandler)
-			r.With(viewInstances).Get("/runs", handlers.ListAutomationRunsHandler)
-			r.With(viewInstances).Get("/runs/{run_id}", handlers.GetAutomationRunHandler)
-			r.With(viewInstances).Post("/validate", handlers.ValidateAutomationScheduleHandler)
-			r.With(viewInstances).Get("/{job_id}/download", handlers.DownloadAutomationHandler)
-			r.With(editInstances).Post("/", handlers.CreateAutomationHandler)
-			r.With(editInstances).Post("/import", handlers.ImportAutomationHandler)
-			r.With(editInstances).Post("/import/url", handlers.ImportAutomationFromURLHandler)
-			r.With(editInstances).Put("/{job_id}", handlers.UpdateAutomationHandler)
-			r.With(editInstances).Delete("/{job_id}", handlers.DeleteAutomationHandler)
-			r.With(editInstances).Post("/{job_id}/run", handlers.TriggerRunHandler)
-			r.With(editInstances).Post("/{job_id}/pause", handlers.PauseAutomationHandler)
-			r.With(editInstances).Post("/{job_id}/resume", handlers.ResumeAutomationHandler)
-			r.With(editInstances).Post("/runs/{run_id}/cancel", handlers.CancelAutomationRunHandler)
+			// Reads: schedule.read. Writes/runs: schedule.create/update/delete.
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleRead)).Get("/", handlers.ListAutomationHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleRead)).Get("/runs", handlers.ListAutomationRunsHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleRead)).Get("/runs/{run_id}", handlers.GetAutomationRunHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleRead)).Post("/validate", handlers.ValidateAutomationScheduleHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleRead)).Get("/{job_id}/download", handlers.DownloadAutomationHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleCreate)).Post("/", handlers.CreateAutomationHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleCreate)).Post("/import", handlers.ImportAutomationHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleCreate)).Post("/import/url", handlers.ImportAutomationFromURLHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleUpdate)).Put("/{job_id}", handlers.UpdateAutomationHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleDelete)).Delete("/{job_id}", handlers.DeleteAutomationHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleUpdate)).Post("/{job_id}/run", handlers.TriggerRunHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleUpdate)).Post("/{job_id}/pause", handlers.PauseAutomationHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleUpdate)).Post("/{job_id}/resume", handlers.ResumeAutomationHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleUpdate)).Post("/runs/{run_id}/cancel", handlers.CancelAutomationRunHandler)
 		})
 
 		// Live Processes / Metrics / Ports (sourced from edge inspect, cached).
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/processes", handlers.ListProcessesHandler)
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/api/instances/{id}/processes/kill", handlers.KillProcessHandler)
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/metrics", handlers.MetricsHandler)
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/metrics/history", handlers.MetricsHistoryHandler)
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/live", handlers.GetInstanceLiveHandler)
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/ports", handlers.ListPortsHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermControlConsole)).Get("/api/instances/{id}/processes", handlers.ListProcessesHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermControlConsole)).Post("/api/instances/{id}/processes/kill", handlers.KillProcessHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermControlConsole)).Get("/api/instances/{id}/metrics", handlers.MetricsHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermControlConsole)).Get("/api/instances/{id}/metrics/history", handlers.MetricsHistoryHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermControlConsole)).Get("/api/instances/{id}/live", handlers.GetInstanceLiveHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermAllocationRead)).Get("/api/instances/{id}/ports", handlers.ListPortsHandler)
 		// Ports editor: PUT requires EDIT (MANAGE_INSTANCES umbrella or INSTANCES_EDIT).
-		r.With(requireUmbrellaOrAction(instancesG, permissions.ActionEdit)).Put("/api/instances/{id}/ports", handlers.UpdatePortsHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermAllocationUpdate)).Put("/api/instances/{id}/ports", handlers.UpdatePortsHandler)
 
 		// Bulk cached live-state resources (now inside r.Route("/api/instances") as
 		// GET "/cached-resources" so the static literal is resolved before
@@ -995,19 +993,19 @@ func NewRouter() http.Handler {
 
 		// Snapshots (driver-managed backups the edge creates/restores/deletes).
 		r.Route("/api/instances/{id}/snapshots", func(r chi.Router) {
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/", handlers.ListSnapshotsHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/", handlers.CreateSnapshotHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/{snap_name}/restore", handlers.RestoreSnapshotHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Delete("/{snap_name}", handlers.DeleteSnapshotHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermFileArchive)).Get("/", handlers.ListSnapshotsHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermFileArchive)).Post("/", handlers.CreateSnapshotHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermFileArchive)).Post("/{snap_name}/restore", handlers.RestoreSnapshotHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermFileArchive)).Delete("/{snap_name}", handlers.DeleteSnapshotHandler)
 		})
 
 		// Snapshot schedules (per-instance cron driving edge snapshots +
 		// retention). Same VIEW gate as snapshots; mutators audit.
 		r.Route("/api/instances/{id}/snapshots/schedules", func(r chi.Router) {
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/", handlers.ListSnapshotSchedulesHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/", handlers.CreateSnapshotScheduleHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Put("/{schedule_id}", handlers.UpdateSnapshotScheduleHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Delete("/{schedule_id}", handlers.DeleteSnapshotScheduleHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleRead)).Get("/", handlers.ListSnapshotSchedulesHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleUpdate)).Post("/", handlers.CreateSnapshotScheduleHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleUpdate)).Put("/{schedule_id}", handlers.UpdateSnapshotScheduleHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermScheduleDelete)).Delete("/{schedule_id}", handlers.DeleteSnapshotScheduleHandler)
 		})
 
 		// Per-instance file-level tar backups (panel-stored, chunked
@@ -1015,25 +1013,25 @@ func NewRouter() http.Handler {
 		// gate as snapshots; chunked routes get the 1 GiB lift in
 		// DynamicMaxBodySize.
 		r.Route("/api/instances/{id}/backups", func(r chi.Router) {
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/", handlers.ListInstanceBackupsHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/", handlers.InitInstanceBackupHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Put("/{bid}/chunk", handlers.UploadInstanceBackupChunkHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/{bid}/download", handlers.DownloadInstanceBackupHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/{bid}/restore", handlers.RestoreInstanceBackupHandler)
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Delete("/{bid}", handlers.DeleteInstanceBackupHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermFileArchive)).Get("/", handlers.ListInstanceBackupsHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermFileArchive)).Post("/", handlers.InitInstanceBackupHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermFileArchive)).Put("/{bid}/chunk", handlers.UploadInstanceBackupChunkHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermFileArchive)).Get("/{bid}/download", handlers.DownloadInstanceBackupHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermFileArchive)).Post("/{bid}/restore", handlers.RestoreInstanceBackupHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermFileArchive)).Delete("/{bid}", handlers.DeleteInstanceBackupHandler)
 		})
 
 		// Per-instance audit timeline.
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/audit", handlers.ListInstanceAuditHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermActivityRead)).Get("/api/instances/{id}/audit", handlers.ListInstanceAuditHandler)
 
 		// Per-instance SFTP credentials. GET is masked (VIEW_INSTANCES, same
 		// gate as the terminal/files bridges the sftp.json page sits next
 		// to); the mutators require EDIT (MANAGE_INSTANCES umbrella or
 		// INSTANCES_EDIT) like the ports editor.
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/sftp", handlers.GetSFTPHandler)
-		r.With(requireUmbrellaOrAction(instancesG, permissions.ActionEdit)).Post("/api/instances/{id}/sftp/enable", handlers.EnableSFTPHandler)
-		r.With(requireUmbrellaOrAction(instancesG, permissions.ActionEdit)).Post("/api/instances/{id}/sftp/rotate", handlers.RotateSFTPHandler)
-		r.With(requireUmbrellaOrAction(instancesG, permissions.ActionEdit)).Post("/api/instances/{id}/sftp/disable", handlers.DisableSFTPHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermFileSftp)).Get("/api/instances/{id}/sftp", handlers.GetSFTPHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermFileSftp)).Post("/api/instances/{id}/sftp/enable", handlers.EnableSFTPHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermFileSftp)).Post("/api/instances/{id}/sftp/rotate", handlers.RotateSFTPHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermFileSftp)).Post("/api/instances/{id}/sftp/disable", handlers.DisableSFTPHandler)
 
 		// System snapshot (ACCESS_ADMIN_PANEL). One round-trip carries
 		// every tile the System page renders so the page can paint in a
