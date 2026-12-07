@@ -45,13 +45,13 @@ const (
 	InstPermDatabaseUpdate = "database.update"
 	InstPermDatabaseDelete = "database.delete"
 
-	InstPermScheduleCreate = "schedule.create"
-	InstPermScheduleRead   = "schedule.read"
-	InstPermScheduleUpdate = "schedule.update"
-	InstPermScheduleDelete = "schedule.delete"
+	InstPermAutomationCreate = "automation.create"
+	InstPermAutomationRead   = "automation.read"
+	InstPermAutomationUpdate = "automation.update"
+	InstPermAutomationDelete = "automation.delete"
 
-	InstPermSettingsRename = "settings.rename"
-	InstPermSettingsUpdate = "settings.update"
+	InstPermManageRename = "manage.rename"
+	InstPermManageUpdate = "manage.update"
 
 	InstPermActivityRead = "activity.read"
 )
@@ -85,26 +85,26 @@ var instancePermissionCatalog = []instancePermissionDef{
 	{InstPermFileUpdate, "Update files", "Files"},
 	{InstPermFileDelete, "Delete files", "Files"},
 	{InstPermFileArchive, "Archive files", "Files"},
-	{InstPermFileSftp, "SFTP access", "SFTP"},
+	{InstPermSftpAccess, "SFTP access", "SFTP"},
 
-	{InstPermAllocationRead, "View ports", "Ports"},
-	{InstPermAllocationUpdate, "Update ports", "Ports"},
+	{InstPermPortRead, "View ports", "Ports"},
+	{InstPermPortUpdate, "Update ports", "Ports"},
 
-	{InstPermStartupRead, "View env secrets", "Env"},
-	{InstPermStartupUpdate, "Update env secrets", "Env"},
+	{InstPermEnvRead, "View env secrets", "Env"},
+	{InstPermEnvUpdate, "Update env secrets", "Env"},
 
 	{InstPermDatabaseCreate, "Create databases", "Databases"},
 	{InstPermDatabaseRead, "View databases", "Databases"},
 	{InstPermDatabaseUpdate, "Update databases", "Databases"},
 	{InstPermDatabaseDelete, "Delete databases", "Databases"},
 
-	{InstPermScheduleCreate, "Create automation", "Automation"},
-	{InstPermScheduleRead, "View automation", "Automation"},
-	{InstPermScheduleUpdate, "Update automation", "Automation"},
-	{InstPermScheduleDelete, "Delete automation", "Automation"},
+	{InstPermAutomationCreate, "Create automation", "Automation"},
+	{InstPermAutomationRead, "View automation", "Automation"},
+	{InstPermAutomationUpdate, "Update automation", "Automation"},
+	{InstPermAutomationDelete, "Delete automation", "Automation"},
 
-	{InstPermSettingsRename, "Rename server", "Manage"},
-	{InstPermSettingsUpdate, "Update config", "Manage"},
+	{InstPermManageRename, "Rename server", "Manage"},
+	{InstPermManageUpdate, "Update config", "Manage"},
 
 	{InstPermActivityRead, "View activity", "Activity"},
 }
