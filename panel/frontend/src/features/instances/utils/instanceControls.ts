@@ -33,6 +33,8 @@ export interface InstanceControls {
   show_files_page: boolean;
   show_ports_page: boolean;
   show_automation_page: boolean;
+  show_users_page: boolean;
+  show_databases_page: boolean;
   default_tab: OverviewDefaultTab;
   // Floating menu "More" link target (page slug, e.g. "overview"). Rendered
   // inside the controls block so it snapshots per instance like the rest.
@@ -66,6 +68,8 @@ export const DEFAULT_INSTANCE_CONTROLS: InstanceControls = {
   show_files_page: true,
   show_ports_page: true,
   show_automation_page: true,
+  show_users_page: true,
+  show_databases_page: true,
   default_tab: 'details',
   more_page: 'overview',
   allow_rename: true,
@@ -135,6 +139,8 @@ export function resolveInstanceControls(
     show_files_page: boolOr(c.show_files_page, d.show_files_page),
     show_ports_page: boolOr(c.show_ports_page, d.show_ports_page),
     show_automation_page: boolOr(c.show_automation_page, d.show_automation_page),
+    show_users_page: boolOr(c.show_users_page, d.show_users_page),
+    show_databases_page: boolOr(c.show_databases_page, d.show_databases_page),
     default_tab: def,
     more_page: morePage || d.more_page,
     allow_rename: boolOr(c.allow_rename, d.allow_rename),

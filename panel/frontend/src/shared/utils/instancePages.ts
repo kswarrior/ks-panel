@@ -35,7 +35,7 @@ const FALLBACK_ICON = '<circle cx="12" cy="12" r="9" />';
 // spec.pages row (resolved by InstanceDetail before the whitelist). Their
 // backend bridges skip the page whitelist (auth + permission gates still
 // apply). Env remains a custom library page.
-export const BUILTIN_PAGE_SLUGS = ['overview', 'details', 'monitoring', 'manage', 'activity', 'terminal', 'files', 'ports', 'automation', 'sftp'];
+export const BUILTIN_PAGE_SLUGS = ['overview', 'details', 'monitoring', 'manage', 'activity', 'terminal', 'files', 'ports', 'automation', 'users', 'databases', 'sftp'];
 
 // normalizePageSlug trims a user-entered page slug/URL into canonical form:
 // leading/trailing slashes and whitespace go away ("  /overview/ " →

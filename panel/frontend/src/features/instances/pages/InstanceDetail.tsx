@@ -30,6 +30,8 @@ import InstanceOverview from '@/features/instances/pages/InstanceOverview';
 import InstanceTerminal from '@/features/instances/pages/InstanceTerminal';
 import InstanceFiles from '@/features/instances/pages/InstanceFiles';
 import InstancePorts from '@/features/instances/pages/InstancePorts';
+import InstanceUsers from '@/features/instances/pages/InstanceUsers';
+import InstanceDatabases from '@/features/instances/pages/InstanceDatabases';
 import InstanceAutomation from '@/features/instances/pages/InstanceAutomation';
 import InstanceAutomationEditor from '@/features/instances/pages/InstanceAutomationEditor';
 import { resolveInstanceControls } from '@/features/instances/utils/instanceControls';
@@ -162,6 +164,8 @@ export const InstanceDynamicPage: React.FC = () => {
     files: 'show_files_page',
     ports: 'show_ports_page',
     automation: 'show_automation_page',
+    users: 'show_users_page',
+    databases: 'show_databases_page',
   };
   if (builtinPageFlag[effectiveSlug]) {
     const controls = resolveInstanceControls(instance.config);
@@ -175,6 +179,8 @@ export const InstanceDynamicPage: React.FC = () => {
     if (effectiveSlug === 'terminal') return <InstanceTerminal instanceId={instanceId} />;
     if (effectiveSlug === 'files') return <InstanceFiles instanceId={instanceId} />;
     if (effectiveSlug === 'ports') return <InstancePorts instanceId={instanceId} />;
+    if (effectiveSlug === 'users') return <InstanceUsers instanceId={instanceId} />;
+    if (effectiveSlug === 'databases') return <InstanceDatabases instanceId={instanceId} />;
     return <InstanceAutomation instanceId={instanceId} config={instance.config} />;
   }
 
