@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { listActivity } from '@/shared/api/admin';
+import { getActivityRetention, listActivity, setActivityRetention } from '@/shared/api/admin';
 import type { ActivityLog, ActivityCategory } from '@/features/activity/types/activity';
 import SkeletonGrid from '@/shared/components/ui/SkeletonGrid';
 import ErrorState from '@/shared/components/ui/ErrorState';
@@ -24,13 +24,53 @@ const CATEGORY_META: Array<{ key: ActivityCategory; label: string }> = [
   { key: 'theme', label: 'Theme' },
 ];
 
+const RETENTION_OPTIONS: Array<{ days: number; label: string }> = [
+  { days: 0, label: 'Keep forever' },
+  { days: 30, label: '30 days' },
+  { days: 90, label: '90 days' },
+  { days: 180, label: '180 days' },
+  { days: 365, label: '1 year' },
+  { days: 730, label: '2 years' },
+  { days: 3650, label: '10 years' },
+];
+
 const ActivityPage: React.FC = () => {
   const [rows, setRows] = useState<ActivityLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<ActivityCategory | ''>('');
   const [filterOpen, setFilterOpen] = useState(false);
+  const [retentionDays, setRetentionDays] = useState(0);
+  const [retentionSaving, setRetentionSaving] = useState(false);
+  const [retentionError, setRetentionError] = useState('');
   const filterRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let dead = false;
+    getActivityRetention()
+      .then((days) => {
+        if (!dead) setRetentionDays(days);
+      })
+      .catch(() => {
+        if (!dead) setRetentionError('Could not load retention setting.');
+      });
+    return () => {
+      dead = true;
+    };
+  }, []);
+
+  const changeRetention = async (days: number) => {
+    setRetentionSaving(true);
+    setRetentionError('');
+    try {
+      const stored = await setActivityRetention(days);
+      setRetentionDays(stored);
+    } catch (e: any) {
+      setRetentionError(e?.response?.data || 'Could not save retention setting.');
+    } finally {
+      setRetentionSaving(false);
+    }
+  };
 
   // Cards per page — server fetch limit, same localStorage pattern as
   // Templates. Tuned from the count badge's icon toggle.
@@ -127,6 +167,23 @@ const ActivityPage: React.FC = () => {
                         <option key={c.key} value={c.key}>{c.label}</option>
                       ))}
                     </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-gray-400 uppercase tracking-wide mb-1.5">Audit retention</label>
+                    <select
+                      value={retentionDays}
+                      disabled={retentionSaving}
+                      onChange={(e) => void changeRetention(Number(e.target.value))}
+                      className="w-full glass-field"
+                    >
+                      {RETENTION_OPTIONS.map((option) => (
+                        <option key={option.days} value={option.days}>{option.label}</option>
+                      ))}
+                    </select>
+                    <p className="text-[10px] text-gray-500 mt-1">
+                      Older activity is pruned hourly. “Keep forever” never deletes history.
+                    </p>
+                    {retentionError && <p className="text-[10px] text-red-400 mt-1">{retentionError}</p>}
                   </div>
                   <div className="pt-2 border-t border-white/5 flex items-center justify-end gap-2">
                     <button

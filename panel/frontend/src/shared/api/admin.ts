@@ -512,6 +512,18 @@ export async function listActivity(
   return res.data;
 }
 
+export async function getActivityRetention(): Promise<number> {
+  const res = await client.get<{ audit_retention_days: number }>('/api/activity/retention');
+  return res.data.audit_retention_days;
+}
+
+export async function setActivityRetention(days: number): Promise<number> {
+  const res = await client.put<{ audit_retention_days: number }>('/api/activity/retention', {
+    audit_retention_days: days,
+  });
+  return res.data.audit_retention_days;
+}
+
 // ---- System (monitoring snapshot) ---------------------------------------
 // One round-trip carries every tile the System page renders so the page
 // can paint in a single fetch and refresh on an interval without re-querying.

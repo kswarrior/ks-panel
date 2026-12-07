@@ -173,6 +173,16 @@ function formatIP(ip: string): string {
   return ip;
 }
 
+function sourceLabel(source?: string): string {
+  switch (source) {
+    case 'dashboard': return 'Dashboard';
+    case 'api': return 'API';
+    case 'system': return 'System';
+    case 'automation': return 'Automation';
+    default: return '';
+  }
+}
+
 function avatarInitial(name: string): string {
   if (!name) return '?';
   return name.trim().charAt(0).toUpperCase();
@@ -273,6 +283,12 @@ const ActivityCards: React.FC<ActivityCardsProps> = ({ rows }) => {
                 <span className="truncate">{formatRelative(r.created_at)}</span>
                 <span className="truncate hidden sm:inline" style={{ opacity: 0.5 }}>·</span>
                 <span className="hidden sm:inline truncate" style={{ opacity: 0.5 }}>{formatAbsolute(r.created_at)}</span>
+                {sourceLabel(r.source) && (
+                  <>
+                    <span className="truncate hidden sm:inline" style={{ opacity: 0.5 }}>·</span>
+                    <span className="hidden sm:inline truncate" style={{ opacity: 0.65 }}>{sourceLabel(r.source)}</span>
+                  </>
+                )}
               </div>
               <div className="flex items-center gap-1.5 shrink-0" style={{ color: 'var(--ks-text-heading)', opacity: 0.85 }} title={`Client IP · ${formatIP(r.ip_address)}`}>
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5">
