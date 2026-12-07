@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+
+	ksdb "github.com/example/kspanel/internal/db"
 )
 
 // InstanceUser is one panel account linked to an instance. The owner is not
@@ -33,6 +35,27 @@ type InstanceUserRepository struct {
 
 func NewInstanceUserRepository(db *sql.DB) *InstanceUserRepository {
 	return &InstanceUserRepository{db: db}
+}
+
+func (r *InstanceUserRepository) engine() string { return detectEngine(r.db) }
+
+func (r *InstanceUserRepository) rebind(q string) string { return ksdb.Rebind(r.engine(), q) }
+
+// insertID executes an INSERT and returns the new primary key on every engine
+// (pgx has no LastInsertId, so Postgres appends RETURNING id).
+func (r *InstanceUserRepository) insertID(q string, args ...any) (int64, error) {
+	if r.engine() == "postgres" {
+		var id int64
+		if err := r.db.QueryRow(r.rebind(q+" RETURNING id"), args...).Scan(&id); err != nil {
+			return 0, err
+		}
+		return id, nil
+	}
+	res, err := r.db.Exec(r.rebind(q), args...)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
 }
 
 // List returns the linked accounts for an instance joined with their current
