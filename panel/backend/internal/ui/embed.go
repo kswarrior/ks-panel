@@ -44,29 +44,6 @@ func CustomFrontendFileSystem(customPath string) http.FileSystem {
 	return http.Dir(customPath)
 }
 
-// ActiveFrontendFileSystem returns the appropriate filesystem based on the
-// active frontend package ID. Empty string means use embedded default.
-// This function is called at request time to allow dynamic switching without restart.
-func ActiveFrontendFileSystem(activePackageID string) http.FileSystem {
-	if activePackageID == "" {
-		return FileSystem()
-	}
-	dataDir := os.Getenv("KSPANEL_DATA_DIR")
-	if dataDir == "" {
-		// Fallback to config.DataDir would require importing config package
-		// which creates a cycle. Use a reasonable default.
-		cwd, _ := os.Getwd()
-		dataDir = filepath.Join(cwd, "data")
-	}
-	customPath := filepath.Join(dataDir, "frontends", activePackageID)
-	fs := CustomFrontendFileSystem(customPath)
-	if fs == nil {
-		// Fall back to embedded if custom frontend is invalid/missing
-		return FileSystem()
-	}
-	return fs
-}
-
 // fallbackFileSystem implements http.FileSystem for the minimal fallback.
 type fallbackFileSystem struct{}
 
