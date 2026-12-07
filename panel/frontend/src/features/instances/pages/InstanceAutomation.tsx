@@ -82,7 +82,7 @@ function jobSummary(job: Automation): string {
 const InstanceAutomation: React.FC<{ instanceId: number; config?: string }> = ({ instanceId, config }) => {
   const navigate = useNavigate();
   const access = useInstanceAccess(instanceId);
-  const canEditPermission = instanceAllows(access, 'schedule.update');
+  const canEditPermission = instanceAllows(access, 'automation.update');
   const autoConfig = useMemo(() => resolveAutomationControls(config), [config]);
   const canEdit = canEditPermission && autoConfig.allowEdit;
   const confirm = useConfirm();

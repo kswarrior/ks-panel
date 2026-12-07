@@ -40,7 +40,7 @@ interface Props {
 
 const InstanceSftpCard: React.FC<Props> = ({ instanceId }) => {
   const access = useInstanceAccess(instanceId);
-  const canEdit = instanceAllows(access, 'file.sftp');
+  const canEdit = instanceAllows(access, 'sftp.access');
   const confirm = useConfirm();
 
   const [info, setInfo] = useState<SFTPInfo | null>(null);

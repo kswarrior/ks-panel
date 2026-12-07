@@ -27,26 +27,26 @@ export const INSTANCE_PERMISSION_CATALOG: InstancePermissionDef[] = [
   { key: 'file.update', label: 'Update files', group: 'Files' },
   { key: 'file.delete', label: 'Delete files', group: 'Files' },
   { key: 'file.archive', label: 'Archive files', group: 'Files' },
-  { key: 'file.sftp', label: 'SFTP access', group: 'SFTP' },
+  { key: 'sftp.access', label: 'SFTP access', group: 'SFTP' },
 
-  { key: 'allocation.read', label: 'View ports', group: 'Ports' },
-  { key: 'allocation.update', label: 'Update ports', group: 'Ports' },
+  { key: 'port.read', label: 'View ports', group: 'Ports' },
+  { key: 'port.update', label: 'Update ports', group: 'Ports' },
 
-  { key: 'startup.read', label: 'View env secrets', group: 'Env' },
-  { key: 'startup.update', label: 'Update env secrets', group: 'Env' },
+  { key: 'env.read', label: 'View env secrets', group: 'Env' },
+  { key: 'env.update', label: 'Update env secrets', group: 'Env' },
 
   { key: 'database.create', label: 'Create databases', group: 'Databases' },
   { key: 'database.read', label: 'View databases', group: 'Databases' },
   { key: 'database.update', label: 'Update databases', group: 'Databases' },
   { key: 'database.delete', label: 'Delete databases', group: 'Databases' },
 
-  { key: 'schedule.create', label: 'Create automation', group: 'Automation' },
-  { key: 'schedule.read', label: 'View automation', group: 'Automation' },
-  { key: 'schedule.update', label: 'Update automation', group: 'Automation' },
-  { key: 'schedule.delete', label: 'Delete automation', group: 'Automation' },
+  { key: 'automation.create', label: 'Create automation', group: 'Automation' },
+  { key: 'automation.read', label: 'View automation', group: 'Automation' },
+  { key: 'automation.update', label: 'Update automation', group: 'Automation' },
+  { key: 'automation.delete', label: 'Delete automation', group: 'Automation' },
 
-  { key: 'settings.rename', label: 'Rename server', group: 'Manage' },
-  { key: 'settings.update', label: 'Update config', group: 'Manage' },
+  { key: 'manage.rename', label: 'Rename server', group: 'Manage' },
+  { key: 'manage.update', label: 'Update config', group: 'Manage' },
 
   { key: 'activity.read', label: 'View activity', group: 'Activity' },
 ];
@@ -83,16 +83,16 @@ export function instancePermissionForPageSlug(slug: string): string | null {
     case 'files':
       return 'file.read';
     case 'ports':
-      return 'allocation.read';
+      return 'port.read';
     case 'users':
       return 'user.read';
     case 'databases':
       return 'database.read';
     case 'automation':
     case 'automation/edit':
-      return 'schedule.read';
+      return 'automation.read';
     case 'sftp':
-      return 'file.sftp';
+      return 'sftp.access';
     case 'activity':
       return 'activity.read';
     default:

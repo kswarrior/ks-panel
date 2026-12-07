@@ -180,8 +180,8 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
   // per-instance role grants, while owners/global admins are unrestricted.
   const canReinstall = instanceAllows(access, 'control.reinstall');
   // Rename and advanced config ride on their own instance keys.
-  const canRename = instanceAllows(access, 'settings.rename');
-  const canEdit = instanceAllows(access, 'settings.update');
+  const canRename = instanceAllows(access, 'manage.rename');
+  const canEdit = instanceAllows(access, 'manage.update');
   // Destroy stays a fleet-wide operation (not exposed to instance sub-users).
   const canDelete = hasPermissionAny(
     permissions,
@@ -1112,7 +1112,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
                 </button>
               </div>
             ) : (
-              <p className="text-xs text-gray-500">You need the settings.rename permission to rename.</p>
+              <p className="text-xs text-gray-500">You need the manage.rename permission to rename.</p>
             )}
             {renameMsg && <p className="text-xs text-gray-400 mt-2">{renameMsg}</p>}
           </div>
