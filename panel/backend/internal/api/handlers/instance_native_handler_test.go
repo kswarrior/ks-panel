@@ -16,8 +16,8 @@ func TestSanitizeInstancePermissions(t *testing.T) {
 		t.Fatalf("sanitize: %v", err)
 	}
 	want := []string{
-		InstPermControlStart,
 		InstPermDatabaseDelete,
+		InstPermControlStart,
 		InstPermFileRead,
 		InstPermUserRead,
 	}
