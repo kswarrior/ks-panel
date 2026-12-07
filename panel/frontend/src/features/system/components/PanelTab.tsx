@@ -393,61 +393,56 @@ const PanelTab: React.FC<PanelTabProps> = ({ snap, info, infoErr, infoLoading, r
             <span className="w-1 h-5 rounded bg-sky-400" />
             Update Channel
           </h3>
-          <div className="flex items-center gap-2">
-            <label className="flex items-center gap-2">
-              <span className="text-xs text-gray-400">Scheduled updates</span>
-              <button
-                type="button"
-                onClick={() => toggleAllSchedules(!schedulesEnabled)}
-                disabled={toggleLoading || schedulesLoading}
-                className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                  schedulesEnabled
-                    ? 'bg-emerald-500 border-emerald-500'
-                    : 'bg-gray-600 border-gray-600'
-                } disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:ring-offset-2 focus:ring-offset-gray-900`}
-                role="switch"
-                aria-checked={schedulesEnabled}
-                aria-label={schedulesEnabled ? 'Disable scheduled updates' : 'Enable scheduled updates'}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
-                    schedulesEnabled ? 'translate-x-5' : 'translate-x-0'
-                  }`}
-                />
-              </button>
-            </label>
-            {schedulesEnabled && (
-              <button
-                type="button"
-                onClick={openScheduleConfig}
-                className="ks-ghost-btn px-3 py-1.5 rounded text-sm text-xs"
-              >
-                Config
-              </button>
-            )}
+          <button
+            onClick={doCheck}
+            disabled={checkLoading || restarting}
+            aria-label="Check for updates"
+            className="ks-icon-btn inline-flex items-center justify-center w-9 h-9 rounded border border-white/10 text-gray-200 hover:bg-white/10 disabled:opacity-50"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 ${checkLoading ? 'animate-spin' : ''}`}>
+              <polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Scheduled updates line */}
+        <div className="flex items-center justify-between gap-2">
+          <label className="flex items-center gap-3">
+            <span className="text-sm font-medium text-white">Scheduled updates</span>
             <button
-              onClick={doCheck}
-              disabled={checkLoading || restarting}
-              aria-label="Check for updates"
-              className="ks-icon-btn inline-flex items-center justify-center w-9 h-9 rounded border border-white/10 text-gray-200 hover:bg-white/10 disabled:opacity-50"
+              type="button"
+              onClick={() => toggleAllSchedules(!schedulesEnabled)}
+              disabled={toggleLoading || schedulesLoading}
+              className={`relative inline-flex h-7 w-14 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
+                schedulesEnabled
+                  ? 'bg-emerald-500 border-emerald-500'
+                  : 'bg-gray-600 border-gray-600'
+              } disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:ring-offset-2 focus:ring-offset-gray-900`}
+              role="switch"
+              aria-checked={schedulesEnabled}
+              aria-label={schedulesEnabled ? 'Disable scheduled updates' : 'Enable scheduled updates'}
             >
-              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 ${checkLoading ? 'animate-spin' : ''}`}>
-                <polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-              </svg>
+              <span
+                aria-hidden="true"
+                className={`inline-block h-6 w-6 transform rounded-full bg-white transition-transform ${
+                  schedulesEnabled ? 'translate-x-7' : 'translate-x-0'
+                }`}
+              />
             </button>
+          </label>
+          {schedulesEnabled && (
             <button
-              onClick={() => setReinstallConfirmOpen(true)}
-              disabled={reinstallBackgroundBusy || restarting}
-              className="inline-flex items-center gap-2 px-3 py-1.5 rounded text-sm"
-              style={{ background: 'var(--ks-accent-danger, #b91c1c)', color: '#fff' }}
+              type="button"
+              onClick={openScheduleConfig}
+              className="ks-ghost-btn inline-flex items-center gap-2 px-3 py-2 rounded text-sm"
             >
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-                <path d="M13 2L3 14h9l-1 8 10-12-10-12z" />
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 21.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
               </svg>
-              Reinstall
+              Config
             </button>
-          </div>
+          )}
         </div>
         <div className="flex items-center gap-2 mb-2">
           {check?.checked_at && (
@@ -538,6 +533,21 @@ const PanelTab: React.FC<PanelTabProps> = ({ snap, info, infoErr, infoLoading, r
           </div>
         )}
       </section>
+
+      {/* Reinstall — bottom right */}
+      <div className="flex justify-end">
+        <button
+          onClick={() => setReinstallConfirmOpen(true)}
+          disabled={reinstallBackgroundBusy || restarting}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded text-sm disabled:opacity-50"
+          style={{ background: 'var(--ks-accent-danger, #b91c1c)', color: '#fff' }}
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+            <path d="M13 2L3 14h9l-1 8 10-12-10-12z" />
+          </svg>
+          Reinstall
+        </button>
+      </div>
 
       {/* Schedule Config Modal */}
       <GlassModal
