@@ -14,67 +14,36 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/example/kspanel/internal/permissions"
 	"github.com/example/kspanel/internal/repository"
 	"github.com/go-chi/chi/v5"
 )
 
 const maxInstanceUsers = 50
 
-type instancePermissionDef struct {
-	Key   string `json:"key"`
-	Label string `json:"label"`
-	Group string `json:"group"`
-}
-
-// instancePermissionCatalog is the server-side allow-list for per-instance
-// user permissions. Keys mirror the Pterodactyl client permission set so the
-// page feels familiar; the frontend renders groups in this order.
-var instancePermissionCatalog = []instancePermissionDef{
-	{"control.console", "Console access", "Control"},
-	{"control.start", "Start server", "Control"},
-	{"control.stop", "Stop server", "Control"},
-	{"control.restart", "Restart server", "Control"},
-	{"user.create", "Create users", "Users"},
-	{"user.read", "View users", "Users"},
-	{"user.update", "Update users", "Users"},
-	{"user.delete", "Delete users", "Users"},
-	{"file.create", "Create files", "Files"},
-	{"file.read", "Read files", "Files"},
-	{"file.update", "Update files", "Files"},
-	{"file.delete", "Delete files", "Files"},
-	{"file.archive", "Archive files", "Files"},
-	{"file.sftp", "SFTP access", "Files"},
-	{"allocation.read", "View allocations", "Allocations"},
-	{"allocation.create", "Create allocations", "Allocations"},
-	{"allocation.update", "Update allocations", "Allocations"},
-	{"allocation.delete", "Delete allocations", "Allocations"},
-	{"startup.read", "View startup", "Startup"},
-	{"startup.update", "Update startup", "Startup"},
-	{"startup.docker", "Docker image", "Startup"},
-	{"database.create", "Create databases", "Databases"},
-	{"database.read", "View databases", "Databases"},
-	{"database.update", "Update databases", "Databases"},
-	{"database.delete", "Delete databases", "Databases"},
-	{"schedule.create", "Create schedules", "Schedules"},
-	{"schedule.read", "View schedules", "Schedules"},
-	{"schedule.update", "Update schedules", "Schedules"},
-	{"schedule.delete", "Delete schedules", "Schedules"},
-	{"settings.rename", "Rename server", "Settings"},
-	{"settings.reinstall", "Reinstall server", "Settings"},
-	{"activity.read", "View activity", "Settings"},
-}
-
+// instancePermissionKeys is the server-side allow-list for per-instance user
+// permissions. It mirrors the panel's canonical permission areas so instance
+// users are granted real panel keys (USERS_VIEW, INSTANCES_START, ...).
 var instancePermissionKeys = func() map[string]bool {
-	out := make(map[string]bool, len(instancePermissionCatalog))
-	for _, p := range instancePermissionCatalog {
-		out[p.Key] = true
+	out := make(map[string]bool)
+	for _, group := range permissions.AllGroups() {
+		for _, key := range group.AllKeys() {
+			if key != "" {
+				out[key] = true
+			}
+		}
 	}
 	return out
 }()
 
 // defaultInstancePermissions is applied when a new subuser is added without an
 // explicit permissions array.
-var defaultInstancePermissions = []string{"control.console", "control.start", "control.stop", "control.restart"}
+var defaultInstancePermissions = []string{
+	permissions.InstancesViewKey,
+	permissions.InstancesStartKey,
+	permissions.InstancesStopKey,
+	permissions.InstancesRestartKey,
+}
 
 type instanceUserDTO struct {
 	ID          int64    `json:"id"`
@@ -99,7 +68,7 @@ func ListInstanceUsersHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows("user.read") {
+	if !access.allows(permissions.UsersViewKey) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
@@ -129,10 +98,9 @@ func ListInstanceUsersHandler(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, map[string]any{
-		"owner":       owner,
-		"users":       users,
-		"permissions": instancePermissionCatalog,
-		"can_manage":  access.Unrestricted || access.allows("user.update"),
+		"owner":      owner,
+		"users":      users,
+		"can_manage": access.Unrestricted || access.allows(permissions.UsersEditKey),
 	})
 }
 
@@ -143,7 +111,7 @@ func AddInstanceUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows("user.create") {
+	if !access.allows(permissions.UsersCreateKey) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
@@ -224,7 +192,7 @@ func UpdateInstanceUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows("user.update") {
+	if !access.allows(permissions.UsersEditKey) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
@@ -263,7 +231,7 @@ func DeleteInstanceUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows("user.delete") {
+	if !access.allows(permissions.UsersDeleteKey) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
@@ -293,7 +261,7 @@ func parseInstanceUserID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 }
 
 // sanitizeInstancePermissions trims, de-duplicates and sorts permission keys,
-// rejecting anything outside the catalog.
+// rejecting anything outside the panel permission catalog.
 func sanitizeInstancePermissions(in []string) ([]string, error) {
 	out := make([]string, 0, len(in))
 	seen := make(map[string]bool, len(in))
