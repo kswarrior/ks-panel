@@ -8,8 +8,6 @@ import {
   type InstanceDatabase,
   type InstanceDatabasesSnapshot,
 } from '@/features/instances/api/instanceDatabases';
-import { useAuthStore } from '@/shared/stores/authStore';
-import { PermissionKey, hasPermissionAny } from '@/shared/types/permissions';
 import { useConfirm } from '@/shared/stores/confirmStore';
 import Modal from '@/shared/components/ui/Modal';
 
@@ -73,8 +71,6 @@ const emptyForm = (): FormState => ({
 });
 
 const InstanceDatabases: React.FC<{ instanceId: number }> = ({ instanceId }) => {
-  const permissions = useAuthStore((s) => s.permissions);
-  const canEditGlobal = hasPermissionAny(permissions, PermissionKey.INSTANCES_EDIT, PermissionKey.MANAGE_INSTANCES);
   const confirm = useConfirm();
 
   const [snapshot, setSnapshot] = useState<InstanceDatabasesSnapshot | null>(null);
@@ -105,7 +101,7 @@ const InstanceDatabases: React.FC<{ instanceId: number }> = ({ instanceId }) => 
     load();
   }, [load]);
 
-  const canManage = (snapshot?.can_manage ?? false) && canEditGlobal;
+  const canManage = snapshot?.can_manage ?? false;
   const engines = snapshot?.engines && snapshot.engines.length > 0 ? snapshot.engines : FALLBACK_ENGINES;
 
   const openCreate = () => {

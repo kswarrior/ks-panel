@@ -7,8 +7,8 @@ import {
   type LivePort,
   type PortAllocationInput,
 } from '@/features/instances/api/instancePorts';
-import { useAuthStore } from '@/shared/stores/authStore';
-import { PermissionKey, hasPermissionAny } from '@/shared/types/permissions';
+import { useInstanceAccess } from '@/features/instances/hooks/useInstanceAccess';
+import { instanceAllows } from '@/features/instances/utils/instancePermissions';
 import { useConfirm } from '@/shared/stores/confirmStore';
 import Modal from '@/shared/components/ui/Modal';
 
@@ -72,8 +72,8 @@ const LivePortsTable: React.FC<{ ports: LivePort[] }> = ({ ports }) => {
 };
 
 const InstancePorts: React.FC<{ instanceId: number }> = ({ instanceId }) => {
-  const permissions = useAuthStore((s) => s.permissions);
-  const canManage = hasPermissionAny(permissions, PermissionKey.INSTANCES_EDIT, PermissionKey.MANAGE_INSTANCES);
+  const access = useInstanceAccess(instanceId);
+  const canManage = instanceAllows(access, 'allocation.update');
   const confirm = useConfirm();
 
   const [allocations, setAllocations] = useState<InstancePort[]>([]);
