@@ -359,6 +359,48 @@ const Themes: React.FC = () => {
     }
   };
 
+  // Frontend package handlers
+  const onPickFpUpload = (file: File) => {
+    setFpUploadFile(file);
+    setFpUploadError('');
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      setFpUploadError('File must be a .zip archive');
+      setFpUploadFile(null);
+    }
+  };
+
+  const doFpUpload = async () => {
+    if (!fpUploadFile) { setFpUploadError('Choose a .zip file first.'); return; }
+    setFpUploading(true);
+    setFpUploadError('');
+    try {
+      await uploadFrontendPackage(fpUploadFile);
+      setInstallOpen(false);
+      setFpUploadFile(null);
+      // Frontend package installed - user can activate from Frontend Packages page
+    } catch (e: any) {
+      setFpUploadError(e?.response?.data || 'Upload failed');
+    } finally {
+      setFpUploading(false);
+    }
+  };
+
+  const doFpUrlInstall = async () => {
+    if (!fpUrlInput.trim()) { setFpUrlError('Enter a ZIP download URL.'); return; }
+    setFpUrlBusy(true);
+    setFpUrlError('');
+    try {
+      await installFrontendPackageFromUrl(fpUrlInput.trim());
+      setInstallOpen(false);
+      setFpUrlInput('');
+      // Frontend package installed - user can activate from Frontend Packages page
+    } catch (e: any) {
+      setFpUrlError(e?.response?.data || 'Install failed');
+    } finally {
+      setFpUrlBusy(false);
+    }
+  };
+
   const openInstall = () => {
     setInstallOpen(true);
     setInstallTab('file');
