@@ -212,3 +212,13 @@ func (r *UpdateWindowRepository) MarkRan(id int64, next *time.Time, status strin
 		status, formatUpdateWindowTime(next), id)
 	return err
 }
+
+// ToggleAll sets enabled for all windows of a target.
+func (r *UpdateWindowRepository) ToggleAll(target string, enabled bool) error {
+	res, err := r.db.Exec(`UPDATE update_windows SET enabled = ?, updated_at = CURRENT_TIMESTAMP WHERE target = ?`, boolToInt(enabled), target)
+	if err != nil {
+		return err
+	}
+	_, _ = res.RowsAffected()
+	return nil
+}

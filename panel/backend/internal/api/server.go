@@ -564,6 +564,7 @@ func NewRouter() http.Handler {
 			r.With(requireUmbrellaOrAction(nodesG, permissions.ActionEdit)).Post("/update-windows", handlers.CreateFleetUpdateWindowHandler)
 			r.With(requireUmbrellaOrAction(nodesG, permissions.ActionEdit)).Put("/update-windows/{wid}", handlers.UpdateFleetUpdateWindowHandler)
 			r.With(requireUmbrellaOrAction(nodesG, permissions.ActionEdit)).Delete("/update-windows/{wid}", handlers.DeleteFleetUpdateWindowHandler)
+		r.With(requireUmbrellaOrAction(nodesG, permissions.ActionEdit)).Put("/update-windows/toggle-all", handlers.ToggleAllFleetUpdateWindowsHandler)
 		})
 
 		// Admin: template management. MANAGE_TEMPLATES (umbrella) implies
@@ -1064,6 +1065,7 @@ func NewRouter() http.Handler {
 		r.With(requirePermission("MANAGE_PANEL_UPDATE")).Post("/api/system/update-windows", handlers.CreatePanelUpdateWindowHandler)
 		r.With(requirePermission("MANAGE_PANEL_UPDATE")).Put("/api/system/update-windows/{wid}", handlers.UpdatePanelUpdateWindowHandler)
 		r.With(requirePermission("MANAGE_PANEL_UPDATE")).Delete("/api/system/update-windows/{wid}", handlers.DeletePanelUpdateWindowHandler)
+		r.With(requirePermission("MANAGE_PANEL_UPDATE")).Put("/api/system/update-windows/toggle-all", handlers.ToggleAllPanelUpdateWindowsHandler)
 
 		// Activity feed — now strictly permission-gated (permission is King).
 		// No longer open to any authenticated user; requires ACCESS_ADMIN_PANEL.

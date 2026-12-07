@@ -243,6 +243,42 @@ func DeletePanelUpdateWindowHandler(w http.ResponseWriter, r *http.Request) {
 	deleteUpdateWindow(w, r, updatewin.TargetPanel, "wid", "panel_update_window_delete")
 }
 
+func toggleAllUpdateWindows(w http.ResponseWriter, r *http.Request, target, auditAction string) {
+	var dto struct {
+		Enabled bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&dto); err != nil {
+		http.Error(w, "invalid payload", http.StatusBadRequest)
+		return
+	}
+	con, err := repository.OpenDB()
+	if err != nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	defer con.Close()
+	if err := repository.NewUpdateWindowRepository(con).ToggleAll(target, dto.Enabled); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	RecordActivity(r, repository.ActivityInput{
+		Category: models.ActivityCategorySystem,
+		Action:   auditAction,
+		Message:  fmt.Sprintf("%s all %s update windows (%s)", map[bool]string{true: "enabled", false: "disabled"}[dto.Enabled], target, dto.Enabled),
+	})
+	writeJSON(w, map[string]any{"enabled": dto.Enabled})
+}
+
+// Panel surface (MANAGE_PANEL_UPDATE at the route).
+
+func ToggleAllPanelUpdateWindowsHandler(w http.ResponseWriter, r *http.Request) {
+	toggleAllUpdateWindows(w, r, updatewin.TargetPanel, "panel_update_window_toggle_all")
+}
+
+func ToggleAllFleetUpdateWindowsHandler(w http.ResponseWriter, r *http.Request) {
+	toggleAllUpdateWindows(w, r, updatewin.TargetFleet, "fleet_update_window_toggle_all")
+}
+
 // Fleet surface (MANAGE_NODES view/edit at the route).
 
 func ListFleetUpdateWindowsHandler(w http.ResponseWriter, r *http.Request) {
