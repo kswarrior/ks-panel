@@ -31,3 +31,10 @@ WHERE NOT EXISTS (
       AND al.message = ia.detail
       AND al.created_at = ia.created_at
 );
+
+-- Record that the one-way backfill completed. The copy above is a no-op on
+-- later launches, so retention pruning an old row can never resurrect it
+-- from instance_audit.
+INSERT INTO settings (key, value)
+SELECT 'audit_legacy_backfill_done', '1'
+WHERE NOT EXISTS (SELECT 1 FROM settings WHERE key = 'audit_legacy_backfill_done');

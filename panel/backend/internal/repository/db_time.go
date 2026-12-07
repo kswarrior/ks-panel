@@ -55,3 +55,25 @@ func parseDBTime(s string) (time.Time, error) {
 	}
 	return time.Time{}, fmt.Errorf("unparseable time %q", s)
 }
+
+// parseDBTimeValue decodes a timestamp column regardless of whether the
+// driver handed back time.Time (SQLite/Postgres with native timestamp types),
+// []byte (MySQL), or text. Keeping this in one place avoids the driver-
+// dependent scan bugs that plain sql.NullString caused.
+func parseDBTimeValue(v any) time.Time {
+	switch t := v.(type) {
+	case time.Time:
+		return t
+	case string:
+		parsed, _ := parseDBTime(t)
+		return parsed
+	case []byte:
+		parsed, _ := parseDBTime(string(t))
+		return parsed
+	case nil:
+		return time.Time{}
+	default:
+		parsed, _ := parseDBTime(fmt.Sprint(t))
+		return parsed
+	}
+}

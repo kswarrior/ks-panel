@@ -128,17 +128,6 @@ type ListFilter struct {
 // first. Joins the users table for live usernames when the user_id is still
 // present in the users table, falling back to the denormalised username.
 func (r *ActivityRepository) List(f ListFilter) ([]models.ActivityLog, error) {
-	// COUNT(*) before scanning avoids the modernc empty-set quirk; we still
-	// allocate a zero-length slice so the JSON serialises as `[]` not `null`.
-	var n int
-	if err := r.db.QueryRow(`SELECT COUNT(*) FROM activity_logs`).Scan(&n); err != nil {
-		return nil, err
-	}
-	out := make([]models.ActivityLog, 0, n)
-	if n == 0 {
-		return out, nil
-	}
-
 	// Build the WHERE clause incrementally so unused filters aren't bound.
 	// Each append must also append a corresponding arg to `args` in the
 	// same order.
@@ -154,6 +143,10 @@ func (r *ActivityRepository) List(f ListFilter) ([]models.ActivityLog, error) {
 		conds = append(conds, "al.user_id = ?")
 		args = append(args, *f.UserID)
 	}
+	if f.Source != "" {
+		conds = append(conds, "al.source = ?")
+		args = append(args, f.Source)
+	}
 	where := ""
 	if len(conds) > 0 {
 		where = " WHERE " + strings.Join(conds, " AND ")
@@ -163,19 +156,20 @@ func (r *ActivityRepository) List(f ListFilter) ([]models.ActivityLog, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
+	out := make([]models.ActivityLog, 0, limit)
 
 	// COALESCE(u.username, al.username) keeps the row readable even when
 	// the live users row is gone — the denormalised column takes over.
 	query := `SELECT al.id, al.user_id, COALESCE(u.username, al.username), al.role,
 		al.category, al.action, al.target_id, al.target_label, al.message,
-		al.ip_address, al.user_agent, al.created_at
+		al.ip_address, al.user_agent, al.source, al.metadata, al.created_at
 		FROM activity_logs al
 		LEFT JOIN users u ON u.id = al.user_id` +
 		where +
 		` ORDER BY al.created_at DESC, al.id DESC LIMIT ?`
 	args = append(args, limit)
 
-	rows, err := r.db.Query(query, args...)
+	rows, err := r.db.Query(r.rebind(query), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -194,10 +188,12 @@ func (r *ActivityRepository) List(f ListFilter) ([]models.ActivityLog, error) {
 			message   sql.NullString
 			ip        sql.NullString
 			ua        sql.NullString
-			createdAt sql.NullString
+			source    sql.NullString
+			metadata  sql.NullString
+			createdAt any
 		)
 		if err := rows.Scan(&l.ID, &uid, &username, &role, &category, &action,
-			&tid, &label, &message, &ip, &ua, &createdAt); err != nil {
+			&tid, &label, &message, &ip, &ua, &source, &metadata, &createdAt); err != nil {
 			return nil, err
 		}
 		if uid.Valid {
@@ -216,9 +212,11 @@ func (r *ActivityRepository) List(f ListFilter) ([]models.ActivityLog, error) {
 		l.Message = message.String
 		l.IPAddress = ip.String
 		l.UserAgent = ua.String
-		if t, perr := parseDBTime(createdAt.String); perr == nil && !t.IsZero() {
-			l.CreatedAt = t
+		l.Source = source.String
+		if metadata.Valid && json.Valid([]byte(metadata.String)) {
+			l.Metadata = json.RawMessage(metadata.String)
 		}
+		l.CreatedAt = parseDBTimeValue(createdAt)
 		out = append(out, l)
 	}
 	return out, rows.Err()
