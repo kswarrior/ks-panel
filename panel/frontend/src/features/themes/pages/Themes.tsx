@@ -803,6 +803,69 @@ const Themes: React.FC = () => {
             </GlassCard>
           </>
         )}
+
+        {installTab === 'frontend' && (
+          <>
+            <p className="text-xs text-gray-400">
+              Install a complete frontend package (ZIP) to replace the entire React frontend.
+              The package must contain a complete SPA with an <code className="text-gray-300">index.html</code> at its root.
+              Maximum size: 100 MiB extracted. After installing, activate it from the Frontend Packages page.
+            </p>
+            <div className="space-y-4">
+              <div>
+                <p className="text-xs text-gray-400 mb-2">Upload ZIP</p>
+                <label className="block">
+                  <span className="text-xs text-gray-400">Frontend package ZIP</span>
+                  <input
+                    type="file"
+                    accept=".zip,application/zip"
+                    onChange={(e) => { const f = e.target.files?.[0] || null; if (f) onPickFpUpload(f); }}
+                    className="block w-full mt-1 text-sm text-gray-300 file:mr-3 file:px-3 file:py-1.5 file:rounded file:border-0 file:bg-white file:text-black file:text-sm hover:file:bg-gray-200"
+                  />
+                </label>
+                {fpUploadFile && (
+                  <GlassCard className="mt-2 text-xs">
+                    <p className="text-gray-300 font-medium">{fpUploadFile.name}</p>
+                    <p className="text-gray-500">{(fpUploadFile.size / 1024 / 1024).toFixed(2)} MB</p>
+                  </GlassCard>
+                )}
+                {fpUploadError && <p className="text-red-400 text-xs">{fpUploadError}</p>}
+              </div>
+              <div>
+                <p className="text-xs text-gray-400 mb-2">From URL</p>
+                <label className="block">
+                  <span className="text-xs text-gray-400">ZIP Download URL</span>
+                  <input
+                    value={fpUrlInput}
+                    onChange={(e) => setFpUrlInput(e.target.value)}
+                    placeholder="https://example.com/frontend-package.zip"
+                    className="block w-full mt-1 bg-black/30 border border-white/10 rounded-md text-sm text-white px-3 py-1.5 font-mono focus:outline-none focus:border-white/40"
+                  />
+                </label>
+                <p className="text-[11px] text-gray-500 mt-1">
+                  The ZIP must contain an <code className="text-gray-300">index.html</code>. Maximum download size: 100 MiB.
+                </p>
+                {fpUrlError && <p className="text-red-400 text-xs">{fpUrlError}</p>}
+              </div>
+            </div>
+            <div className="mt-4 flex gap-2">
+              <button
+                onClick={doFpUpload}
+                disabled={fpUploading || !fpUploadFile}
+                className="ks-btn-form ks-btn-primary flex-1"
+              >
+                {fpUploading ? 'Installing…' : 'Install from File'}
+              </button>
+              <button
+                onClick={doFpUrlInstall}
+                disabled={fpUrlBusy || !fpUrlInput.trim()}
+                className="ks-btn-form ks-btn-primary flex-1"
+              >
+                {fpUrlBusy ? 'Installing…' : 'Install from URL'}
+              </button>
+            </div>
+          </>
+        )}
       </GlassModal>
     </div>
   );
