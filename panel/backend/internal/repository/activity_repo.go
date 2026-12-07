@@ -112,6 +112,17 @@ func (r *ActivityRepository) Create(in ActivityInput) (int64, error) {
 	return res.LastInsertId()
 }
 
+// isJSONObject reports whether raw is a JSON object. Audit metadata is a
+// structured context map; arrays, scalars, and null are rejected and stored
+// as "{}" so readers can render key/value pairs without type checks.
+func isJSONObject(raw string) bool {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+		return false
+	}
+	return obj != nil
+}
+
 // ListFilter scopes the List query. Default values (limit=0, empty category)
 // mean "no constraint" so callers can pass a zero-value struct.
 type ListFilter struct {

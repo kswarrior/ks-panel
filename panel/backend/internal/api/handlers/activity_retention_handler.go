@@ -44,19 +44,26 @@ func ActivityRetentionHandler(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "invalid request body", http.StatusBadRequest)
 			return
 		}
-		days := -1
+		days := 0
+		provided := false
 		if body.AuditRetentionDays != nil {
 			days = *body.AuditRetentionDays
+			provided = true
 		} else if body.Days != nil {
 			days = *body.Days
+			provided = true
 		} else if raw := strings.TrimSpace(r.URL.Query().Get("days")); raw != "" {
 			if n, perr := strconv.Atoi(raw); perr == nil {
 				days = n
+				provided = true
 			}
 		}
-		if days < 0 {
-			http.Error(w, "audit_retention_days is required and must be >= 0", http.StatusBadRequest)
+		if !provided {
+			http.Error(w, "audit_retention_days is required", http.StatusBadRequest)
 			return
+		}
+		if days < 0 {
+			days = 0
 		}
 		if err := repo.SetRetentionDays(days); err != nil {
 			http.Error(w, "server error", http.StatusInternalServerError)
