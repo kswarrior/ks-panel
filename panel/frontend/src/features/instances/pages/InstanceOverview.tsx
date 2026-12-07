@@ -334,23 +334,6 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
               : undefined,
           };
         }
-        if (id === 'activity') {
-          return {
-            id,
-            label: meta.label,
-            hint: 'Audit trail',
-            icon: meta.icon,
-            accent: '#a78bfa',
-            marker:
-              audit !== null
-                ? ({
-                    kind: 'badge',
-                    text: audit.length,
-                    title: `${audit.length} recorded event${audit.length === 1 ? '' : 's'}`,
-                  } as const)
-                : undefined,
-          };
-        }
         return {
           id,
           label: meta.label,
@@ -360,7 +343,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
           marker: undefined,
         };
       }),
-    [visibleTabs, dot, statusLabel, isRunning, last, audit],
+    [visibleTabs, dot, statusLabel, isRunning, last],
   );
 
   useEffect(() => {
