@@ -19,7 +19,6 @@ import type {
   SeriesSample,
 } from '@/features/system/types/system';
 import GlassModal from '@/shared/components/ui/Modal';
-import UpdateWindowsCard from './UpdateWindowsCard';
 import { fmtMB, fmtUptime } from './SystemCharts';
 import ErrorState from '@/shared/components/ui/ErrorState';
 import { AreaChart, type MetricSample } from '@/shared/components/ui/MetricsChart';
@@ -389,7 +388,7 @@ const PanelTab: React.FC<PanelTabProps> = ({ snap, info, infoErr, infoLoading, r
 
       {/* Update Channel */}
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <h3 className="text-lg font-semibold text-white flex items-center gap-2">
             <span className="w-1 h-5 rounded bg-sky-400" />
             Update Channel
@@ -418,6 +417,15 @@ const PanelTab: React.FC<PanelTabProps> = ({ snap, info, infoErr, infoLoading, r
                 />
               </button>
             </label>
+            {schedulesEnabled && (
+              <button
+                type="button"
+                onClick={openScheduleConfig}
+                className="ks-ghost-btn px-3 py-1.5 rounded text-sm text-xs"
+              >
+                Config
+              </button>
+            )}
             <button
               onClick={doCheck}
               disabled={checkLoading || restarting}
@@ -427,6 +435,17 @@ const PanelTab: React.FC<PanelTabProps> = ({ snap, info, infoErr, infoLoading, r
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`w-4 h-4 ${checkLoading ? 'animate-spin' : ''}`}>
                 <polyline points="23 4 23 10 17 10" /><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
               </svg>
+            </button>
+            <button
+              onClick={() => setReinstallConfirmOpen(true)}
+              disabled={reinstallBackgroundBusy || restarting}
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded text-sm"
+              style={{ background: 'var(--ks-accent-danger, #b91c1c)', color: '#fff' }}
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+                <path d="M13 2L3 14h9l-1 8 10-12-10-12z" />
+              </svg>
+              Reinstall
             </button>
           </div>
         </div>
@@ -520,26 +539,110 @@ const PanelTab: React.FC<PanelTabProps> = ({ snap, info, infoErr, infoLoading, r
         )}
       </section>
 
-      {/* Scheduled panel updates — cron + maintenance-window guard */}
-      <UpdateWindowsCard
-        target="panel"
-        title="Update Schedules"
-      />
-
-      {/* Reinstall — bottom of panel tab */}
-      <div className="flex justify-end">
-        <button
-          onClick={() => setReinstallConfirmOpen(true)}
-          disabled={reinstallBackgroundBusy || restarting}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded text-sm disabled:opacity-50"
-          style={{ background: 'var(--ks-accent-danger, #b91c1c)', color: '#fff' }}
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
-            <path d="M13 2L3 14h9l-1 8 10-12-10-12z" />
-          </svg>
-          Reinstall
-        </button>
-      </div>
+      {/* Schedule Config Modal */}
+      <GlassModal
+        open={scheduleConfigOpen}
+        onClose={() => setScheduleConfigOpen(false)}
+        title="Scheduled Update Config"
+        maxWidth="max-w-lg"
+        footer={
+          <>
+            <button
+              onClick={() => setScheduleConfigOpen(false)}
+              className="ks-ghost-btn px-3 py-1.5 rounded text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={saveScheduleConfig}
+              disabled={scheduleSaving}
+              className="ks-primary-btn px-3 py-1.5 rounded text-sm disabled:opacity-50"
+            >
+              {scheduleSaving ? 'Saving…' : 'Save'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <label className="block">
+              <span className="block text-[10px] uppercase tracking-wide text-gray-500 mb-1">Name</span>
+              <input
+                value={scheduleForm.name}
+                onChange={(e) => setScheduleForm({ ...scheduleForm, name: e.target.value })}
+                placeholder="nightly"
+                className="w-full glass-field text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-[10px] uppercase tracking-wide text-gray-500 mb-1">Cron (5-field)</span>
+              <input
+                value={scheduleForm.cron}
+                onChange={(e) => setScheduleForm({ ...scheduleForm, cron: e.target.value })}
+                placeholder="0 3 * * *"
+                className="w-full glass-field text-sm font-mono"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-[10px] uppercase tracking-wide text-gray-500 mb-1">Window start (HH:MM UTC)</span>
+              <input
+                value={scheduleForm.window_start}
+                onChange={(e) => setScheduleForm({ ...scheduleForm, window_start: e.target.value })}
+                placeholder="02:00 (empty = unbounded)"
+                className="w-full glass-field text-sm font-mono"
+              />
+            </label>
+            <label className="block">
+              <span className="block text-[10px] uppercase tracking-wide text-gray-500 mb-1">Window end (HH:MM UTC)</span>
+              <input
+                value={scheduleForm.window_end}
+                onChange={(e) => setScheduleForm({ ...scheduleForm, window_end: e.target.value })}
+                placeholder="04:00 (empty = unbounded)"
+                className="w-full glass-field text-sm font-mono"
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={scheduleForm.require_offline}
+                onChange={(e) => setScheduleForm({ ...scheduleForm, require_offline: e.target.checked })}
+                className="w-4 h-4"
+              />
+              <span className="text-xs text-gray-300">Only run when nobody is online</span>
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={scheduleForm.enabled}
+                onChange={(e) => setScheduleForm({ ...scheduleForm, enabled: e.target.checked })}
+                className="w-4 h-4"
+              />
+              <span className="text-xs text-gray-300">Enabled</span>
+            </label>
+          </div>
+          <label className="block">
+            <span className="block text-[10px] uppercase tracking-wide text-gray-500 mb-1">
+              Or run only when fewer than this many users are online (0 = no limit)
+            </span>
+            <input
+              type="number"
+              min={0}
+              max={1000000}
+              step={1}
+              disabled={scheduleForm.require_offline}
+              value={scheduleForm.max_online_users}
+              onChange={(e) => setScheduleForm({ ...scheduleForm, max_online_users: Math.max(0, Math.floor(Number(e.target.value) || 0)) })}
+              className="w-full glass-field text-sm disabled:opacity-40"
+            />
+            <span className="block text-[10px] text-gray-500 mt-1">
+              Counts distinct users with an active panel session in the last 5 minutes. The update is skipped, logged, and re-armed when the guard fails.
+            </span>
+          </label>
+          {scheduleFormErr && <p className="text-red-400 text-sm">{scheduleFormErr}</p>}
+        </div>
+      </GlassModal>
 
       {/* Confirmation modal — Apply update */}
       <GlassModal
