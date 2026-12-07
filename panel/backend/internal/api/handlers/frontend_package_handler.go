@@ -565,6 +565,14 @@ type frontendPackageInfo struct {
 
 // processFrontendPackageZip extracts and validates a frontend package ZIP.
 // Returns the package info with the path where it was extracted.
+//
+// Extraction is ATOMIC: files are written to a staging dir (.tmp-<id>) under
+// data/frontends/ and only renamed to the final <id> dir after the full ZIP
+// passes validation (index.html present, size/file caps enforced). A crash or
+// validation failure mid-extraction never leaves a partial package at the
+// servable path. The cumulative extracted size is checked INSIDE the loop so
+// a zip-bomb (many entries each near the per-file cap) can't fill the disk
+// before the total cap trips.
 func processFrontendPackageZip(zipPath string, ctx context.Context) (*frontendPackageInfo, error) {
 	// Open ZIP
 	reader, err := zip.OpenReader(zipPath)
@@ -585,26 +593,36 @@ func processFrontendPackageZip(zipPath string, ctx context.Context) (*frontendPa
 		return nil, fmt.Errorf("failed to create frontends dir: %w", err)
 	}
 
-	// Generate stable package ID
+	// Generate stable package ID; extract to a staging dir first, then rename.
 	pkgID := fmt.Sprintf("fp-%d", time.Now().UnixMilli())
+	stagingDir := filepath.Join(frontendsDir, ".tmp-"+pkgID)
 	extractDir := filepath.Join(frontendsDir, pkgID)
+	// Clean up staging dir on any failure path.
+	defer os.RemoveAll(stagingDir)
 
-	// Extract with validation
+	// Extract with validation into stagingDir
 	var totalSize int64
 	var fileCount int
 	var indexHTMLPath string
 	foundIndex := false
 
 	for _, file := range reader.File {
+		// Check context cancellation between entries (zip bomb slowloris guard)
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("extraction cancelled: %w", ctx.Err())
+		default:
+		}
+
 		// Prevent ZIP slip
 		if strings.Contains(file.Name, "..") || filepath.IsAbs(file.Name) {
 			return nil, fmt.Errorf("invalid file path in archive: %s", file.Name)
 		}
 
 		// Normalize path
-		dst := filepath.Join(extractDir, file.Name)
-		// Ensure it's still within extractDir
-		if !strings.HasPrefix(dst, filepath.Clean(extractDir)+string(os.PathSeparator)) && dst != filepath.Clean(extractDir) {
+		dst := filepath.Join(stagingDir, file.Name)
+		// Ensure it's still within stagingDir
+		if !strings.HasPrefix(dst, filepath.Clean(stagingDir)+string(os.PathSeparator)) && dst != filepath.Clean(stagingDir) {
 			return nil, fmt.Errorf("path traversal attempt: %s", file.Name)
 		}
 
@@ -615,7 +633,7 @@ func processFrontendPackageZip(zipPath string, ctx context.Context) (*frontendPa
 			continue
 		}
 
-		// Check file size
+		// Check claimed file size against per-file cap
 		if file.UncompressedSize64 > uint64(maxFrontendPackageFileSize) {
 			return nil, fmt.Errorf("file too large: %s (%d bytes, max %d)", file.Name, file.UncompressedSize64, maxFrontendPackageFileSize)
 		}
@@ -637,7 +655,8 @@ func processFrontendPackageZip(zipPath string, ctx context.Context) (*frontendPa
 			return nil, fmt.Errorf("failed to create output file: %w", err)
 		}
 
-		// Copy with size limit
+		// Copy with size limit (decompressed bytes are capped at claimed+1 so a
+		// lying zip header can't stream unbounded data through).
 		limitedRC := io.LimitReader(rc, int64(file.UncompressedSize64)+1)
 		n, err := io.Copy(outFile, limitedRC)
 		outFile.Close()
@@ -646,28 +665,35 @@ func processFrontendPackageZip(zipPath string, ctx context.Context) (*frontendPa
 			return nil, fmt.Errorf("failed to extract file: %w", err)
 		}
 		if n > int64(file.UncompressedSize64) {
-			return nil, fmt.Errorf("file size mismatch: %s", file.Name)
+			return nil, fmt.Errorf("file size mismatch (zip bomb?): %s", file.Name)
 		}
 
 		totalSize += n
 		fileCount++
 
+		// Cumulative cap checked INSIDE the loop so a package with many large
+		// entries can't write past the total limit before the check runs.
+		if totalSize > maxFrontendPackageSize {
+			return nil, fmt.Errorf("total extracted size exceeds limit (%d bytes, max %d)", totalSize, maxFrontendPackageSize)
+		}
+
 		// Check for index.html
 		if strings.EqualFold(filepath.Base(file.Name), "index.html") {
 			foundIndex = true
-			// Store relative path from extractDir
-			indexHTMLPath, _ = filepath.Rel(extractDir, dst)
+			// Store relative path from extractDir (stagingDir == final dir name base)
+			indexHTMLPath, _ = filepath.Rel(stagingDir, dst)
 		}
 	}
 
 	if !foundIndex {
-		os.RemoveAll(extractDir)
 		return nil, fmt.Errorf("package must contain an index.html file")
 	}
 
-	if totalSize > maxFrontendPackageSize {
-		os.RemoveAll(extractDir)
-		return nil, fmt.Errorf("total extracted size exceeds limit (%d bytes, max %d)", totalSize, maxFrontendPackageSize)
+	// Atomically promote staging dir to the final package dir. os.Rename is
+	// atomic on the same filesystem, so the package only becomes visible at
+	// its final path once fully extracted and validated.
+	if err := os.Rename(stagingDir, extractDir); err != nil {
+		return nil, fmt.Errorf("failed to finalize package dir: %w", err)
 	}
 
 	// Try to read manifest if present (package.toml or package.json at root)
