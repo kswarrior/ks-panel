@@ -178,14 +178,6 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
 
   // Instance-scoped permissions: sub-users get exactly the dot keys their
   // per-instance role grants, while owners/global admins are unrestricted.
-  const canControl =
-    instanceAllows(access, 'control.console') ||
-    instanceAllows(access, 'control.start') ||
-    instanceAllows(access, 'control.stop') ||
-    instanceAllows(access, 'control.restart') ||
-    instanceAllows(access, 'control.kill') ||
-    instanceAllows(access, 'control.reinstall') ||
-    instanceAllows(access, 'control.suspend');
   const canReinstall = instanceAllows(access, 'control.reinstall');
   // Rename and advanced config ride on their own instance keys.
   const canRename = instanceAllows(access, 'settings.rename');

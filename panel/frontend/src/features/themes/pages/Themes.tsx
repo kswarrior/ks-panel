@@ -17,6 +17,11 @@ import { formatCardDate } from '@/shared/utils/cardDate';
 import { CardIconTile } from '@/shared/components/ui/IconColorPicker';
 import CardMediaLayer from '@/shared/components/ui/CardMediaLayer';
 import ListCount from '@/shared/components/ui/ListCount';
+import {
+  installFrontendPackageFromUrl,
+  uploadFrontendPackage,
+  type FrontendPackage,
+} from '@/features/settings/api/frontendPackages';
 
 // ApplyToRichMenu is the "Apply to…" dropdown for a single theme card.
 // It wires RichMenu (which owns portal + placement + scrim + submenu
