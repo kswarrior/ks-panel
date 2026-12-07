@@ -58,6 +58,7 @@
 | `INSTANCES_KILL` | `InstancesKillKey` |
 | `INSTANCES_REINSTALL` | `InstancesReinstallKey` |
 | `INSTANCES_SUSPEND` | `InstancesSuspendKey` |
+| `AUDIT_VIEW_METADATA` | `AuditViewMetadataKey` |
 | `API_KEYS_VIEW` | `ApiKeysViewKey` |
 | `API_KEYS_CREATE` | `ApiKeysCreateKey` |
 | `API_KEYS_EDIT` | `ApiKeysEditKey` |

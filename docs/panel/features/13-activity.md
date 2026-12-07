@@ -20,21 +20,23 @@ user agent. Scheduler jobs use `source=automation`; panel lifecycle/security int
 
 ## Per-instance audit feed
 `GET /api/instances/{id}/audit` requires instance view/manage access. Legacy callers receive a bare
-`InstanceAuditRow[]` (default limit 100). Passing `format=page` or any new filter returns
+`InstanceAuditRow[]` (default limit 100, max 500). Passing `format=page` or any new filter returns
 `{rows,next_cursor,has_more,total,facets,can_view_metadata}` with keyset pagination
-(`created_at DESC, id DESC`), default 25/max 100 rows.
+(`created_at DESC, id DESC`), default 25/max 100 rows. The cursor is base64url of the RFC3339Nano
+`created_at` plus the row id.
 
 Filters: `action`, `actor`, `source`, `from`, `to`, `ip`, `cursor`, `limit`. Dates accept
-`YYYY-MM-DD` or RFC3339. `facets` lists available actions, actors, and sources for the current
-scope. IP/user-agent/metadata are redacted unless the caller has `AUDIT_VIEW_METADATA`. The native
-UI (`InstanceActivityTab`) uses page mode and only shows filters supported by the facets.
+`YYYY-MM-DD` or RFC3339; a date-only `to` is the next midnight exclusive. `facets` lists available
+actions, actors, and sources for the current instance/date/IP scope. IP/user-agent/metadata are
+redacted unless the caller has `AUDIT_VIEW_METADATA`. The native UI (`InstanceActivityTab`) uses
+page mode and only shows filters supported by the facets.
 
 ## Global activity and retention
-`GET /api/activity` (admin panel) supports `category`, `actor`, `source`, `limit`, and `offset`, and
-applies the same metadata redaction. `GET/PUT /api/activity/retention` stores
-`audit_retention_days` in settings: `0` keeps forever, otherwise clamped to `1..3650`. The scheduler
-runs an hourly batched prune of all `activity_logs` older than the cutoff; the 086 backfill marker
-prevents pruned legacy rows from being re-imported.
+`GET /api/activity` (admin panel) supports `category`, `source`, and `limit`, and applies the same
+metadata redaction. `GET/PUT /api/activity/retention` stores `audit_retention_days` in settings:
+`0` keeps forever; values are clamped to `0..3650`. The scheduler runs an hourly batched prune of
+all `activity_logs` older than the cutoff (batches of 5000, bounded to ~20 batches per sweep); the
+086 backfill marker prevents pruned legacy rows from being re-imported.
 
 Frontend: `features/activity/` (global page, cards, retention control) and
 `features/instances/components/InstanceActivityTab.tsx` (lazy instance Activity tab).

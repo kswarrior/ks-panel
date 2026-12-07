@@ -16,6 +16,10 @@ Packages: `internal/cron/`, `internal/scheduler/`, `internal/heartbeat/`, `inter
 - Update windows: scheduled update runs (`update_window_handler.go`, `scheduled_update_runs.go`).
 - Automation: instance automation jobs/steps (`automation_exec.go`, `automation_transfer.go`,
   `automation_repo.go`, migrations 073/074).
+- Audit retention: hourly (bounded ~20 batches of 5000) prune of canonical
+  `activity_logs` older than the `audit_retention_days` setting (`0` keeps forever,
+  clamped to `0..3650`). Legacy `instance_audit` rows are never pruned; the 086
+  backfill marker stops pruned rows from being re-imported.
 
 ## Automation
 Instance automation: cron schedules and runs, job types, steps. See aiskills/automation.md.

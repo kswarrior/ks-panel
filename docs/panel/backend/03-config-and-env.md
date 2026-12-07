@@ -13,6 +13,10 @@ Engines: `sqlite` | `postgres` (aliases postgresql, pg) | `mysql` (alias mariadb
 - `KSPANEL_DB` — SQLite file path (legacy shortcut).
 - `KSPANEL_DB_TYPE` / `KSPANEL_DB_DSN` — engine + connection string.
 - `KSPANEL_PORT` (if used) — HTTP port (default 5050).
+- `KSPANEL_TRUSTED_PROXIES` — comma-separated IP/CIDR list allowed to supply
+  `X-Forwarded-For` / `X-Real-Ip` for audit client IPs. Defaults to
+  `127.0.0.1/32,::1/128` (same-host nginx/Caddy); `none` disables proxy trust.
+  Untrusted peers and malformed chains fall back to `RemoteAddr`.
 - OAuth/SMTP settings stored in DB via authority handler, not env (mostly).
 - Panel base URL / root URL configured in settings.
 

@@ -5,7 +5,7 @@ Backend: `instance_handler.go`, `instance_advanced_handler.go`, `instance_backup
 `automation_exec.go`, `automation_transfer.go`. Repos: `instance_repo.go`, `instance_advanced_repo.go`,
 `instance_port_repo.go`, `automation_repo.go`, `sftp_repo.go`, `page_kv_repo.go`. Models: `instance.go`,
 `instance_advanced.go`. Migrations: 007,013,021,022,023,025,035,037,038,047,048,051,055,058,
-063,078.
+063,078,086.
 
 ## Concepts
 - Deploy from template; lifecycle start/stop/restart/kill/reinstall/suspend.
