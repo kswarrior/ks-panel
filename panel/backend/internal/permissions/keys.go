@@ -175,6 +175,11 @@ ManageStacksKey = "MANAGE_STACKS"
 	InstancesControlKey = "INSTANCES_CONTROL" // power control (start / stop / restart / kill / reinstall / suspend)
 	InstancesDeleteKey = "INSTANCES_DELETE"
 
+	// AuditViewMetadataKey additionally reveals actor IP / user-agent / the
+	// structured metadata object on audit rows. Base audit view stays behind
+	// the instance/normal Activity permissions; this is sensitive context.
+	AuditViewMetadataKey = "AUDIT_VIEW_METADATA"
+
 	// ----------------------------------------------------------------------
 	// Instance power sub-capabilities — children of INSTANCES_CONTROL.
 	// INSTANCES_CONTROL stays the sub-umbrella: holding it (or the area
@@ -386,7 +391,7 @@ var AreaGroups = []Group{
 	}, OwnKey: TemplatesOwnKey, AllKey: TemplatesAllKey},
 	{Label: "Instances", Umbrella: ManageInstancesKey, Keys: map[Action]string{
 		ActionView: InstancesViewKey, ActionCreate: InstancesCreateKey, ActionEdit: InstancesEditKey, ActionControl: InstancesControlKey, ActionDelete: InstancesDeleteKey,
-	}, ExtraKeys: []string{ViewInstancesKey}, OwnKey: InstancesOwnKey, AllKey: InstancesAllKey,
+	}, ExtraKeys: []string{ViewInstancesKey, AuditViewMetadataKey}, OwnKey: InstancesOwnKey, AllKey: InstancesAllKey,
 		SubKeys: map[string][]string{InstancesControlKey: {
 			InstancesStartKey,
 			InstancesStopKey,

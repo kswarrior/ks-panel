@@ -2157,6 +2157,7 @@ func SeedCore(d Dialect, db *sql.DB) error {
 		('INSTANCES_REINSTALL', 'Wipe and redeploy an instance from its stored spec (child of INSTANCES_CONTROL)'),
 		('INSTANCES_SUSPEND', 'Suspend and unsuspend an instance (child of INSTANCES_CONTROL)'),
 		('INSTANCES_DELETE', 'Destroy an instance'),
+		('AUDIT_VIEW_METADATA', 'View sensitive audit metadata (IP, user-agent, structured context)'),
 		('API_KEYS_VIEW', 'View all API keys (admin)'),
 		('API_KEYS_CREATE', 'Create an API key on behalf of any user'),
 		('API_KEYS_EDIT', 'Edit an API key'),
