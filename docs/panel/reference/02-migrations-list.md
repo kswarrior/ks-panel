@@ -1,6 +1,6 @@
 # Migrations (generated)
 
-Total: 88 (must match across mysql/postgres/sqlite)
+Total: 90 (must match across mysql/postgres/sqlite)
 
 | # | File |
 |---|---|
@@ -92,3 +92,5 @@ Total: 88 (must match across mysql/postgres/sqlite)
 | 082 | `082_remove_seeded_applications.sql` |
 | 083 | `083_mod_settings_scopes.sql` |
 | 084 | `084_update_window_online_guard.sql` |
+| 085 | `085_automation_reliability.sql` |
+| 086 | `086_audit_metadata.sql` |

@@ -16,10 +16,11 @@ moddeps, modmanifest, modver, node, notification, security, stack, theme, ticket
 ## Repositories
 `internal/repository/` — one repo per domain (user_repo, role_repo, node_repo, instance_repo,
 template_repo, mod_repo, application_repo, stack_repo, theme_repo, ticket_repo, etc.). Handlers
-never write SQL. Includes `db.go` (connection helpers), `db_time.go`, `pg_compat.go`.
+never write SQL. Includes `db.go` (connection helpers), `db_time.go`, `pg_compat.go`. Audit reads
+paginate `activity_logs` (canonical); `instance_audit` is legacy read-only history.
 
 ## Migrations
-84 migrations (001..084). Never edit shipped; add new in all three engines. See
+86 migrations (001..086). Never edit shipped; add new in all three engines. See
 `reference/migrations-list.md` and `guides/migrations-howto.md`.
 
 ## Datamove
