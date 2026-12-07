@@ -52,7 +52,7 @@ func TestInstanceUserRepositoryLifecycle(t *testing.T) {
 	db := newInstanceNativeTestDB(t)
 	repo := NewInstanceUserRepository(db)
 
-	id, err := repo.Add(10, 2, []string{"control.console", "control.start"})
+	id, err := repo.Add(10, 2, []string{"terminal.access", "details.start"})
 	if err != nil {
 		t.Fatalf("add: %v", err)
 	}
