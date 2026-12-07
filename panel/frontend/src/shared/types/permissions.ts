@@ -76,6 +76,7 @@ export const PermissionKey = {
   INSTANCES_EDIT: 'INSTANCES_EDIT',
   INSTANCES_CONTROL: 'INSTANCES_CONTROL',
   INSTANCES_DELETE: 'INSTANCES_DELETE',
+  AUDIT_VIEW_METADATA: 'AUDIT_VIEW_METADATA',
 
   // Instance power sub-capabilities — children of INSTANCES_CONTROL.
   // CONTROL stays the sub-umbrella (it implies every sub-action); a narrowed
@@ -289,7 +290,7 @@ export const PERMISSION_AREAS: PermissionArea[] = [
       CONTROL: PermissionKey.INSTANCES_CONTROL,
       DELETE: PermissionKey.INSTANCES_DELETE,
     },
-    extraKeys: [PermissionKey.VIEW_INSTANCES],
+    extraKeys: [PermissionKey.VIEW_INSTANCES, PermissionKey.AUDIT_VIEW_METADATA],
     ownKey: PermissionKey.INSTANCES_OWN,
     allKey: PermissionKey.INSTANCES_ALL,
     subKeys: {

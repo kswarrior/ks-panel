@@ -181,7 +181,40 @@ export interface InstanceAuditRow {
   actor: string;
   action: string;
   detail?: string;
+  /** dashboard | api | system | automation (omitted on very old rows). */
+  source?: string;
+  /** Structured, non-secret context; only present with AUDIT_VIEW_METADATA. */
+  metadata?: Record<string, unknown> | null;
+  /** Redacted unless the caller holds AUDIT_VIEW_METADATA. */
+  ip_address?: string;
+  user_agent?: string;
   created_at: string;
+}
+
+export interface InstanceAuditFacets {
+  actions: string[];
+  actors: string[];
+  sources: string[];
+}
+
+export interface InstanceAuditPage {
+  rows: InstanceAuditRow[];
+  next_cursor?: string;
+  has_more: boolean;
+  total: number;
+  facets: InstanceAuditFacets;
+  can_view_metadata: boolean;
+}
+
+export interface InstanceAuditQuery {
+  action?: string;
+  actor?: string;
+  source?: string;
+  from?: string;
+  to?: string;
+  ip?: string;
+  cursor?: string;
+  limit?: number;
 }
 
 /** Opaque driver-supplied live-state shapes. Decoded inline by the pages. */

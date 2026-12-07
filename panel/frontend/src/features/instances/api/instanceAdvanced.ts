@@ -10,6 +10,8 @@ import type {
   AutomationRunStatus,
   InstanceSnapshot,
   InstanceAuditRow,
+  InstanceAuditPage,
+  InstanceAuditQuery,
   ProcessRow,
   PortRow,
   MetricsSnapshot,
@@ -321,6 +323,25 @@ export async function listInstanceAudit(
   const qs = limit ? `?limit=${limit}` : '';
   const res = await client.get<InstanceAuditRow[]>(
     `${base(instanceId)}/audit${qs}`,
+  );
+  return res.data;
+}
+
+export async function listInstanceAuditPage(
+  instanceId: number,
+  query: InstanceAuditQuery = {},
+): Promise<InstanceAuditPage> {
+  const params = new URLSearchParams({ format: 'page' });
+  if (query.action) params.set('action', query.action);
+  if (query.actor) params.set('actor', query.actor);
+  if (query.source) params.set('source', query.source);
+  if (query.from) params.set('from', query.from);
+  if (query.to) params.set('to', query.to);
+  if (query.ip) params.set('ip', query.ip);
+  if (query.cursor) params.set('cursor', query.cursor);
+  if (query.limit) params.set('limit', String(query.limit));
+  const res = await client.get<InstanceAuditPage>(
+    `${base(instanceId)}/audit?${params.toString()}`,
   );
   return res.data;
 }

@@ -34,7 +34,12 @@ export interface ActivityLog {
   message: string;
   // Client IP captured at write-time. X-Forwarded-For friendly.
   ip_address: string;
-  // Raw User-Agent header value (truncated).
+  // Raw User-Agent header value (truncated). Redacted without
+  // AUDIT_VIEW_METADATA.
   user_agent: string;
+  /** dashboard | api | system | automation. */
+  source?: string;
+  /** Structured context; redacted without AUDIT_VIEW_METADATA. */
+  metadata?: Record<string, unknown> | null;
   created_at: string;
 }
