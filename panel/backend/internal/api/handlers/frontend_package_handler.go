@@ -19,6 +19,7 @@ import (
 	"github.com/example/kspanel/internal/models"
 	"github.com/example/kspanel/internal/permissions"
 	"github.com/example/kspanel/internal/repository"
+	"github.com/example/kspanel/internal/ui"
 	"github.com/go-chi/chi/v5"
 )
 

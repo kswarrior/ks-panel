@@ -14,36 +14,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/example/kspanel/internal/permissions"
 	"github.com/example/kspanel/internal/repository"
 	"github.com/go-chi/chi/v5"
 )
 
 const maxInstanceUsers = 50
-
-// instancePermissionKeys is the server-side allow-list for per-instance user
-// permissions. It mirrors the panel's canonical permission areas so instance
-// users are granted real panel keys (USERS_VIEW, INSTANCES_START, ...).
-var instancePermissionKeys = func() map[string]bool {
-	out := make(map[string]bool)
-	for _, group := range permissions.AllGroups() {
-		for _, key := range group.AllKeys() {
-			if key != "" {
-				out[key] = true
-			}
-		}
-	}
-	return out
-}()
-
-// defaultInstancePermissions is applied when a new subuser is added without an
-// explicit permissions array.
-var defaultInstancePermissions = []string{
-	permissions.InstancesViewKey,
-	permissions.InstancesStartKey,
-	permissions.InstancesStopKey,
-	permissions.InstancesRestartKey,
-}
 
 type instanceUserDTO struct {
 	ID          int64    `json:"id"`
@@ -68,7 +43,7 @@ func ListInstanceUsersHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows(permissions.UsersViewKey) {
+	if !access.allows(InstPermUserRead) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
@@ -98,9 +73,10 @@ func ListInstanceUsersHandler(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, map[string]any{
-		"owner":      owner,
-		"users":      users,
-		"can_manage": access.Unrestricted || access.allows(permissions.UsersEditKey),
+		"owner":       owner,
+		"users":       users,
+		"permissions": instancePermissionCatalog,
+		"can_manage":  access.allows(InstPermUserUpdate),
 	})
 }
 
@@ -111,7 +87,7 @@ func AddInstanceUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows(permissions.UsersCreateKey) {
+	if !access.allows(InstPermUserCreate) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
@@ -192,7 +168,7 @@ func UpdateInstanceUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows(permissions.UsersEditKey) {
+	if !access.allows(InstPermUserUpdate) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}
@@ -231,7 +207,7 @@ func DeleteInstanceUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows(permissions.UsersDeleteKey) {
+	if !access.allows(InstPermUserDelete) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}

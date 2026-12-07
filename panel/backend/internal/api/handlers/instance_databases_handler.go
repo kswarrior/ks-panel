@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/example/kspanel/internal/permissions"
 	"github.com/example/kspanel/internal/repository"
 	"github.com/go-chi/chi/v5"
 )
@@ -43,7 +42,7 @@ func ListInstanceDatabasesHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
-	if !access.allows(permissions.InstancesViewKey) {
+	if !access.allows(InstPermDatabaseRead) {
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
 		return
 	}

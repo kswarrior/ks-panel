@@ -121,23 +121,14 @@ func fetchGuardInstance(w http.ResponseWriter, r *http.Request) (*sql.DB, *model
 	return con, inst, true
 }
 
-// allowGuardScope runs the ownership scope check for a guard request against
+// allowGuardScope runs the shared access resolver for a guard request against
 // an already-loaded instance. On denial it writes 403 JSON and returns false.
 func allowGuardScope(w http.ResponseWriter, r *http.Request, con *sql.DB, inst *models.Instance) bool {
-	// Ownership scope: Own without All may only reach own instances.
-	// Legacy callers with neither scope keep the old full-access behaviour.
-	// Fail closed on checker errors so a DB blip never opens another owner's instance.
-	if uid, uerr := UserIDFromContext(r); uerr == nil && uid != 0 {
-		checker := permissions.NewChecker(con)
-		hasOwn, hasAll, serr := checker.HasScope(uid, permissions.InstancesOwnKey, permissions.InstancesAllKey, permissions.ManageInstancesKey)
-		if serr != nil {
-			writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
-			return false
-		}
-		if !hasAll && hasOwn && inst.OwnerID != uid {
-			writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
-			return false
-		}
+	uid, _ := UserIDFromContext(r)
+	access, err := resolveInstanceAccess(con, inst, uid)
+	if err != nil || !access.Allowed {
+		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
+		return false
 	}
 	return true
 }

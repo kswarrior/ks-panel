@@ -66,9 +66,16 @@ func resolveInstanceAccess(con *sql.DB, inst *models.Instance, uid int64) (insta
 	if linked {
 		return instanceAccess{Allowed: true, Permissions: perms}, nil
 	}
-	// Legacy callers holding neither Own nor All keep the historical
-	// full-access behaviour (see allowGuardScope).
-	if !hasOwn {
+	// Legacy global instance managers (any Instances-area key, not just
+	// Own/All) keep the historical full-access behaviour. A caller with NO
+	// global instance permission and no membership is denied — otherwise
+	// removing the route-level global gate would expose every instance to
+	// any authenticated user.
+	hasGlobal, gerr := checker.HasAnyPermission(uid, instanceAreaKeys()...)
+	if gerr != nil {
+		return instanceAccess{}, gerr
+	}
+	if !hasOwn && hasGlobal {
 		return instanceAccess{Allowed: true, Unrestricted: true}, nil
 	}
 	return instanceAccess{}, nil
