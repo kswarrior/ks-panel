@@ -44,7 +44,7 @@ function apiFor(target: UpdateWindowTarget) {
     list: listFleetUpdateWindows,
     create: createFleetUpdateWindow,
     update: updateFleetUpdateWindow,
-    remove: deleteFleetUpdateWindows,
+    remove: deleteFleetUpdateWindow,
     toggleAll: toggleAllFleetUpdateWindows,
   };
 }
