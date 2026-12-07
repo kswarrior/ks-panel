@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/example/kspanel/internal/edge"
-	"github.com/example/kspanel/internal/models"
 	"github.com/example/kspanel/internal/permissions"
 	"github.com/example/kspanel/internal/repository"
 	"github.com/go-chi/chi/v5"

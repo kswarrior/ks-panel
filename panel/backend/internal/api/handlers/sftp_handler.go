@@ -378,10 +378,6 @@ func EnableSFTPHandler(w http.ResponseWriter, r *http.Request) {
 		edgeErr = err.Error()
 	}
 	auditInst(r, id, "sftp.enable", fmt.Sprintf("enabled SFTP for %q (port %d)", username, port))
-	RecordActivity(r, repository.ActivityInput{
-		Category: models.ActivityCategoryInstance, Action: "sftp.enable",
-		TargetID: &id, Message: fmt.Sprintf("enabled SFTP for instance %q (%s)", inst.Name, username),
-	})
 	nodeAddr := ""
 	if node, nerr := repository.NewNodeRepository(con).GetNode(inst.NodeID); nerr == nil && node != nil {
 		nodeAddr = node.Address
@@ -473,10 +469,6 @@ func RotateSFTPHandler(w http.ResponseWriter, r *http.Request) {
 		edgeErr = err.Error()
 	}
 	auditInst(r, id, "sftp.rotate", fmt.Sprintf("rotated SFTP password for %q", username))
-	RecordActivity(r, repository.ActivityInput{
-		Category: models.ActivityCategoryInstance, Action: "sftp.rotate",
-		TargetID: &id, Message: fmt.Sprintf("rotated SFTP password for instance %q (%s)", inst.Name, username),
-	})
 	nodeAddr := ""
 	if node, nerr := repository.NewNodeRepository(con).GetNode(inst.NodeID); nerr == nil && node != nil {
 		nodeAddr = node.Address
@@ -531,10 +523,6 @@ func DisableSFTPHandler(w http.ResponseWriter, r *http.Request) {
 	_ = repository.NewSFTPRepository(con).Delete(id)
 	_ = repository.NewSecretRepository(con).Delete(id, repository.SFTPSecretKey)
 	auditInst(r, id, "sftp.disable", fmt.Sprintf("disabled SFTP for %q", username))
-	RecordActivity(r, repository.ActivityInput{
-		Category: models.ActivityCategoryInstance, Action: "sftp.disable",
-		TargetID: &id, Message: fmt.Sprintf("disabled SFTP for instance %q (%s)", inst.Name, username),
-	})
 	writeJSON(w, map[string]any{"ok": true})
 }
 
