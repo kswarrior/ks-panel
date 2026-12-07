@@ -4,12 +4,10 @@ import {
   createPanelUpdateWindow,
   updatePanelUpdateWindow,
   deletePanelUpdateWindow,
-  toggleAllPanelUpdateWindows,
   listFleetUpdateWindows,
   createFleetUpdateWindow,
   updateFleetUpdateWindow,
   deleteFleetUpdateWindow,
-  toggleAllFleetUpdateWindows,
 } from '@/shared/api/admin';
 import type { UpdateWindow, UpdateWindowTarget, UpdateWindowUpsert } from '@/features/nodes/types/node';
 import ErrorState from '@/shared/components/ui/ErrorState';
@@ -37,7 +35,6 @@ function apiFor(target: UpdateWindowTarget) {
       create: createPanelUpdateWindow,
       update: updatePanelUpdateWindow,
       remove: deletePanelUpdateWindow,
-      toggleAll: toggleAllPanelUpdateWindows,
     };
   }
   return {
@@ -45,7 +42,6 @@ function apiFor(target: UpdateWindowTarget) {
     create: createFleetUpdateWindow,
     update: updateFleetUpdateWindow,
     remove: deleteFleetUpdateWindow,
-    toggleAll: toggleAllFleetUpdateWindows,
   };
 }
 
@@ -59,21 +55,6 @@ const UpdateWindowsCard: React.FC<UpdateWindowsCardProps> = ({ target, title, de
   const [form, setForm] = useState<UpdateWindowUpsert>(EMPTY_FORM);
   const [formErr, setFormErr] = useState('');
   const [saving, setSaving] = useState(false);
-  const [toggleLoading, setToggleLoading] = useState(false);
-
-  const anyEnabled = windows.some((w) => w.enabled);
-
-  const toggleAll = async (enabled: boolean) => {
-    setToggleLoading(true);
-    try {
-      await api.toggleAll(enabled);
-      await reload();
-    } catch (e: any) {
-      alert(e?.response?.data || e?.message || 'Failed to toggle schedules');
-    } finally {
-      setToggleLoading(false);
-    }
-  };
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -153,37 +134,12 @@ const UpdateWindowsCard: React.FC<UpdateWindowsCardProps> = ({ target, title, de
           <span className="w-1 h-5 rounded bg-violet-400" />
           {title}
         </h3>
-        <div className="flex items-center gap-2">
-          <label className="flex items-center gap-2">
-            <span className="text-xs text-gray-400">Schedules</span>
-            <button
-              type="button"
-              onClick={() => toggleAll(!anyEnabled)}
-              disabled={toggleLoading || windows.length === 0}
-              className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                anyEnabled
-                  ? 'bg-emerald-500 border-emerald-500'
-                  : 'bg-gray-600 border-gray-600'
-              } disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:ring-offset-2 focus:ring-offset-gray-900`}
-              role="switch"
-              aria-checked={anyEnabled}
-              aria-label={anyEnabled ? 'Disable all schedules' : 'Enable all schedules'}
-            >
-              <span
-                aria-hidden="true"
-                className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
-                  anyEnabled ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </label>
-          <button
-            onClick={openCreate}
-            className="ks-primary-btn inline-flex items-center gap-2 px-3 py-1.5 rounded text-sm"
-          >
-            New schedule
-          </button>
-        </div>
+        <button
+          onClick={openCreate}
+          className="ks-primary-btn inline-flex items-center gap-2 px-3 py-1.5 rounded text-sm"
+        >
+          New schedule
+        </button>
       </div>
       {description && <p className="text-xs text-gray-500">{description}</p>}
 
