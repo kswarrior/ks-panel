@@ -78,7 +78,7 @@ func TestInstanceUserRepositoryLifecycle(t *testing.T) {
 	if len(rows) != 1 || rows[0].Username != "bob" || rows[0].Email != "bob@example.com" {
 		t.Fatalf("list = %+v", rows)
 	}
-	if len(rows[0].Permissions) != 2 || rows[0].Permissions[0] != "control.console" {
+	if len(rows[0].Permissions) != 2 || rows[0].Permissions[0] != "terminal.access" {
 		t.Fatalf("list permissions = %v", rows[0].Permissions)
 	}
 
