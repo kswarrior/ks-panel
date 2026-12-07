@@ -838,23 +838,24 @@ func NewRouter() http.Handler {
 			// Per-id read: consumed by custom HTML pages through the SDK
 			// fetchPanel bridge to poll this instance's live status +
 			// install-workflow state. Same data the list endpoint returns.
-			r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/{id}", handlers.GetInstanceHandler)
-			// Power sub-actions: umbrella OR CONTROL sub-umbrella OR the specific
-			// sub-key (INSTANCES_START / STOP / ...). Legacy roles with only
-			// MANAGE_INSTANCES or INSTANCES_CONTROL keep full access; narrowed
-			// roles with only e.g. INSTANCES_START pass just their verb.
-			r.With(requireAnyPermission(instancesG.KeysForControlSubKey(permissions.InstancesStartKey)...)).Post("/{id}/start", handlers.StartInstanceHandler)
-			r.With(requireAnyPermission(instancesG.KeysForControlSubKey(permissions.InstancesStopKey)...)).Post("/{id}/stop", handlers.StopInstanceHandler)
-			r.With(requireAnyPermission(instancesG.KeysForControlSubKey(permissions.InstancesKillKey)...)).Post("/{id}/kill", handlers.KillInstanceHandler)
-			r.With(requireAnyPermission(instancesG.KeysForControlSubKey(permissions.InstancesRestartKey)...)).Post("/{id}/restart", handlers.RestartInstanceHandler)
-			r.With(requireAnyPermission(instancesG.KeysForControlSubKey(permissions.InstancesReinstallKey)...)).Post("/{id}/reinstall", handlers.ReinstallInstanceHandler)
-			r.With(requireUmbrellaOrAction(instancesG, permissions.ActionEdit)).Put("/{id}/identity", handlers.UpdateInstanceIdentityHandler)
+			// Per-instance routes resolve access against the instance itself:
+			// owner / INSTANCES_ALL / linked instance_users member / legacy
+			// global instance manager. Mutations additionally require the
+			// instance-scoped page.action key.
+			r.With(handlers.RequireInstanceMember()).Get("/{id}", handlers.GetInstanceHandler)
+			r.With(handlers.RequireInstanceMember()).Get("/{id}/access", handlers.InstanceAccessHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermControlStart)).Post("/{id}/start", handlers.StartInstanceHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermControlStop)).Post("/{id}/stop", handlers.StopInstanceHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermControlKill)).Post("/{id}/kill", handlers.KillInstanceHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermControlRestart)).Post("/{id}/restart", handlers.RestartInstanceHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermControlReinstall)).Post("/{id}/reinstall", handlers.ReinstallInstanceHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermSettingsRename)).Put("/{id}/identity", handlers.UpdateInstanceIdentityHandler)
 			// Admin config editor: persists the edited spec; recreates the
 			// workload on the edge only when a create-time-only field changed.
-			r.With(requireUmbrellaOrAction(instancesG, permissions.ActionEdit)).Put("/{id}", handlers.UpdateInstanceHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermSettingsUpdate)).Put("/{id}", handlers.UpdateInstanceHandler)
 			r.With(requireUmbrellaOrAction(instancesG, permissions.ActionDelete)).Delete("/{id}", handlers.DestroyInstanceHandler)
-			r.With(requireAnyPermission(instancesG.KeysForControlSubKey(permissions.InstancesSuspendKey)...)).Post("/{id}/suspend", handlers.SuspendInstanceHandler)
-			r.With(requireAnyPermission(instancesG.KeysForControlSubKey(permissions.InstancesSuspendKey)...)).Post("/{id}/unsuspend", handlers.UnsuspendInstanceHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermControlSuspend)).Post("/{id}/suspend", handlers.SuspendInstanceHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermControlSuspend)).Post("/{id}/unsuspend", handlers.UnsuspendInstanceHandler)
 		})
 
 		// Instance actions: invoke a template-defined named action (e.g. the
@@ -863,27 +864,27 @@ func NewRouter() http.Handler {
 		// read access can run a user-invokable action; the per-action
 		// `user_invokable: false` filter lives in the template spec and the
 		// panel's actions inventory, not at the route gate).
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/api/instances/{id}/actions/{actionId}/invoke", handlers.InvokeActionHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermControlConsole)).Post("/api/instances/{id}/actions/{actionId}/invoke", handlers.InvokeActionHandler)
 		// Stop an in-flight action workflow. Same VIEW_INSTANCES gate as
 		// invoke: an operator who can run an action can also cancel it. The
 		// handler additionally checks install_action_id so Stop only ever
 		// targets the action currently reported as running by the banner —
 		// a stale "Stop" click on an action that already finished can't
 		// cancel a different action by mistake.
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/api/instances/{id}/actions/{actionId}/stop", handlers.StopActionHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermControlConsole)).Post("/api/instances/{id}/actions/{actionId}/stop", handlers.StopActionHandler)
 		// Bound-terminal input: one gated line to the running
 		// action's stdin (e.g. Minecraft `/tps` from a terminal pane whose
 		// ID matches the action's terminal_id). Same VIEW_INSTANCES gate as
 		// invoke/stop; the handler additionally enforces the action's
 		// terminal input policy (disabled/allowlist/blocked) and requires
 		// the action to be the currently-running workflow.
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/api/instances/{id}/actions/{actionId}/stdin", handlers.ActionStdinHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermControlConsole)).Post("/api/instances/{id}/actions/{actionId}/stdin", handlers.ActionStdinHandler)
 		// Installation-terminal input: one line to the running install
 		// workflow's kept stdin (a terminal pane whose ID matches the
 		// template's install_terminal_id). Same VIEW_INSTANCES gate as
 		// the action stdin route; the handler additionally requires a
 		// running non-action workflow and a bound install_terminal_id.
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/api/instances/{id}/install/stdin", handlers.InstallStdinHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermControlConsole)).Post("/api/instances/{id}/install/stdin", handlers.InstallStdinHandler)
 
 		// Instance-scoped terminal bridge. The browser opens a WebSocket
 		// against this endpoint; the panel authenticates the user via its
@@ -891,7 +892,7 @@ func NewRouter() http.Handler {
 		// ksedge /api/edge/exec. VIEW_INSTANCES gates the route because
 		// the page it backs (the "Terminal" tab in /instances/:id) is
 		// already exposed under that permission.
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/terminal", handlers.TerminalHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermControlConsole)).Get("/api/instances/{id}/terminal", handlers.TerminalHandler)
 		// Live workflow-terminal bridge. Same shape and same VIEW_INSTANCES
 		// gate as the terminal bridge, but the browser streams the RUNNING
 		// workflow's transcript (template action or install) through ksedge
@@ -899,29 +900,29 @@ func NewRouter() http.Handler {
 		// dials it from panes whose ID matches a template action's
 		// terminal_id or install_terminal_id; terminal input still rides the
 		// POST …/stdin paths so the terminal input policy stays enforced.
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/workflow", handlers.WorkflowHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermControlConsole)).Get("/api/instances/{id}/workflow", handlers.WorkflowHandler)
 		// Startup-terminal bridge. Same shape and same VIEW_INSTANCES gate
 		// as the terminal bridge, but the browser attaches to the
 		// instance's MAIN process stdio (template startup command, e.g. a
 		// Minecraft server) through ksedge /api/edge/attach instead of a
 		// side shell. The SPA only dials it from panes whose ID matches
 		// the template's advanced.startup_terminal_id.
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/startup", handlers.StartupHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermControlConsole)).Get("/api/instances/{id}/startup", handlers.StartupHandler)
 
 		// Instance-scoped File Manager. The browser dials these JSON/stream
 		// routes; the panel authenticates the session cookie, looks up the
 		// owning edge, and proxies the request to ksedge /api/edge/files.
 		// Same VIEW_INSTANCES gate as the terminal bridge so any user that
 		// can see an instance can also browse its files.
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/files", handlers.InstanceFilesHandler)
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/api/instances/{id}/files", handlers.InstanceFilesHandler)
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Delete("/api/instances/{id}/files", handlers.InstanceFilesHandler)
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Get("/api/instances/{id}/files/read", handlers.InstanceFileReadHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermFileRead)).Get("/api/instances/{id}/files", handlers.InstanceFilesHandler)
+		r.With(handlers.RequireInstanceMember()).Post("/api/instances/{id}/files", handlers.InstanceFilesHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermFileDelete)).Delete("/api/instances/{id}/files", handlers.InstanceFilesHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermFileRead)).Get("/api/instances/{id}/files/read", handlers.InstanceFileReadHandler)
 		// Upload-from-URL. The panel fetches the remote URL through the same
 		// SSRF-hardened path the Mod Engine's install-from-URL uses, then
 		// proxies the bytes to the edge as op=upload. VIEW_INSTANCES gate
 		// mirrors the rest of the files surface.
-		r.With(requireAnyPermission(permissions.ViewInstancesKey, permissions.ManageInstancesKey, permissions.InstancesViewKey, permissions.InstancesOwnKey, permissions.InstancesAllKey)).Post("/api/instances/{id}/files/url", handlers.InstanceFileURLUploadHandler)
+		r.With(handlers.RequireInstancePermission(handlers.InstPermFileCreate)).Post("/api/instances/{id}/files/url", handlers.InstanceFileURLUploadHandler)
 
 		// ----- Per-instance advanced pages -----
 		// Secrets / env vault. VIEW_INSTANCES gates everything; reveal/delete
