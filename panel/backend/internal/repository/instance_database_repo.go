@@ -195,6 +195,6 @@ func (r *InstanceDatabaseRepository) Delete(instanceID, id int64) error {
 // Count returns how many database allocations an instance owns.
 func (r *InstanceDatabaseRepository) Count(instanceID int64) (int, error) {
 	var n int
-	err := r.db.QueryRow(`SELECT COUNT(*) FROM instance_databases WHERE instance_id = ?`, instanceID).Scan(&n)
+	err := r.db.QueryRow(r.rebind(`SELECT COUNT(*) FROM instance_databases WHERE instance_id = ?`), instanceID).Scan(&n)
 	return n, err
 }
