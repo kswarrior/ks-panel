@@ -31,6 +31,7 @@ import {
 } from '@/shared/api/admin';
 import { AreaChart, DonutChart, type MetricSample } from '@/shared/components/ui/MetricsChart';
 import { Sparkline, fmtBytes, fmtPct } from '@/features/system/components/SystemCharts';
+import { monitoringThresholds } from '../utils/monitoringThresholds';
 import { useAuthStore } from '@/shared/stores/authStore';
 import { PermissionKey, hasPermissionAny } from '@/shared/types/permissions';
 import { useConfirm } from '@/shared/stores/confirmStore';
@@ -262,7 +263,20 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
   // floating menu's status row read): history ring for graphs plus the
   // latest point for tiles. Self-sufficient — the backend serves it for
   // the built-in Overview without any custom instance page.
-  const { latest: last, history: hist } = useLiveMetrics(instanceId, isRunning);
+  const {
+    latest: last,
+    history: hist,
+    loading: metricsLoading,
+    historyLoading,
+    denied: metricsDenied,
+    error: metricsError,
+    stale: metricsStale,
+  } = useLiveMetrics(instanceId, isRunning, {
+    history: true,
+    historyMinutes: 15,
+    keep: 240,
+  });
+  const thresholds = useMemo(() => monitoringThresholds(instance?.config), [instance?.config]);
 
   // Uptime — same rule as the floating Instance controls menu's status row
   // (InstanceInfoRow): live container uptime when the metrics snapshot is
