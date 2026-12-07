@@ -131,6 +131,145 @@ type frontendPackageInstallFromURLDTO struct {
 	URL string `json:"url"`
 }
 
+// fpAllowedURLError is returned for user-visible SSRF/validation failures so
+// the handler can pick the right status code. Mirrors allowedURLError in
+// mod_handler.go (same package).
+type fpAllowedURLError struct {
+	status int
+	reason string
+}
+
+func (e *fpAllowedURLError) Error() string { return e.reason }
+
+// resolvePublicIPs resolves host and rejects any non-public address (loopback,
+// private, link-local, multicast, unspecified). Returns the validated IPs so
+// the caller can dial them directly, closing the DNS-rebinding gap.
+func resolvePublicIPs(ctx context.Context, host string) ([]net.IPAddr, error) {
+	resolver := net.Resolver{PreferGo: true}
+	dnsCtx, cancel := context.WithTimeout(ctx, frontendPackageTimeout)
+	defer cancel()
+	ips, err := resolver.LookupIPAddr(dnsCtx, host)
+	if err != nil || len(ips) == 0 {
+		return nil, &fpAllowedURLError{http.StatusBadGateway, "could not resolve host: " + host}
+	}
+	for _, ipa := range ips {
+		if ipa.IP == nil || !isPublicIP(ipa.IP) {
+			return nil, &fpAllowedURLError{
+				http.StatusBadRequest,
+				fmt.Sprintf("refusing to fetch %s: host resolves to a non-public address (%s); only public hosts are allowed", host, ipa.IP),
+			}
+		}
+	}
+	return ips, nil
+}
+
+// fetchFrontendPackageFromURL performs a hardened GET against raw (SSRF-safe):
+// scheme must be http(s), host must resolve to public IPs only, DNS is pinned
+// to the resolved IPs for the actual connection, redirects are re-validated
+// with a fresh DNS lookup, and the body is size + time capped.
+func fetchFrontendPackageFromURL(ctx context.Context, raw string) ([]byte, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		return nil, &fpAllowedURLError{http.StatusBadRequest, "invalid URL: " + err.Error()}
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, &fpAllowedURLError{http.StatusBadRequest, "URL must use http or https"}
+	}
+	if u.Host == "" {
+		return nil, &fpAllowedURLError{http.StatusBadRequest, "URL is missing a host"}
+	}
+	host := u.Hostname()
+	if host == "" {
+		return nil, &fpAllowedURLError{http.StatusBadRequest, "URL is missing a host"}
+	}
+	ips, err := resolvePublicIPs(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+
+	dialCtx, cancelDial := context.WithTimeout(ctx, frontendPackageTimeout)
+	defer cancelDial()
+
+	port := portFromHost(u.Host, u.Scheme)
+	transport := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		ResponseHeaderTimeout: frontendPackageTimeout,
+		TLSHandshakeTimeout:   frontendPackageTimeout,
+		IdleConnTimeout:       frontendPackageTimeout,
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var lastErr error
+			for _, ipa := range ips {
+				addr := net.JoinHostPort(ipa.IP.String(), port)
+				conn, derr := (&net.Dialer{Timeout: frontendPackageTimeout}).DialContext(ctx, network, addr)
+				if derr == nil {
+					return conn, nil
+				}
+				lastErr = derr
+			}
+			return nil, lastErr
+		},
+	}
+	defer transport.CloseIdleConnections()
+
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   frontendPackageTimeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return http.ErrUseLastResponse
+			}
+			ru := req.URL
+			if ru.Scheme != "http" && ru.Scheme != "https" {
+				return &fpAllowedURLError{http.StatusBadRequest, "redirect target must use http or https"}
+			}
+			rhost := ru.Hostname()
+			if rhost == "" {
+				return &fpAllowedURLError{http.StatusBadRequest, "redirect target is missing a host"}
+			}
+			if _, rerr := resolvePublicIPs(req.Context(), rhost); rerr != nil {
+				return rerr
+			}
+			return nil
+		},
+	}
+
+	req, err := http.NewRequestWithContext(dialCtx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return nil, &fpAllowedURLError{http.StatusBadRequest, "invalid URL: " + err.Error()}
+	}
+	req.Header.Set("User-Agent", "kspanel-frontend-installer/1.0")
+	req.Header.Set("Accept", "application/zip, application/x-zip-compressed, application/octet-stream, */*;q=0.1")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		var ue *fpAllowedURLError
+		if errors.As(err, &ue) {
+			return nil, ue
+		}
+		return nil, &fpAllowedURLError{http.StatusBadGateway, "fetch failed: " + err.Error()}
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, &fpAllowedURLError{
+			http.StatusBadGateway,
+			fmt.Sprintf("origin returned HTTP %d for %s", resp.StatusCode, u.String()),
+		}
+	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, frontendPackageDownloadMax+1))
+	if err != nil {
+		return nil, &fpAllowedURLError{http.StatusBadGateway, "read body: " + err.Error()}
+	}
+	if len(body) > frontendPackageDownloadMax {
+		return nil, &fpAllowedURLError{
+			http.StatusRequestEntityTooLarge,
+			fmt.Sprintf("download exceeded %d bytes", frontendPackageDownloadMax),
+		}
+	}
+	return body, nil
+}
+
 // InstallFrontendPackageFromURLHandler downloads and installs a frontend package from a URL.
 func InstallFrontendPackageFromURLHandler(w http.ResponseWriter, r *http.Request) {
 	var dto frontendPackageInstallFromURLDTO
@@ -144,52 +283,23 @@ func InstallFrontendPackageFromURLHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Validate URL (SSRF protection)
-	u, err := url.Parse(dto.URL)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		http.Error(w, "invalid URL: must use http or https", http.StatusBadRequest)
-		return
-	}
-
-	// Download with timeout and size limit
+	// SSRF-hardened download (public IPs only, DNS-pinned, redirects re-validated)
 	ctx, cancel := context.WithTimeout(r.Context(), frontendPackageTimeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, dto.URL, nil)
-	if err != nil {
-		http.Error(w, "failed to create request", http.StatusInternalServerError)
+	body, ferr := fetchFrontendPackageFromURL(ctx, dto.URL)
+	if ferr != nil {
+		var ue *fpAllowedURLError
+		if errors.As(ferr, &ue) {
+			http.Error(w, ue.reason, ue.status)
+			return
+		}
+		log.Println("InstallFrontendPackageFromURL fetch error:", ferr)
+		http.Error(w, "fetch failed", http.StatusBadGateway)
 		return
 	}
 
-	client := &http.Client{
-		Timeout: frontendPackageTimeout,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 {
-				return http.ErrUseLastResponse
-			}
-			// Re-validate redirect target
-			ru, err := url.Parse(req.URL.String())
-			if err != nil || (ru.Scheme != "http" && ru.Scheme != "https") || ru.Host == "" {
-				return fmt.Errorf("invalid redirect")
-			}
-			return nil
-		},
-	}
-
-	httpResp, err := client.Do(req)
-	if err != nil {
-		http.Error(w, "failed to download: "+err.Error(), http.StatusBadGateway)
-		return
-	}
-	defer httpResp.Body.Close()
-
-	if httpResp.StatusCode != http.StatusOK {
-		http.Error(w, fmt.Sprintf("download failed with status %d", httpResp.StatusCode), http.StatusBadGateway)
-		return
-	}
-
-	// Limit download size
-	limitedReader := io.LimitReader(httpResp.Body, frontendPackageDownloadMax+1)
+	// Write to temp file for ZIP processing
 	tmpDir, err := os.MkdirTemp("", "fp-download-*")
 	if err != nil {
 		http.Error(w, "failed to create temp dir", http.StatusInternalServerError)
@@ -198,20 +308,8 @@ func InstallFrontendPackageFromURLHandler(w http.ResponseWriter, r *http.Request
 	defer os.RemoveAll(tmpDir)
 
 	zipPath := filepath.Join(tmpDir, "package.zip")
-	outFile, err := os.Create(zipPath)
-	if err != nil {
-		http.Error(w, "failed to create temp file", http.StatusInternalServerError)
-		return
-	}
-
-	n, err := io.Copy(outFile, limitedReader)
-	outFile.Close()
-	if err != nil {
+	if err := os.WriteFile(zipPath, body, 0o644); err != nil {
 		http.Error(w, "failed to write download", http.StatusInternalServerError)
-		return
-	}
-	if n > frontendPackageDownloadMax {
-		http.Error(w, "download exceeds size limit", http.StatusBadRequest)
 		return
 	}
 
