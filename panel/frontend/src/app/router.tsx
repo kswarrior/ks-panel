@@ -313,6 +313,16 @@ const Router: React.FC = () => (
           </RequireAuth>
         }
       />
+      <Route
+        path="/settings/frontend-packages"
+        element={
+          <RequireAuth>
+            <RequirePermission permission={PermissionKey.MANAGE_FRONTEND_PACKAGES}>
+              <FrontendPackages />
+            </RequirePermission>
+          </RequireAuth>
+        }
+      />
       {/* Custom panel pages (Settings > Pages: About, Docs, …). Auth-only
           gate on purpose: visibility is enforced per page server-side
           (enabled + role allow-list), so any signed-in user may hold the
