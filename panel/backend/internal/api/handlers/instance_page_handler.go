@@ -3005,6 +3005,9 @@ func ExecuteCustomPageActionHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "saved action definition is invalid", http.StatusForbidden)
 		return
 	}
+	if !requireInstanceAccessFor(w, access, instancePermissionForActionType(execType)) {
+		return
+	}
 	// Argument policy: expand open_args actions from the request (validated,
 	// quoted) or pin the payload to the stored definition.
 	execCommand, execArgs, aerr := resolveExecPayload(matched, execType, execCommand, execArgs, req.Args)
