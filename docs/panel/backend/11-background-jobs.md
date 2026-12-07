@@ -20,6 +20,9 @@ Packages: `internal/cron/`, `internal/scheduler/`, `internal/heartbeat/`, `inter
   `activity_logs` older than the `audit_retention_days` setting (`0` keeps forever,
   clamped to `0..3650`). Legacy `instance_audit` rows are never pruned; the 086
   backfill marker stops pruned rows from being re-imported.
+- Metrics retention: hourly (bounded ~20 batches of 5000) prune of
+  `instance_metrics_history` older than the `monitoring_retention_minutes` setting
+  (default 360 = 6h, `0` keeps forever, clamped to `0..10080`).
 
 ## Automation
 Instance automation: cron schedules and runs, job types, steps. See aiskills/automation.md.

@@ -37,6 +37,7 @@ Role: single Go API server + serves embedded frontend + talks to edge nodes. DB:
 * `panel/backend/internal/api/handlers/` — One folder per domain (auth, instances, templates, nodes, mods, applications, instance-pages, security, system, files, terminal, etc.). If adding an endpoint, it goes here + route in parent folder.
 * `panel/backend/internal/auth/` — Session tokens, cookies, MFA, password policy/history, lockout, session manager.
 * `panel/backend/internal/models/` — DB structs shared by handlers + repository.
+* `panel/backend/internal/monitoring/` — Pure metrics math (network rate derivation, counter-reset and interface-change handling). No DB/HTTP imports.
 * `panel/backend/internal/repository/` — DB access only (one repo per domain). Handlers never write SQL directly.
 * `panel/backend/internal/db/migrations/` — `mysql/`, `postgres/`, `sqlite/` must stay in sync. Never edit a shipped migration — add a new one.
 * `panel/backend/internal/permissions/` — Permission engine + keys. Check here for authz gaps.

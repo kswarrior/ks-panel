@@ -19,10 +19,14 @@ template_repo, mod_repo, application_repo, stack_repo, theme_repo, ticket_repo, 
 never write SQL. Includes `db.go` (connection helpers), `db_time.go`, `pg_compat.go`. Audit reads
 paginate `activity_logs` (canonical, with `source` + JSON `metadata` from 086); `instance_audit` is
 legacy read-only history backfilled once and never pruned. `activity_retention_repo.go` owns the
-`audit_retention_days` setting and batched `PruneAudit`.
+`audit_retention_days` setting and batched `PruneAudit`. `metrics_history_repo.go` stores one
+JSON metrics snapshot per instance per 15s bucket in `instance_metrics_history`, owns the
+`monitoring_retention_minutes` setting (default 360, `0` = keep forever) and prunes in bounded
+batches.
 
 ## Migrations
-86 migrations (001..086). Never edit shipped; add new in all three engines. See
+87 migrations (001..087). `087_instance_metrics_history.sql` adds the bounded per-instance
+metrics time series (`UNIQUE(instance_id,bucket)` + instance/time and retention indexes). Never edit shipped; add new in all three engines. See
 `reference/migrations-list.md` and `guides/migrations-howto.md`.
 
 ## Datamove

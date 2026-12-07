@@ -94,3 +94,4 @@ Total: 90 (must match across mysql/postgres/sqlite)
 | 084 | `084_update_window_online_guard.sql` |
 | 085 | `085_automation_reliability.sql` |
 | 086 | `086_audit_metadata.sql` |
+| 087 | `087_instance_metrics_history.sql` |

@@ -8,7 +8,9 @@ optional `hooks/`. Domains:
 - users, roles — admin CRUD
 - nodes — list/detail/form/stats
 - instances — list/detail/router/stats + tabs header + native Activity tab
-  (`InstanceActivityTab`: filters, keyset pagination, metadata gating)
+  (`InstanceActivityTab`: filters, keyset pagination, metadata gating); Monitoring tab
+  (`useLiveMetrics` + `MetricsChart`: live CPU/RAM/disk, RX/TX throughput, server-history
+  bootstrap, stale/denied banners, optional `config.monitoring.*_warn_pct` thresholds)
 - instance-pages — Studio (create/edit pages), templates tab, blocks/actions/components/sub-pages editors, preview
 - templates — list/form/stats + TemplateForm sections (runtime, env, actions, healthcheck, labels, pages)
 - applications — catalog + configure/edit + run modal + studio tab
