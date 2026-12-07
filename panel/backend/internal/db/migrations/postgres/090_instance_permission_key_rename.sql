@@ -24,3 +24,9 @@ UPDATE instance_users SET permissions = REPLACE(permissions, ',"startup.docker"'
 UPDATE instance_users SET permissions = REPLACE(permissions, '"startup.docker",', '');
 UPDATE instance_users SET permissions = REPLACE(permissions, ',"settings.reinstall"', '');
 UPDATE instance_users SET permissions = REPLACE(permissions, '"settings.reinstall",', '');
+
+-- Single-element arrays (no comma to key off).
+UPDATE instance_users SET permissions = '[]' WHERE permissions = '["allocation.create"]';
+UPDATE instance_users SET permissions = '[]' WHERE permissions = '["allocation.delete"]';
+UPDATE instance_users SET permissions = '[]' WHERE permissions = '["startup.docker"]';
+UPDATE instance_users SET permissions = '[]' WHERE permissions = '["settings.reinstall"]';
