@@ -620,3 +620,28 @@ func processFrontendPackageZip(zipPath string, ctx context.Context) (*frontendPa
 		FileCount:   fileCount,
 	}, nil
 }
+
+// GetActiveFrontendFileSystem returns the http.FileSystem for the currently
+// active frontend (custom or embedded default). This is used by the SPA
+// fallback handler to serve the correct frontend.
+func GetActiveFrontendFileSystem() (http.FileSystem, string) {
+	repo, closeFn := openFrontendPackageRepo()
+	if repo == nil {
+		return ui.FileSystem(), ""
+	}
+	defer closeFn()
+
+	activeID, err := repo.GetActiveFrontendPackageID()
+	if err != nil || activeID == "" {
+		return ui.FileSystem(), ""
+	}
+
+	dataDir := config.DataDir()
+	customPath := filepath.Join(dataDir, "frontends", activeID)
+	fs := ui.CustomFrontendFileSystem(customPath)
+	if fs == nil {
+		// Fall back to embedded if custom frontend is invalid/missing
+		return ui.FileSystem(), ""
+	}
+	return fs, activeID
+}
