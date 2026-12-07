@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -25,6 +27,47 @@ func FileSystem() http.FileSystem {
 	return http.FS(subFS)
 }
 
+// CustomFrontendFileSystem returns an http.FileSystem for a custom frontend
+// package installed on disk. The path should point to the extracted package
+// directory containing index.html and assets/.
+// Returns nil if the path is invalid or index.html is missing.
+func CustomFrontendFileSystem(customPath string) http.FileSystem {
+	if customPath == "" {
+		return nil
+	}
+	// Validate the path exists and contains index.html
+	indexPath := filepath.Join(customPath, "index.html")
+	if _, err := os.Stat(indexPath); err != nil {
+		return nil
+	}
+	// Use the custom directory as the root
+	return http.Dir(customPath)
+}
+
+// ActiveFrontendFileSystem returns the appropriate filesystem based on the
+// active frontend package ID. Empty string means use embedded default.
+// This function is called at request time to allow dynamic switching without restart.
+func ActiveFrontendFileSystem(activePackageID string) http.FileSystem {
+	if activePackageID == "" {
+		return FileSystem()
+	}
+	dataDir := os.Getenv("KSPANEL_DATA_DIR")
+	if dataDir == "" {
+		// Fallback to config.DataDir would require importing config package
+		// which creates a cycle. Use a reasonable default.
+		cwd, _ := os.Getwd()
+		dataDir = filepath.Join(cwd, "data")
+	}
+	customPath := filepath.Join(dataDir, "frontends", activePackageID)
+	fs := CustomFrontendFileSystem(customPath)
+	if fs == nil {
+		// Fall back to embedded if custom frontend is invalid/missing
+		return FileSystem()
+	}
+	return fs
+}
+
+// fallbackFileSystem implements http.FileSystem for the minimal fallback.
 type fallbackFileSystem struct{}
 
 func (f fallbackFileSystem) Open(name string) (http.File, error) {
@@ -95,3 +138,39 @@ func (f fallbackFileInfo) Mode() os.FileMode {
 func (f fallbackFileInfo) ModTime() time.Time { return time.Time{} }
 func (f fallbackFileInfo) IsDir() bool         { return false }
 func (f fallbackFileInfo) Sys() any          { return nil }
+
+// spaFileSystem wraps an http.FileSystem to provide SPA fallback behavior:
+// - Serves static files when they exist
+// - Returns index.html for any non-existent path (for client-side routing)
+type spaFileSystem struct {
+	fs     http.FileSystem
+	index  string
+}
+
+func newSPAFileSystem(fs http.FileSystem) *spaFileSystem {
+	return &spaFileSystem{fs: fs, index: "index.html"}
+}
+
+func (s *spaFileSystem) Open(name string) (http.File, error) {
+	// Clean the path
+	name = strings.TrimPrefix(name, "/")
+	if name == "" {
+		name = "index.html"
+	}
+
+	f, err := s.fs.Open(name)
+	if err == nil {
+		return f, nil
+	}
+
+	// If file not found, try to serve index.html for SPA routing
+	if os.IsNotExist(err) {
+		return s.fs.Open(s.index)
+	}
+	return nil, err
+}
+
+// SPAFileSystem returns an http.FileSystem with SPA fallback for the given root.
+func SPAFileSystem(root http.FileSystem) http.FileSystem {
+	return newSPAFileSystem(root)
+}
