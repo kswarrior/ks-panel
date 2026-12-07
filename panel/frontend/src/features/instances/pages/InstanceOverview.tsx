@@ -305,6 +305,40 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
     [hist],
   );
 
+  // Network rate series. Fresh backend samples carry net_rx_rate/net_tx_rate
+  // computed server-side; older history rows (or a driver that only reports
+  // counters) fall back to a client-side delta with the same 0.5s–2min
+  // sanity window as the backend. Cumulative byte totals must never be
+  // plotted as a per-second chart.
+  const netSamples = useMemo(() => {
+    const rx: MetricSample[] = [];
+    const tx: MetricSample[] = [];
+    const derive = (cur: number | null, before: number | null, dt: number): number | null => {
+      if (dt < 0.5 || dt > 120) return null;
+      if (cur === null || before === null || cur < before) return null;
+      return (cur - before) / dt;
+    };
+    for (let i = 0; i < hist.length; i++) {
+      const p = hist[i];
+      const prev = i > 0 ? hist[i - 1] : null;
+      const dt = prev ? (p.t - prev.t) / 1000 : 0;
+      const rxRate = p.netRxRate ?? derive(p.netRx, prev?.netRx ?? null, dt);
+      const txRate = p.netTxRate ?? derive(p.netTx, prev?.netTx ?? null, dt);
+      if (rxRate !== null) rx.push({ t: p.t, v: rxRate / 1024 });
+      if (txRate !== null) tx.push({ t: p.t, v: txRate / 1024 });
+    }
+    return { rx, tx };
+  }, [hist]);
+
+  const netMax = useMemo(() => {
+    const values = [...netSamples.rx, ...netSamples.tx].map((s) => s.v);
+    const peak = values.length > 0 ? Math.max(...values) : 1;
+    if (!Number.isFinite(peak) || peak <= 0) return 1;
+    const magnitude = Math.pow(10, Math.floor(Math.log10(peak)));
+    const step = magnitude >= 100 ? 100 : magnitude >= 10 ? 10 : 1;
+    return Math.max(step, Math.ceil((peak * 1.15) / step) * step);
+  }, [netSamples]);
+
   // Latest absolute byte counts ride along on the newest history point.
   const liveBytes = {
     memUsed: last?.memUsed ?? null,
@@ -312,6 +346,15 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
     diskUsed: last?.diskUsed ?? null,
     diskTotal: last?.diskTotal ?? null,
   };
+  const netActive =
+    (last?.netAvailable ?? false) ||
+    (last?.netRateAvailable ?? false) ||
+    netSamples.rx.length > 0 ||
+    netSamples.tx.length > 0;
+  const netUnsupported = last !== null && !netActive && !metricsLoading;
+  const netIsHost = last?.netScope === 'host';
+  const fmtBytesZero = (v: number | null) => (v === null ? '—' : v <= 0 ? '0 B' : fmtBytes(v));
+  const fmtRate = (v: number | null) => (v === null ? '—' : `${fmtBytesZero(v)}/s`);
 
   const dot = STATUS_DOT[status] || 'bg-gray-500';
   const statusLabel = STATUS_LABEL[status] || status || '—';
