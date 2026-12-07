@@ -484,6 +484,15 @@ func NewRouter() http.Handler {
 		// route table.
 		r.With(requireAnyPermission(themesG.Umbrella, permissions.EditThemesKey)).Get("/api/themes/owners", handlers.AdminListThemesHandler)
 
+		// Admin: Frontend Packages. MANAGE_FRONTEND_PACKAGES is the umbrella
+		// for installing/activating/removing custom frontend packages.
+		r.With(requireAnyPermission(frontendPackagesG.Umbrella)).Get("/api/frontend-packages", handlers.ListFrontendPackagesHandler)
+		r.With(requireAnyPermission(frontendPackagesG.Umbrella)).Post("/api/frontend-packages/install-url", handlers.InstallFrontendPackageFromURLHandler)
+		r.With(requireAnyPermission(frontendPackagesG.Umbrella)).Post("/api/frontend-packages/upload", handlers.UploadFrontendPackageHandler)
+		r.With(requireAnyPermission(frontendPackagesG.Umbrella)).Post("/api/frontend-packages/{id}/activate", handlers.ActivateFrontendPackageHandler)
+		r.With(requireAnyPermission(frontendPackagesG.Umbrella)).Post("/api/frontend-packages/default", handlers.DeactivateFrontendPackageHandler)
+		r.With(requireAnyPermission(frontendPackagesG.Umbrella)).Delete("/api/frontend-packages/{id}", handlers.RemoveFrontendPackageHandler)
+
 		// Admin: API key management. MANAGE_API_KEYS (umbrella) implies every
 		// action; API_KEYS_* narrow each route. Unlike the /api/me/api-keys
 		// self-serve routes, these operate across ALL users, so the admin can
