@@ -222,7 +222,7 @@ export const TemplateControlsSection: React.FC<ControlsSectionProps> = ({
 
       <div className={sectionCls}>
         <h4 className="text-sm font-semibold uppercase tracking-wide text-gray-400 mb-1">Control Pages</h4>
-        <p className="text-xs text-gray-500">Which control pages instances of this template expose as real pages. At least one Overview tab must stay on — the page falls back to the first allowed tab. Terminal, Files, Ports, Automation and SFTP are separate native pages.</p>
+        <p className="text-xs text-gray-500">Which control pages instances of this template expose as real pages. At least one Overview tab must stay on — the page falls back to the first allowed tab. Terminal, Files, Ports, Automation, Users, Databases and SFTP are separate native pages.</p>
         <div className="rounded-md border border-white/10 bg-black/20 px-3 py-1 mt-2">
           <p className={labelCls}>Visible tabs (checkboxes · {tabCount} of 4 on)</p>
           <TabRow
@@ -295,6 +295,18 @@ export const TemplateControlsSection: React.FC<ControlsSectionProps> = ({
             onChange={(v) => onUpdate({ show_automation_page: v })}
             label="Automation"
             hint="Scheduled jobs, manual runs and YAML transfer"
+          />
+          <TabRow
+            checked={c.show_users_page}
+            onChange={(v) => onUpdate({ show_users_page: v })}
+            label="Users"
+            hint="Linked panel accounts and their instance permissions"
+          />
+          <TabRow
+            checked={c.show_databases_page}
+            onChange={(v) => onUpdate({ show_databases_page: v })}
+            label="Databases"
+            hint="Database allocations, credentials and password rotation"
           />
         </div>
         <div className="mt-2">

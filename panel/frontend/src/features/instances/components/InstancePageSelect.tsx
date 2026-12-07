@@ -74,6 +74,18 @@ const CONTROL_PAGE_META: Record<string, { label: string; hint: string; accent: s
     accent: '#fbbf24',
     icon: controlIcon(<><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /><path d="m17 3 2 2" /><path d="m7 3-2 2" /></>),
   },
+  users: {
+    label: 'Users',
+    hint: 'Access roster & permissions',
+    accent: '#60a5fa',
+    icon: controlIcon(<><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>),
+  },
+  databases: {
+    label: 'Databases',
+    hint: 'Allocations & credentials',
+    accent: '#2dd4bf',
+    icon: controlIcon(<><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3" /><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5" /></>),
+  },
 };
 
 function customNavIcon(n: ResolvedNavEntry): React.ReactNode {
@@ -116,6 +128,8 @@ const InstancePageSelect: React.FC<InstancePageSelectProps> = ({
     if (controls.show_files_page) addBuiltin('files');
     if (controls.show_ports_page) addBuiltin('ports');
     if (controls.show_automation_page) addBuiltin('automation');
+    if (controls.show_users_page) addBuiltin('users');
+    if (controls.show_databases_page) addBuiltin('databases');
     addBuiltin('sftp');
     for (const n of nav) {
       if (!n.to || CONTROL_PAGE_META[n.to]) continue;
