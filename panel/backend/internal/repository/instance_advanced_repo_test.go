@@ -205,3 +205,58 @@ func TestActivityCreateRetentionAndPrune(t *testing.T) {
 		t.Fatalf("left = %d, want 2", left)
 	}
 }
+
+func TestInstanceAuditLegacyLimitAndMetadataNormalization(t *testing.T) {
+	db := newAuditTestDB(t)
+	for i := 0; i < 120; i++ {
+		if _, err := db.Exec(`INSERT INTO activity_logs (username, category, action, target_id, message, source, metadata)
+			VALUES ('alice','instance','start',1,'started','dashboard','{"schema":1}')`); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+	repo := NewInstanceAuditRepository(db)
+
+	legacy, err := repo.ListPage(InstanceAuditFilter{InstanceID: 1, Limit: 500, MaxLimit: 500})
+	if err != nil {
+		t.Fatalf("legacy ListPage: %v", err)
+	}
+	if len(legacy.Rows) != 120 || legacy.HasMore {
+		t.Fatalf("legacy page = %d rows, has_more=%v; want 120/false", len(legacy.Rows), legacy.HasMore)
+	}
+
+	page, err := repo.ListPage(InstanceAuditFilter{InstanceID: 1, Limit: 500, MaxLimit: 100})
+	if err != nil {
+		t.Fatalf("page ListPage: %v", err)
+	}
+	if len(page.Rows) != 100 || !page.HasMore {
+		t.Fatalf("page = %d rows, has_more=%v; want 100/true", len(page.Rows), page.HasMore)
+	}
+
+	activityRepo := NewActivityRepository(db)
+	for _, raw := range []string{`[1,2]`, `"scalar"`, `null`, `not-json`} {
+		if _, err := activityRepo.Create(ActivityInput{
+			Category: "system", Action: "sweep", Metadata: raw,
+		}); err != nil {
+			t.Fatalf("Create(%q): %v", raw, err)
+		}
+	}
+	var nonObjects int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM activity_logs WHERE action='sweep' AND metadata <> '{}'`).Scan(&nonObjects); err != nil {
+		t.Fatalf("count metadata: %v", err)
+	}
+	if nonObjects != 0 {
+		t.Fatalf("non-object metadata stored on %d row(s)", nonObjects)
+	}
+	if _, err := activityRepo.Create(ActivityInput{
+		Category: "system", Action: "sweep-ok", Metadata: `{"schema":1}`,
+	}); err != nil {
+		t.Fatalf("Create object: %v", err)
+	}
+	var stored string
+	if err := db.QueryRow(`SELECT metadata FROM activity_logs WHERE action='sweep-ok'`).Scan(&stored); err != nil {
+		t.Fatalf("read object metadata: %v", err)
+	}
+	if stored != `{"schema":1}` {
+		t.Fatalf("object metadata = %q", stored)
+	}
+}
