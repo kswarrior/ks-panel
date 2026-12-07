@@ -758,6 +758,11 @@ func processFrontendPackageZip(zipPath string, ctx context.Context) (*frontendPa
 // GetActiveFrontendFileSystem returns the http.FileSystem for the currently
 // active frontend (custom or embedded default). This is used by the SPA
 // fallback handler to serve the correct frontend.
+//
+// The serve root is the directory containing the package's index.html (stored
+// in the DB as index_html), so ZIPs that wrap the SPA in a single top-level
+// folder (e.g. dist/index.html) serve correctly instead of falling back to
+// the embedded frontend.
 func GetActiveFrontendFileSystem() (http.FileSystem, string) {
 	repo, closeFn := openFrontendPackageRepo()
 	if repo == nil {
@@ -770,9 +775,21 @@ func GetActiveFrontendFileSystem() (http.FileSystem, string) {
 		return ui.FileSystem(), ""
 	}
 
+	pkg, perr := repo.GetFrontendPackage(activeID)
+	if perr != nil || pkg == nil {
+		log.Println("GetActiveFrontendFileSystem: active package row missing, using embedded:", perr)
+		return ui.FileSystem(), ""
+	}
+
 	dataDir := config.DataDir()
-	customPath := filepath.Join(dataDir, "frontends", activeID)
-	fs := ui.CustomFrontendFileSystem(customPath)
+	pkgDir := filepath.Join(dataDir, "frontends", activeID)
+	// Serve from the directory that contains index.html (root when
+	// index_html is bare "index.html", subfolder otherwise).
+	serveRoot := pkgDir
+	if pkg.IndexHTML != "" && pkg.IndexHTML != "index.html" {
+		serveRoot = filepath.Join(pkgDir, filepath.Dir(pkg.IndexHTML))
+	}
+	fs := ui.CustomFrontendFileSystem(serveRoot)
 	if fs == nil {
 		// Fall back to embedded if custom frontend is invalid/missing
 		return ui.FileSystem(), ""
