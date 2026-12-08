@@ -1507,7 +1507,29 @@ func BootModEngine(ctx context.Context) {
 	// SetHostOps is not needed; the provider is stateless.
 	modengine.Default().SetHostOps(NewModHostOps())
 	modengine.Default().SetStartCtx(ctx)
-	modengine.Default().Boot(ctx, active)
+	eng := modengine.Default()
+	eng.Boot(ctx, active)
+
+	// Reconcile the DB with what actually booted: a mod whose runtime failed
+	// to start must not remain "active" across a restart. Open a separate
+	// short-lived connection because Boot's caller deliberately holds none.
+	if con, err := repository.OpenDB(); err == nil {
+		repo := repository.NewModRepository(con)
+		for _, m := range active {
+			st, ok := eng.ModStatus(m.Slug)
+			if !ok || st.State != modengine.ModStateError {
+				continue
+			}
+			if derr := repo.ForceDeactivate(m.ID); derr != nil {
+				log.Printf("[modengine] boot: roll back active flag for %q: %v", m.Slug, derr)
+			} else {
+				log.Printf("[modengine] boot: mod %q left inactive after runtime failure", m.Slug)
+			}
+		}
+		_ = con.Close()
+	} else {
+		log.Printf("[modengine] boot: open DB for activation rollback: %v", err)
+	}
 }
 
 // DownloadModHandler streams the mod's .kspm package zip back to the admin. A
