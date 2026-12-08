@@ -2613,6 +2613,12 @@ func validatePageActions(raw string) error {
 		if !validActionTypes[typ] {
 			return newErrString(fmt.Sprintf("actions[%d]: unknown action type %q", i, typ))
 		}
+		if rawPerm, present := def["permission"]; present && rawPerm != nil {
+			perm, isStr := rawPerm.(string)
+			if !isStr || !isInstancePermissionKey(strings.TrimSpace(perm)) {
+				return newErrString(fmt.Sprintf("actions[%d]: permission must be a known instance permission key", i))
+			}
+		}
 		actionPath, _ := def["path"].(string)
 		switch typ {
 		case "stat":
