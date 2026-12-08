@@ -2359,7 +2359,7 @@ func LinkInstancePageHandler(w http.ResponseWriter, r *http.Request) {
 		if len(subs) > 0 {
 			subsAny := make([]any, 0, len(subs))
 			for _, s := range subs {
-				subsAny = append(subsAny, map[string]any{
+				sm := map[string]any{
 					"path":             s.Path,
 					"name":             s.Name,
 					"content_type":     s.ContentType,
@@ -2369,7 +2369,20 @@ func LinkInstancePageHandler(w http.ResponseWriter, r *http.Request) {
 					"source_tsx":       s.SourceTSX,
 					"bundle_js":        s.BundleJS,
 					"bundle_css":       s.BundleCSS,
-				})
+				}
+				if s.Permissions != "" {
+					var permsAny []any
+					if jerr := json.Unmarshal([]byte(s.Permissions), &permsAny); jerr == nil && permsAny != nil {
+						sm["permissions"] = permsAny
+					}
+				}
+				if s.Navigation != "" {
+					var navAny map[string]any
+					if jerr := json.Unmarshal([]byte(s.Navigation), &navAny); jerr == nil && navAny != nil {
+						sm["navigation"] = navAny
+					}
+				}
+				subsAny = append(subsAny, sm)
 			}
 			pageEntry["sub_pages"] = subsAny
 		}
