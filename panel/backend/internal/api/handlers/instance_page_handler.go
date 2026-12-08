@@ -2010,9 +2010,9 @@ func BulkCreateInstancePagesHandler(w http.ResponseWriter, r *http.Request) {
 		var res sql.Result
 		var eerr error
 		if ownerID != 0 {
-			res, eerr = stmt.Exec(dto.Name, dto.Slug, dto.Kind, dto.Category, dto.Type, dto.Description, dto.ContentType, dto.ContentHTML, dto.ContentMarkdown, dto.ContentBlocks, dto.SourceTSX, dto.BundleCSS, dto.IconSVG, dto.IconColor, dto.Actions, dto.SubPages, dto.Components, dto.Configure, ownerID, pageSourceStudio, "", "")
+			res, eerr = stmt.Exec(dto.Name, dto.Slug, dto.Kind, dto.Category, dto.Type, dto.Description, dto.ContentType, dto.ContentHTML, dto.ContentMarkdown, dto.ContentBlocks, dto.SourceTSX, dto.BundleCSS, dto.IconSVG, dto.IconColor, dto.Actions, dto.SubPages, dto.Components, dto.Configure, dto.Permissions, dto.Navigation, ownerID, pageSourceStudio, "", "")
 		} else {
-			res, eerr = stmt.Exec(dto.Name, dto.Slug, dto.Kind, dto.Category, dto.Type, dto.Description, dto.ContentType, dto.ContentHTML, dto.ContentMarkdown, dto.ContentBlocks, dto.SourceTSX, dto.BundleCSS, dto.IconSVG, dto.IconColor, dto.Actions, dto.SubPages, dto.Components, dto.Configure, pageSourceStudio, "", "")
+			res, eerr = stmt.Exec(dto.Name, dto.Slug, dto.Kind, dto.Category, dto.Type, dto.Description, dto.ContentType, dto.ContentHTML, dto.ContentMarkdown, dto.ContentBlocks, dto.SourceTSX, dto.BundleCSS, dto.IconSVG, dto.IconColor, dto.Actions, dto.SubPages, dto.Components, dto.Configure, dto.Permissions, dto.Navigation, pageSourceStudio, "", "")
 		}
 		if eerr != nil {
 			if isDuplicateSlugError(eerr.Error()) {
