@@ -1,0 +1,15 @@
+[package]
+name = "pagemap"
+version = "0.1.0"
+edition = "2021"
+description = "Fast route/page map generator for the KS Panel frontend"
+license = "MIT"
+
+[[bin]]
+name = "pagemap"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
