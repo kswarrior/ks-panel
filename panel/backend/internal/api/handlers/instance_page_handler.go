@@ -76,11 +76,18 @@ type instancePageDTO struct {
 	// Studio's Components tab: {"name","type","description","content"}.
 	// Page content references them with {{component:name}}. "" == none.
 	Components string `json:"components"`
-	// Configure is a JSON array of page-level env-style var definitions
-	// ({name,label,description,default,required,rule,display,options,…})
-	// authored in the Studio's Configure tab (like the template editor's
-	// Env Variables). "" == none.
-	Configure string `json:"configure"`
+  // Configure is a JSON array of page-level env-style var definitions
+  // ({name,label,description,default,required,rule,display,options,…})
+  // authored in the Studio's Configure tab (like the template editor's
+  // Env Variables). "" == none.
+  Configure string `json:"configure"`
+  // Permissions is a JSON array of instance-scoped permission keys allowed to
+  // view this page (objects {key,label?,description?} or plain strings).
+  // "" == any instance member. Migration 094.
+  Permissions string `json:"permissions"`
+  // Navigation is a JSON object {visible_if: string[], hidden: bool} controlling
+  // sidebar visibility. "" == visible to every caller who may view the page.
+  Navigation string `json:"navigation"`
 }
 
 // validInstancePageKinds lists the page kinds a stored row may carry. The
