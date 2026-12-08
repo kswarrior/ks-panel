@@ -12,11 +12,9 @@
 package themeval
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"regexp"
-	"sort"
 	"strings"
 )
 
@@ -36,7 +34,7 @@ const (
 	MaxSlotSnippetLen = 4096
 )
 
-var idRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+var idRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
 var scopeRe = regexp.MustCompile(`^(area|page):[A-Za-z0-9._-]{1,120}$`)
 var settingKeyRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 var colorRe = regexp.MustCompile(`(?i)^(#[0-9a-f]{3,8}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)|hsla?\([^)]{1,64}\)|var\(--[a-z0-9-]{1,64}\))$`)
@@ -92,8 +90,12 @@ type Validation struct {
 	Spec map[string]any
 }
 
-func (v *Validation) addErr(format string, args ...any)  { v.Errors = append(v.Errors, fmt.Sprintf(format, args...)) }
-func (v *Validation) addWarn(format string, args ...any) { v.Warnings = append(v.Warnings, fmt.Sprintf(format, args...)) }
+func (v *Validation) addErr(format string, args ...any) {
+	v.Errors = append(v.Errors, fmt.Sprintf(format, args...))
+}
+func (v *Validation) addWarn(format string, args ...any) {
+	v.Warnings = append(v.Warnings, fmt.Sprintf(format, args...))
+}
 
 // customCSS findings shared by the dedicated check and the section walker.
 func checkCSS(css string, where string, v *Validation) {
