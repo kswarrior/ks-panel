@@ -161,6 +161,11 @@ func PackageExists(slug string) bool {
 // marker. When no package file exists (a Studio/URL/JSON install that never
 // carried a zip), the workdir is created empty so file-based backendScripts
 // resolve to "not found" cleanly. Returns the workdir path.
+//
+// Extraction is atomic: the archive is unpacked into a sibling temp dir and
+// only swapped into place after every entry validates. A corrupt or hostile
+// package therefore never replaces a previously good workdir with a partial
+// tree.
 func EnsureWorkDir(slug string) (string, error) {
 	wd, err := WorkDir(slug)
 	if err != nil {
@@ -171,99 +176,239 @@ func EnsureWorkDir(slug string) (string, error) {
 
 	// Fast path: workdir already present AND up to date with the package.
 	if pkgErr == nil && !pkgInfo.IsDir() {
-		marker := filepath.Join(wd, ".ksextracted")
+		marker := filepath.Join(wd, packageMarkerName)
 		if mInfo, mErr := os.Stat(marker); mErr == nil && !mInfo.IsDir() && mInfo.ModTime().After(pkgInfo.ModTime()) {
 			return wd, nil
 		}
 	}
 
-	// Slow path: (re)extract. Remove a stale dir first so a half-extracted tree
-	// never wins.
-	_ = os.RemoveAll(wd)
-	if err := os.MkdirAll(wd, 0o755); err != nil {
-		return "", fmt.Errorf("create mod workdir: %w", err)
+	// Slow path: extract into a sibling temp dir, then atomically swap it in.
+	if err := os.MkdirAll(workRoot(), 0o755); err != nil {
+		return "", fmt.Errorf("create mod-work dir: %w", err)
+	}
+	tmp, err := os.MkdirTemp(workRoot(), packageExtractDirPrefix+safeSlugForTemp(slug)+"-")
+	if err != nil {
+		return "", fmt.Errorf("create extraction dir: %w", err)
+	}
+	defer os.RemoveAll(tmp) // no-op after the successful rename
+
+	if pkgErr == nil && !pkgInfo.IsDir() {
+		if err := extractZipTo(pkgPath, tmp); err != nil {
+			return "", fmt.Errorf("extract .kspm: %w", err)
+		}
+	}
+	// No package file (or a path collision): leave an empty workdir.
+	if err := touchMarker(tmp); err != nil {
+		return "", err
 	}
 
-	if pkgErr != nil {
-		// No package file — leave an empty workdir. The marker still lands so
-		// repeated EnsureWorkDir calls are cheap.
-		return wd, touchMarker(wd)
+	// Swap: remove any stale tree only once the new tree is fully validated.
+	if err := os.RemoveAll(wd); err != nil {
+		return "", fmt.Errorf("clear stale workdir: %w", err)
 	}
-	if pkgInfo.IsDir() {
-		return wd, touchMarker(wd) // shouldn't happen (path collision) — bail softly
+	if err := os.Rename(tmp, wd); err != nil {
+		return "", fmt.Errorf("commit workdir: %w", err)
 	}
-
-	if err := extractZipTo(pkgPath, wd); err != nil {
-		// Leave the partially-extracted dir; the engine logs the failure and
-		// resolves file-based scripts to empty so activation degrades safely.
-		return wd, fmt.Errorf("extract .kspm: %w", err)
-	}
-	return wd, touchMarker(wd)
+	return wd, nil
 }
 
-// extractZipTo unpacks the zip at zipPath into dst. It guards against zip-slip
-// (entries whose Name resolves outside dst) by cleaning every entry path and
-// rejecting any that escapes. Symlinks inside the archive are ignored so a
-// package can't trick the panel into writing an arbitrary file via a link.
+// safeSlugForTemp keeps temp-prefix names short and filesystem-safe. The slug
+// already passed safeSlug; this only strips characters some filesystems dislike.
+func safeSlugForTemp(slug string) string {
+	s := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
+			return r
+		}
+		return '-'
+	}, slug)
+	if len(s) > 64 {
+		s = s[:64]
+	}
+	if s == "" {
+		s = "mod"
+	}
+	return s
+}
+
+// ValidatePackageZip validates a .kspm archive without extracting it: entry
+// count, declared sizes, path safety, duplicate names and file types. Handlers
+// call it before accepting an upload so a zip bomb is rejected with a clear
+// 400 instead of failing later at activation.
+func ValidatePackageZip(zipBytes []byte) error {
+	r, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
+	if err != nil {
+		return fmt.Errorf("open zip: %w", err)
+	}
+	_, err = validateZipEntries(r.File)
+	return err
+}
+
+// ValidatePackageFile is the on-disk variant used before extraction.
+func ValidatePackageFile(zipPath string) error {
+	r, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return fmt.Errorf("open zip: %w", err)
+	}
+	defer r.Close()
+	_, err = validateZipEntries(r.File)
+	return err
+}
+
+// validateZipEntries enforces the package limits and returns each entry's
+// cleaned zip-relative path for extraction.
+func validateZipEntries(files []*zip.File) (map[string]struct{}, error) {
+	if len(files) > maxPackageEntries {
+		return nil, fmt.Errorf("package has %d entries (max %d)", len(files), maxPackageEntries)
+	}
+	seen := make(map[string]struct{}, len(files))
+	var total uint64
+	for _, f := range files {
+		clean, err := safeArchivePath(f.Name)
+		if err != nil {
+			return nil, err
+		}
+		if _, dup := seen[clean]; dup {
+			return nil, fmt.Errorf("package contains duplicate entry %q", f.Name)
+		}
+		seen[clean] = struct{}{}
+
+		mode := f.Mode()
+		if mode&os.ModeSymlink != 0 {
+			return nil, fmt.Errorf("package entry %q is a symlink (not allowed)", f.Name)
+		}
+		if !mode.IsDir() && !mode.IsRegular() {
+			return nil, fmt.Errorf("package entry %q is not a regular file", f.Name)
+		}
+		if mode.IsDir() {
+			continue
+		}
+		if f.UncompressedSize64 > maxPackageFileBytes {
+			return nil, fmt.Errorf("package entry %q is too large (%d bytes, max %d)", f.Name, f.UncompressedSize64, maxPackageFileBytes)
+		}
+		total += f.UncompressedSize64
+		if total > maxPackageUncompressed {
+			return nil, fmt.Errorf("package expands to more than %d bytes", maxPackageUncompressed)
+		}
+	}
+	return seen, nil
+}
+
+// safeArchivePath converts a zip entry name into a safe zip-relative path.
+// It rejects absolute paths, parent traversal, backslashes (which some
+// platforms treat as separators), NULs, over-long names and the internal
+// extraction marker.
+func safeArchivePath(name string) (string, error) {
+	if name == "" {
+		return "", errors.New("package contains an entry with an empty name")
+	}
+	if strings.ContainsRune(name, 0) {
+		return "", fmt.Errorf("package entry %q contains a NUL byte", name)
+	}
+	if strings.Contains(name, `\`) {
+		return "", fmt.Errorf("package entry %q contains a backslash", name)
+	}
+	if strings.HasPrefix(name, "/") || path.IsAbs(name) {
+		return "", fmt.Errorf("package entry %q is absolute", name)
+	}
+	clean := path.Clean(name)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+		return "", fmt.Errorf("package entry %q escapes the workdir", name)
+	}
+	if len(clean) > maxPackagePathLength {
+		return "", fmt.Errorf("package entry path is too long (%d bytes)", len(clean))
+	}
+	if len(clean) >= 2 && clean[1] == ':' {
+		return "", fmt.Errorf("package entry %q uses a drive prefix", name)
+	}
+	if clean == packageMarkerName {
+		return "", fmt.Errorf("package entry %q is reserved", name)
+	}
+	return clean, nil
+}
+
+// extractZipTo unpacks the zip at zipPath into dst. It validates every entry
+// (zip-slip, duplicate paths, symlinks, counts, declared sizes) before writing
+// anything, then caps the actual bytes copied so a forged central directory
+// cannot exceed the uncompressed budget.
 func extractZipTo(zipPath, dst string) error {
 	r, err := zip.OpenReader(zipPath)
 	if err != nil {
 		return fmt.Errorf("open zip: %w", err)
 	}
 	defer r.Close()
+	if _, err := validateZipEntries(r.File); err != nil {
+		return err
+	}
+	var total int64
 	for _, f := range r.File {
-		if err := writeZipEntry(f, dst); err != nil {
+		if err := writeZipEntry(f, dst, &total); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// writeZipEntry writes one zip entry into dst with zip-slip protection.
-func writeZipEntry(f *zip.File, dst string) error {
-	// Normalise to a forward-slash path and clean it. zip.Name uses forward
-	// slashes per the spec; filepath.FromSlash makes it OS-correct.
-	name := filepath.FromSlash(f.Name)
-	if strings.HasPrefix(name, "/") || filepath.IsAbs(name) {
-		return fmt.Errorf("zip entry %q is absolute", f.Name)
+// writeZipEntry writes one validated zip entry into dst. Modes are normalised:
+// extracted files are never executable and directories are always 0755.
+func writeZipEntry(f *zip.File, dst string, total *int64) error {
+	clean, err := safeArchivePath(f.Name)
+	if err != nil {
+		return err
 	}
-	clean := filepath.Clean(name)
-	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+	target := filepath.Join(dst, filepath.FromSlash(clean))
+	if !strings.HasPrefix(target, dst+string(filepath.Separator)) {
 		return fmt.Errorf("zip entry %q escapes workdir", f.Name)
 	}
-	// Skip directory entries that are just path markers; MkdirAll handles them.
-	target := filepath.Join(dst, clean)
 	if f.FileInfo().IsDir() {
 		return os.MkdirAll(target, 0o755)
 	}
-	// Skip symlinks / non-regular files so a package can't smuggle a link.
 	if f.Mode()&os.ModeSymlink != 0 || !f.Mode().IsRegular() {
-		return nil
+		return nil // validation already rejected these; defense in depth
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
 	}
-	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode()&0o755)
+	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}
-	defer out.Close()
 	rc, err := f.Open()
 	if err != nil {
+		_ = out.Close()
+		_ = os.Remove(target)
 		return err
 	}
-	defer rc.Close()
-	_, err = io.Copy(out, rc)
-	return err
+	n, copyErr := io.Copy(out, io.LimitReader(rc, maxPackageFileBytes+1))
+	closeErr := out.Close()
+	_ = rc.Close()
+	if copyErr != nil || closeErr != nil {
+		_ = os.Remove(target)
+		if copyErr != nil {
+			return copyErr
+		}
+		return closeErr
+	}
+	if n > maxPackageFileBytes {
+		_ = os.Remove(target)
+		return fmt.Errorf("package entry %q exceeds %d bytes", f.Name, maxPackageFileBytes)
+	}
+	*total += n
+	if *total > maxPackageUncompressed {
+		_ = os.Remove(target)
+		return fmt.Errorf("package expands to more than %d bytes", maxPackageUncompressed)
+	}
+	return nil
 }
 
 func touchMarker(wd string) error {
-	marker := filepath.Join(wd, ".ksextracted")
+	marker := filepath.Join(wd, packageMarkerName)
 	f, err := os.Create(marker)
 	if err != nil {
-		return nil // marker is a perf hint, not a correctness gate
+		return fmt.Errorf("write extraction marker: %w", err)
 	}
-	_ = f.Close()
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("close extraction marker: %w", err)
+	}
 	return nil
 }
 
@@ -415,6 +560,9 @@ func ReadManifestFromZip(zipBytes []byte) (manifest, spec []byte, err error) {
 	r, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
 	if err != nil {
 		return nil, nil, fmt.Errorf("open .kspm zip: %w", err)
+	}
+	if _, err := validateZipEntries(r.File); err != nil {
+		return nil, nil, fmt.Errorf("invalid .kspm package: %w", err)
 	}
 	// Collect zip-root-relative candidates (no subdirs) to keep resolution
 	// deterministic: only top-level manifest/spec files qualify so a mod can't
