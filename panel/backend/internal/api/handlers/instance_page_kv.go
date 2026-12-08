@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/example/kspanel/internal/models"
-	"github.com/example/kspanel/internal/permissions"
 	"github.com/example/kspanel/internal/repository"
 )
 

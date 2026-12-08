@@ -396,7 +396,9 @@ func GetInstanceHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	writeJSON(w, inst)
+	out := *inst
+	out.Config = filterInstanceConfigForAccess(out.Config, access)
+	writeJSON(w, out)
 }
 
 // ListMyInstancesHandler returns only the instances owned by the caller. Used
