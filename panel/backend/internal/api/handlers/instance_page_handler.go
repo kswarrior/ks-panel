@@ -1136,19 +1136,25 @@ func normalizePagePermissions(s string) (string, error) {
 			if seen[key] {
 				return "", newErrString("duplicate permission key: " + key)
 			}
-			seen[key] = true
-			out = append(out, instancePagePermission{Key: key})
-			continue
+		if !isInstancePermissionKey(key) {
+			return "", newErrString("unknown instance permission key: " + key)
 		}
+		seen[key] = true
+		out = append(out, instancePagePermission{Key: key})
+		continue
+	}
 		var p instancePagePermission
 		if err := json.Unmarshal(r, &p); err != nil {
 			return "", newErrString("each permission must be a string or {key,label?,description?} object")
 		}
-		p.Key = strings.TrimSpace(p.Key)
-		if p.Key == "" {
-			return "", newErrString("permission object requires a non-empty key")
-		}
-		if seen[p.Key] {
+	p.Key = strings.TrimSpace(p.Key)
+	if p.Key == "" {
+		return "", newErrString("permission object requires a non-empty key")
+	}
+	if !isInstancePermissionKey(p.Key) {
+		return "", newErrString("unknown instance permission key: " + p.Key)
+	}
+	if seen[p.Key] {
 			return "", newErrString("duplicate permission key: " + p.Key)
 		}
 		seen[p.Key] = true
