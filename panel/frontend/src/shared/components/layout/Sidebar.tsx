@@ -379,8 +379,15 @@ const Sidebar: React.FC<SidebarProps> = ({ open, onClose, collapsed, setCollapse
       if (s.name !== 'mod.screen') continue;
       const props = s.props ?? {};
       if (props.nav === false) continue;
+      // Prefer the manifest slot priority; fall back to the legacy
+      // props.order spelling and finally 1000 so unnamed/legacy screens sort
+      // last.
       const order =
-        typeof props.order === 'number' && Number.isFinite(props.order) ? props.order : 1000;
+        typeof s.order === 'number' && Number.isFinite(s.order)
+          ? s.order
+          : typeof props.order === 'number' && Number.isFinite(props.order)
+            ? props.order
+            : 1000;
       const prev = out.get(s.mod);
       if (prev && prev.order <= order) continue;
       out.set(s.mod, {

@@ -296,6 +296,9 @@ export interface SlotDefinition {
   name: string;
   // Export name in the mod's JS bundle the registry should mount.
   component: string;
+  // Cross-mod render priority (lower first). Ties break on mod slug, then
+  // component name so the host render order is deterministic.
+  order?: number;
   // Verbatim props forwarded to the mounted component.
   props?: Record<string, any>;
 }
@@ -364,6 +367,7 @@ export interface RegisteredSlot {
   mod_id: number;
   name: string;
   component: string;
+  order?: number;
   props?: Record<string, any>;
   bundle_url?: string;
 }

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -92,6 +93,7 @@ type RegisteredSlot struct {
 	ModID     int64           `json:"mod_id"`    // owning mod id (for the loader)
 	Name      string          `json:"name"`      // slot name e.g. "instance.detail.tabs"
 	Component string          `json:"component"` // export name in the mod bundle
+	Order     int             `json:"order,omitempty"` // render priority (lower first)
 	Props     json.RawMessage `json:"props,omitempty"`
 	BundleURL string          `json:"bundle_url,omitempty"` // module URL of the mod's frontend bundle
 }
@@ -383,6 +385,7 @@ func (e *ModEngine) activate(ctx context.Context, mod *models.Mod, man models.Mo
 			ModID:     mod.ID,
 			Name:      s.Name,
 			Component: s.Component,
+			Order:     s.Order,
 			Props:     s.Props,
 			BundleURL: bundleURL,
 		})
@@ -491,11 +494,30 @@ func (e *ModEngine) stopLocked(entry *modEntry) error {
 // rebuildSlotsLocked recomputes the flat slot registry snapshot from every live
 // entry. Caller MUST hold e.mu. Kept as a small slice (active mods +
 // declared slots is a small set) so ActiveSlots() is a cheap copy.
+//
+// The result is deterministically ordered: modOrder (lower first), then mod
+// slug, then slot name. Map iteration would otherwise make the registry — and
+// therefore the rendered component order — change between activations.
 func (e *ModEngine) rebuildSlotsLocked() {
 	e.slots = e.slots[:0]
-	for _, entry := range e.entries {
-		e.slots = append(e.slots, entry.slots...)
+	slugs := make([]string, 0, len(e.entries))
+	for slug := range e.entries {
+		slugs = append(slugs, slug)
 	}
+	sort.Strings(slugs)
+	for _, slug := range slugs {
+		e.slots = append(e.slots, e.entries[slug].slots...)
+	}
+	sort.SliceStable(e.slots, func(i, j int) bool {
+		a, b := e.slots[i], e.slots[j]
+		if a.Order != b.Order {
+			return a.Order < b.Order
+		}
+		if a.Mod != b.Mod {
+			return a.Mod < b.Mod
+		}
+		return a.Name < b.Name
+	})
 }
 
 // ActiveSlots returns a snapshot of every slot currently served by an active

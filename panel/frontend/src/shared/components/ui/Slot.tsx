@@ -373,7 +373,8 @@ class SlotErrorBoundary extends React.Component<
 export interface SlotProps {
   // Well-known layout slot name the panel renders at this location. Every
   // active mod that declared this slot name in its manifest contributes a
-  // component here, in registry / activation order.
+  // component here, ordered by the manifest's `order` priority (lower first)
+  // with slug/component tie-breaks so the render order is deterministic.
   name: string;
   // Optional owner filter: when set, only registrations tagged with this mod
   // slug mount. The mod screen route (/mods/view/:slug/*) passes the URL slug
@@ -405,7 +406,28 @@ const SlotInner: React.FC<SlotProps> = ({ name, mod, context, fallback }) => {
   const ks = ensureKSRegistry();
   const mounts: KSPluginComponent[] = ks
     .getComponentsForSlot(name)
-    .filter((m) => !mod || m.mod === mod);
+    .filter((m) => !mod || m.mod === mod)
+    .slice();
+
+  // Deterministic priority ordering. The backend already sorts the declared
+  // slot list, but registrations arrive from bundles in load order, so we
+  // re-derive the manifest order here. Unknown (not-yet-declared) components
+  // sort first by priority 0, then slug + component name.
+  const ordersByModComponent = new Map<string, number>();
+  const ordersByComponent = new Map<string, number>();
+  for (const s of response?.slots ?? []) {
+    if (s.name !== name) continue;
+    const order = typeof s.order === 'number' && Number.isFinite(s.order) ? s.order : 0;
+    ordersByModComponent.set(`${s.mod}:${s.component}`, order);
+    ordersByComponent.set(s.component, order);
+  }
+  mounts.sort((a, b) => {
+    const ao = ordersByModComponent.get(`${a.mod}:${a.name}`) ?? ordersByComponent.get(a.name) ?? 0;
+    const bo = ordersByModComponent.get(`${b.mod}:${b.name}`) ?? ordersByComponent.get(b.name) ?? 0;
+    if (ao !== bo) return ao - bo;
+    if (a.mod !== b.mod) return a.mod < b.mod ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
 
   if (error) {
     // Surface the load error to the developer console but never to the user —
