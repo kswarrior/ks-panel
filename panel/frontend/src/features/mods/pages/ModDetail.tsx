@@ -1,7 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { activateMod, deactivateMod, deleteMod, getMod, getModLogs, upgradeModPackage } from '@/features/mods/api/mods';
-import { modCapabilityMeta, modSourceMeta, type Mod, type ModLogEntry, type ModManifestV2 } from '@/shared/types/mod';
+import { activateMod, deactivateMod, deleteMod, getEngineStatus, getMod, getModHistory, getModLogs, getModStatus, upgradeModPackage } from '@/features/mods/api/mods';
+import {
+  modCapabilityMeta,
+  modLifecycleMeta,
+  modSourceMeta,
+  type Mod,
+  type ModHistoryEntry,
+  type ModLogEntry,
+  type ModManifestV2,
+  type ModRuntimeSchedule,
+  type ModStatusResponse,
+} from '@/shared/types/mod';
 import GlassCard from '@/shared/components/ui/Card';
 import ErrorState from '@/shared/components/ui/ErrorState';
 import CardMenu from '@/shared/components/ui/CardMenu/CardMenu';
@@ -40,12 +50,38 @@ function levelColor(level: string): string {
   return l === 'error' ? 'text-red-300' : l === 'warn' ? 'text-amber-300' : l === 'debug' ? 'text-gray-500' : 'text-gray-300';
 }
 
+const DETAIL_TABS = [
+  { key: 'overview', label: 'Overview' },
+  { key: 'permissions', label: 'Permissions' },
+  { key: 'settings', label: 'Settings' },
+  { key: 'slots', label: 'Slots' },
+  { key: 'hooks', label: 'Hooks' },
+  { key: 'schedules', label: 'Schedules' },
+  { key: 'history', label: 'History' },
+  { key: 'logs', label: 'Logs' },
+  { key: 'metadata', label: 'Metadata' },
+  { key: 'diagnostics', label: 'Diagnostics' },
+] as const;
+
+type DetailTab = (typeof DETAIL_TABS)[number]['key'];
+
+const fmtDateTime = (iso: string | null | undefined): string => {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d.getTime()) || d.getFullYear() <= 1) return '—';
+  return d.toLocaleString();
+};
+
 const ModDetail: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const confirm = useConfirm();
   const [mod, setMod] = useState<Mod | null>(null);
   const [logs, setLogs] = useState<ModLogEntry[]>([]);
+  const [status, setStatus] = useState<ModStatusResponse | null>(null);
+  const [history, setHistory] = useState<ModHistoryEntry[]>([]);
+  const [runtimeSchedules, setRuntimeSchedules] = useState<ModRuntimeSchedule[]>([]);
+  const [tab, setTab] = useState<DetailTab>('overview');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [toggling, setToggling] = useState(false);
@@ -75,6 +111,15 @@ const ModDetail: React.FC = () => {
           if (cancelled) return;
           setLogs(r.logs || []);
         }).catch(() => {});
+        getModStatus(numericId).then((s) => {
+          if (!cancelled) setStatus(s);
+        }).catch(() => { if (!cancelled) setStatus(null); });
+        getModHistory(numericId).then((h) => {
+          if (!cancelled) setHistory(h || []);
+        }).catch(() => { if (!cancelled) setHistory([]); });
+        getEngineStatus().then((d) => {
+          if (!cancelled) setRuntimeSchedules((d.schedules || []).filter((s) => s.mod === m.slug));
+        }).catch(() => { if (!cancelled) setRuntimeSchedules([]); });
       } catch (e: any) {
         if (!cancelled) setError(getErrorMessage(e, 'Failed to load mod'));
       } finally {
@@ -101,6 +146,7 @@ const ModDetail: React.FC = () => {
         setMod((p) => (p ? { ...p, active: true } : p));
         void refreshSlots();
       }
+      getModStatus(mod.id).then(setStatus).catch(() => {});
     } catch (e: any) {
       alert(getErrorMessage(e, 'Failed to toggle mod'));
     } finally {
