@@ -1911,7 +1911,7 @@ const CustomPageView: React.FC<CustomPageViewProps> = ({ content, title, instanc
             break;
           }
           Promise.resolve().then(async () => {
-            const list = Array.isArray(args) ? args.slice(0, 32) : [];
+            const list = (Array.isArray(args) ? args.slice(0, 32) : []) as any[];
             switch (method) {
               case 'executeAction': return sdk.executeAction(list[0]);
               case 'runAction': return sdk.runAction(list[0], list[1]);
@@ -2098,7 +2098,7 @@ const CustomPageView: React.FC<CustomPageViewProps> = ({ content, title, instanc
       wsRef.current.forEach((ws) => { try { ws.close(); } catch { /* noop */ } });
       wsRef.current.clear();
     };
-  }, [bridgeInstanceId, navigate, pageSlug]);
+  }, [bridgeInstanceId, navigate, pageSlug, bridgeChannel]);
 
   // For HTML content, render in a hardened sandboxed iframe. Pure content:
   // no injected header or card chrome — only the pages-JSON payload shows.
