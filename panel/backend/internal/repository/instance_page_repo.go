@@ -55,6 +55,8 @@ func (r *InstancePageRepository) List() ([]models.InstancePage, error) {
 		p.SubPages = subPages.String
 		p.Components = components.String
 		p.Configure = configure.String
+		p.Permissions = permissions.String
+		p.Navigation = navigation.String
 		p.SourceTSX = sourceTSX.String
 		p.BundleJS = bundleJS.String
 		p.BundleCSS = bundleCSS.String
