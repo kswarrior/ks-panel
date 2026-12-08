@@ -43,7 +43,7 @@ func (r *InstancePageRepository) List() ([]models.InstancePage, error) {
 	for rows.Next() {
 		var p models.InstancePage
 		var created, updated string
-		var actions, subPages, components, configure sql.NullString
+		var actions, subPages, components, configure, permissions, navigation sql.NullString
 		var sourceTSX, bundleJS, bundleCSS, buildStatus, buildLog sql.NullString
 		var ownerID sql.NullInt64
 		var ownerName sql.NullString
