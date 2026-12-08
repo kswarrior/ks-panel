@@ -174,6 +174,7 @@ func PanelAutoApplyTick() bool {
 	local := version.Snapshot()
 	manifest, ferr := fetchUpdateManifest()
 	if ferr != nil {
+		recordPanelUpdateCheckResult(local.Version, "", nil, ferr.Error())
 		log.Printf("panel auto-update: manifest fetch failed: %v", ferr)
 		return false
 	}
