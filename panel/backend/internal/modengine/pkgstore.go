@@ -23,6 +23,9 @@ package modengine
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +34,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/example/kspanel/internal/config"
 	"github.com/example/kspanel/internal/models"
@@ -430,6 +434,153 @@ func RemovePackage(slug string) error {
 	}
 	return nil
 }
+
+// PackageSHA256 returns the hex SHA-256 of the stored .kspm bytes. It streams
+// the file so a large package does not need to be held in memory twice.
+func PackageSHA256(slug string) (string, error) {
+	p, err := PackagePath(slug)
+	if err != nil {
+		return "", err
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// SHA256Bytes returns the hex SHA-256 of b (used for in-flight uploads before
+// they are persisted).
+func SHA256Bytes(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// PackageSnapshot is the pre-upgrade state kept for one-step rollback: the
+// editable mod fields plus the previous .kspm bytes.
+type PackageSnapshot struct {
+	Name           string          `json:"name"`
+	Version        string          `json:"version"`
+	Description    string          `json:"description"`
+	Manifest       json.RawMessage `json:"manifest"`
+	Spec           json.RawMessage `json:"spec,omitempty"`
+	PackagePresent bool            `json:"package_present"`
+	PackageSHA256  string          `json:"package_sha256,omitempty"`
+	CreatedAt      string          `json:"created_at"`
+}
+
+func snapshotPaths(slug string) (jsonPath, pkgPath string, err error) {
+	s, err := safeSlug(slug)
+	if err != nil {
+		return "", "", err
+	}
+	root := packageRoot()
+	return filepath.Join(root, s+".prev.json"), filepath.Join(root, s+".prev.kspm"), nil
+}
+
+// SavePackageSnapshot persists a one-step rollback snapshot for slug. pkg may
+// be nil when the previous mod had no on-disk package (Studio/JSON installs
+// always do, but legacy rows may not).
+func SavePackageSnapshot(slug string, mod *models.Mod, pkg []byte) error {
+	if mod == nil || mod.Slug != slug {
+		return errors.New("snapshot requires the matching mod")
+	}
+	jp, pp, err := snapshotPaths(slug)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(packageRoot(), 0o755); err != nil {
+		return fmt.Errorf("create mod-packages dir: %w", err)
+	}
+	snap := PackageSnapshot{
+		Name:           mod.Name,
+		Version:        mod.Version,
+		Description:    mod.Description,
+		Manifest:       mod.Manifest,
+		Spec:           mod.Spec,
+		PackagePresent: pkg != nil,
+		PackageSHA256:  SHA256Bytes(pkg),
+		CreatedAt:      timeNowUTC(),
+	}
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		return fmt.Errorf("marshal snapshot: %w", err)
+	}
+	if err := writeFileAtomic(jp, raw, 0o644); err != nil {
+		return fmt.Errorf("write snapshot: %w", err)
+	}
+	if pkg != nil {
+		if err := writeFileAtomic(pp, pkg, 0o644); err != nil {
+			return fmt.Errorf("write snapshot package: %w", err)
+		}
+	} else if err := os.Remove(pp); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("clear snapshot package: %w", err)
+	}
+	return nil
+}
+
+// LoadPackageSnapshot returns the stored snapshot and package bytes. pkg is
+// nil when the snapshot recorded no package. Returns os.ErrNotExist when no
+// snapshot exists.
+func LoadPackageSnapshot(slug string) (*PackageSnapshot, []byte, error) {
+	jp, pp, err := snapshotPaths(slug)
+	if err != nil {
+		return nil, nil, err
+	}
+	raw, err := os.ReadFile(jp)
+	if err != nil {
+		return nil, nil, err
+	}
+	var snap PackageSnapshot
+	if err := json.Unmarshal(raw, &snap); err != nil {
+		return nil, nil, fmt.Errorf("parse snapshot: %w", err)
+	}
+	var pkg []byte
+	if snap.PackagePresent {
+		pkg, err = os.ReadFile(pp)
+		if err != nil {
+			return nil, nil, fmt.Errorf("read snapshot package: %w", err)
+		}
+		if snap.PackageSHA256 != "" && SHA256Bytes(pkg) != snap.PackageSHA256 {
+			return nil, nil, errors.New("snapshot package hash mismatch")
+		}
+	}
+	return &snap, pkg, nil
+}
+
+// RemovePackageSnapshot drops the one-step rollback snapshot.
+func RemovePackageSnapshot(slug string) error {
+	jp, pp, err := snapshotPaths(slug)
+	if err != nil {
+		return err
+	}
+	var firstErr error
+	for _, p := range []string{jp, pp} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, mode); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func timeNowUTC() string { return time.Now().UTC().Format(time.RFC3339) }
 
 // ReadAsset returns the bytes of a single asset file inside the extracted
 // workdir for slug, addressed by a zip-relative path (e.g. "frontend/bundle.js").
