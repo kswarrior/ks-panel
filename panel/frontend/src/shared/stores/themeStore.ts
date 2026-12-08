@@ -3555,7 +3555,7 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     // A local theme always owns its settings; never borrow a same-id GLOBAL
     // theme's server rows (a local copy is allowed to shadow a global id).
     if (s.themes.some((t) => t.id === themeId)) {
-      return localThemeSettings[themeId] || s.themeSettings[themeId] || {};
+      return localThemeSettings[themeId] || {};
     }
     return s.themeSettings[themeId] || {};
   },
