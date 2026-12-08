@@ -3724,7 +3724,17 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     // merging: when an override is reset back to the parent value the diff
     // omits that section, and a merge would keep the stale override forever.
     const themes = get().themes.map((t) =>
-      t.id === id ? ({ ...(patch as Theme), id, updated_at: new Date().toISOString() }) : t,
+      t.id === id
+        ? ({
+            ...(patch as Theme),
+            id,
+            // A sparse child spec omits server-ish metadata; keep the original
+            // creation time and builtin flag so Detail/Stats stay accurate.
+            created_at: t.created_at,
+            builtin: t.builtin,
+            updated_at: new Date().toISOString(),
+          } as Theme)
+        : t,
     );
     set({ themes });
     persistFrom(get);
