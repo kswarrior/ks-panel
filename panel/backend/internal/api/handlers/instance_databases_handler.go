@@ -570,7 +570,8 @@ func RotateInstanceDatabasePasswordHandler(w http.ResponseWriter, r *http.Reques
 		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	oldPassword, err := repository.NewInstanceDatabaseRepository(con).RevealPassword(inst.ID, id)
+	dbRepo := repository.NewInstanceDatabaseRepository(con)
+	oldPassword, err := dbRepo.RevealPassword(inst.ID, id)
 	if err != nil {
 		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"error": "failed to load credentials"})
 		return
@@ -588,15 +589,37 @@ func RotateInstanceDatabasePasswordHandler(w http.ResponseWriter, r *http.Reques
 	}
 	conn := op.hostConnection()
 	newRes := op.resource(newPassword)
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 60*time.Second)
 	defer cancel()
 	if err := op.engine.RotatePassword(ctx, conn, newRes); err != nil {
-		_ = provRepo.RestoreActive(id, "rotation failed: "+err.Error())
-		auditInst(r, inst.ID, "databases.rotate_failed", fmt.Sprintf("rotation failed for database #%d: %v", id, err))
-		writeJSONStatus(w, http.StatusBadGateway, map[string]any{"error": "remote password rotation failed: " + err.Error()})
+		// A network error can arrive after the engine applied the change.
+		// Verify which credential is live before deciding the final state.
+		verifyCtx, vcancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
+		defer vcancel()
+		if oldErr := op.engine.TestCredentials(verifyCtx, conn, op.resource(oldPassword)); oldErr == nil {
+			_ = provRepo.RestoreActive(id, "rotation failed: "+err.Error())
+			auditInst(r, inst.ID, "databases.rotate_failed", fmt.Sprintf("rotation failed for database #%d: %v", id, err))
+			writeJSONStatus(w, http.StatusBadGateway, map[string]any{"error": "remote password rotation failed: " + err.Error()})
+			return
+		}
+		if newErr := op.engine.TestCredentials(verifyCtx, conn, newRes); newErr == nil {
+			if saveErr := dbRepo.RotatePassword(inst.ID, id, newPassword); saveErr == nil {
+				_ = provRepo.MarkActive(id, "", true)
+				auditInst(r, inst.ID, "databases.rotate",
+					fmt.Sprintf("rotation for database #%d succeeded despite a client-side error", id))
+				writeJSON(w, map[string]any{"password": newPassword})
+				return
+			}
+		}
+		_ = provRepo.MarkRecoveryRequired(id, "remote password rotation outcome is ambiguous: "+err.Error())
+		auditInst(r, inst.ID, "databases.rotate_recovery",
+			fmt.Sprintf("rotation for database #%d requires manual recovery", id))
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{
+			"error": "the password rotation outcome is ambiguous; the panel marked this database for manual recovery",
+		})
 		return
 	}
-	if err := repository.NewInstanceDatabaseRepository(con).RotatePassword(inst.ID, id, newPassword); err != nil {
+	if err := dbRepo.RotatePassword(inst.ID, id, newPassword); err != nil {
 		oldRes := op.resource(oldPassword)
 		if rbErr := op.engine.RotatePassword(ctx, conn, oldRes); rbErr != nil {
 			_ = provRepo.MarkRecoveryRequired(id, "remote password changed but vault update and rollback both failed: "+err.Error())
@@ -895,7 +918,7 @@ func DeleteInstanceDatabaseHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": "another operation is in progress for this database"})
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 60*time.Second)
 	defer cancel()
 	if err := op.engine.Drop(ctx, op.hostConnection(), op.resource("")); err != nil {
 		_ = provRepo.MarkFailed(id, "delete failed: "+err.Error())
