@@ -48,7 +48,7 @@ func (r *InstancePageRepository) List() ([]models.InstancePage, error) {
 		var ownerID sql.NullInt64
 		var ownerName sql.NullString
 		var source, marketID, marketVersion sql.NullString
-		if err := rows.Scan(&p.ID, &p.Name, &p.Slug, &p.Kind, &p.Category, &p.PageType, &p.Description, &p.ContentType, &p.ContentHTML, &p.ContentMarkdown, &p.ContentBlocks, &p.IconSVG, &p.IconColor, &actions, &subPages, &components, &configure, &sourceTSX, &bundleJS, &bundleCSS, &buildStatus, &buildLog, &created, &updated, &ownerID, &ownerName, &source, &marketID, &marketVersion); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Slug, &p.Kind, &p.Category, &p.PageType, &p.Description, &p.ContentType, &p.ContentHTML, &p.ContentMarkdown, &p.ContentBlocks, &p.IconSVG, &p.IconColor, &actions, &subPages, &components, &configure, &permissions, &navigation, &sourceTSX, &bundleJS, &bundleCSS, &buildStatus, &buildLog, &created, &updated, &ownerID, &ownerName, &source, &marketID, &marketVersion); err != nil {
 			return nil, err
 		}
 		p.Actions = actions.String
