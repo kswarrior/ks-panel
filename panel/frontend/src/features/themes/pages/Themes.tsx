@@ -101,7 +101,6 @@ const Themes: React.FC = () => {
   const canAssignGlobal = useAuthStore((s) =>
     s.permissions.includes('MANAGE_THEMES') || s.permissions.includes('ASSIGN_THEMES'),
   );
-  const canManageGlobal = canEditGlobal;
 
   // The merged grid list — built-in 'default' always first, then every LOCAL
   // theme (this user's browser) and every GLOBAL theme (server, every user).
