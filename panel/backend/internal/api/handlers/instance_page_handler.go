@@ -1236,6 +1236,10 @@ type instancePageSubPage struct {
 	ContentHTML     string `json:"content_html"`
 	ContentMarkdown string `json:"content_markdown"`
 	ContentBlocks   string `json:"content_blocks"`
+	// Optional sub-page access control (migration 094): same JSON shapes as
+	// the parent page's permissions/navigation fields.
+	Permissions string `json:"permissions,omitempty"`
+	Navigation  string `json:"navigation,omitempty"`
 	// SourceTSX/BundleJS/BundleCSS carry a React sub-page (content_type ==
 	// "react"): author source, validated build output, optional CSS.
 	SourceTSX string `json:"source_tsx"`
