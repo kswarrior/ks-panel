@@ -51,6 +51,43 @@ const SAFE_MODE_KEY = 'kspanel.theme.safeMode';
 let localThemeSettings: Record<string, Record<string, ThemeSettingValue>> = {};
 const settingAttrKeys = new Set<string>();
 
+// Slider/color inputs fire many setThemeSetting() calls per drag. Coalesce
+// server writes per theme so an older in-flight request can never overwrite a
+// newer value, and only apply the response that matches the latest sequence.
+const settingSaveSeq = new Map<string, number>();
+const settingSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function queueSettingSave(themeId: string, values: Record<string, ThemeSettingValue>): void {
+  const seq = (settingSaveSeq.get(themeId) || 0) + 1;
+  settingSaveSeq.set(themeId, seq);
+  const prev = settingSaveTimers.get(themeId);
+  if (prev) clearTimeout(prev);
+  settingSaveTimers.set(
+    themeId,
+    setTimeout(async () => {
+      settingSaveTimers.delete(themeId);
+      try {
+        const saved = await saveThemeSettings(themeId, values);
+        if (settingSaveSeq.get(themeId) !== seq) return;
+        const cur = useThemeStore.getState();
+        useThemeStore.setState({
+          themeSettings: { ...cur.themeSettings, [themeId]: saved.settings },
+        });
+        if (typeof window !== 'undefined') cur.applyForRoute(window.location.pathname);
+      } catch {
+        // Keep the optimistic value; a later edit retries with fresh state.
+      }
+    }, 250),
+  );
+}
+
+function cancelSettingSave(themeId: string): void {
+  settingSaveSeq.set(themeId, (settingSaveSeq.get(themeId) || 0) + 1);
+  const pending = settingSaveTimers.get(themeId);
+  if (pending) clearTimeout(pending);
+  settingSaveTimers.delete(themeId);
+}
+
 function readLocalThemeSettings(): Record<string, Record<string, ThemeSettingValue>> {
   if (typeof window === 'undefined') return {};
   try {
@@ -106,6 +143,12 @@ function setSafeModeFlag(on: boolean, reason?: string): void {
     // ignore
   }
 }
+
+// applyTheme() is defined before the store, so it cannot import useThemeStore
+// directly at module-init. The store wires this setter right after creation;
+// a runtime apply failure can then flip the visible safe-mode state without
+// requiring a page reload.
+let syncSafeModeState: ((on: boolean, reason?: string) => void) | null = null;
 
 // An assignment scope is either an area id (e.g. 'admin') or a page id
 // (e.g. 'admin.users'). The key encodes which so the resolver only needs a
@@ -3119,7 +3162,9 @@ function applyTheme(theme: Theme, opts?: ApplyOpts): void {
     // repaint with the built-in default. Safe-mode apply cannot throw because
     // it skips custom CSS/settings/variants.
     console.error('Theme application failed; enabling safe theme mode.', err);
-    setSafeModeFlag(true, err instanceof Error ? err.message : String(err));
+    const reason = err instanceof Error ? err.message : String(err);
+    setSafeModeFlag(true, reason);
+    try { syncSafeModeState?.(true, reason); } catch { /* store not wired yet */ }
     if (!safeApplyInProgress) {
       safeApplyInProgress = true;
       try {
@@ -3432,19 +3477,12 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
       return;
     }
     if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
-    try {
-      const saved = await saveThemeSettings(themeId, clean);
-      set({ themeSettings: { ...get().themeSettings, [themeId]: saved.settings } });
-      if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
-    } catch {
-      // Keep the optimistic value on a transient failure; the next load
-      // reconciles with the server. No destructive revert (the panel would
-      // appear to ignore the user's click).
-    }
+    queueSettingSave(themeId, clean);
   },
 
   resetThemeSettings: async (themeId) => {
     const s = get();
+    cancelSettingSave(themeId);
     delete localThemeSettings[themeId];
     writeLocalThemeSettings();
     const next = { ...s.themeSettings };
@@ -3491,7 +3529,15 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     return t ? resolveWithPools(t, s) : null;
   },
 
-  settingsFor: (themeId) => get().themeSettings[themeId] || localThemeSettings[themeId] || {},
+  settingsFor: (themeId) => {
+    const s = get();
+    // A local theme always owns its settings; never borrow a same-id GLOBAL
+    // theme's server rows (a local copy is allowed to shadow a global id).
+    if (s.themes.some((t) => t.id === themeId)) {
+      return localThemeSettings[themeId] || s.themeSettings[themeId] || {};
+    }
+    return s.themeSettings[themeId] || {};
+  },
 
   // Fetch the admin-managed GLOBAL theme store and fold it into the resolver.
   // On success the merged resolver (local > global > default) can paint any
@@ -3659,7 +3705,11 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     for (const [scope, tid] of Object.entries(get().assignments)) {
       if (tid !== id) assignments[scope as Scope] = tid;
     }
-    set({ themes, assignments });
+    const themeSettings = { ...get().themeSettings };
+    delete themeSettings[id];
+    delete localThemeSettings[id];
+    writeLocalThemeSettings();
+    set({ themes, assignments, themeSettings });
     persistFrom(get);
     if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
   },
@@ -3704,7 +3754,18 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
 
   deleteGlobalTheme: async (id) => {
     await deleteGlobalThemeApi(id);
-    set({ globalThemes: get().globalThemes.filter((x) => x.id !== id) });
+    cancelSettingSave(id);
+    const globalAssignments = { ...get().globalAssignments };
+    for (const [scope, tid] of Object.entries(globalAssignments)) {
+      if (tid === id) delete globalAssignments[scope as Scope];
+    }
+    const themeSettings = { ...get().themeSettings };
+    delete themeSettings[id];
+    set({
+      globalThemes: get().globalThemes.filter((x) => x.id !== id),
+      globalAssignments,
+      themeSettings,
+    });
     if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
   },
 
@@ -3780,7 +3841,7 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     let saved: Theme;
     const pools = get();
     if (asNew || !d.id) {
-      const id = d.id || 'theme-' + Date.now().toString(36);
+      const id = asNew ? 'theme-' + Date.now().toString(36) : (d.id || 'theme-' + Date.now().toString(36));
       saved = { ...d, id, created_at: now, updated_at: now, builtin: false };
       get().createTheme(sparseForSave(saved, pools));
     } else {
@@ -3802,7 +3863,7 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   },
 
   discardDraft: () => {
-    set({ draft: null });
+    set({ draft: null, previewScheme: null });
     // Restore the route-resolved theme so the panel snaps back to its
     // committed state rather than holding a half-edited look.
     if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
@@ -3812,6 +3873,13 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
   },
 }));
+
+syncSafeModeState = (on, reason) => {
+  useThemeStore.setState({
+    safeMode: on,
+    safeModeReason: on ? (reason || '').slice(0, 300) : '',
+  });
+};
 
 // structuredClone is only available in newer evergreen browsers; fall
 // back to JSON round-trip for the subset of browsers kspanel targets.

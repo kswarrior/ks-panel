@@ -26,7 +26,7 @@ const SCHEME_SECTIONS = [
   { key: 'card', field: 'text_color', label: 'Card text' },
   { key: 'typography', field: 'body_color', label: 'Body text' },
   { key: 'typography', field: 'heading_color', label: 'Heading text' },
-  { key: 'accent', field: 'color', label: 'Accent' },
+  { key: 'accent', field: 'primary', label: 'Accent' },
 ] as const;
 
 const SETTING_TYPES: Array<{ label: string; value: ThemeSettingType }> = [
