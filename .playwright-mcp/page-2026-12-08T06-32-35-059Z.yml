@@ -1,0 +1,89 @@
+- generic [ref=e2]:
+  - generic [ref=e41]:
+    - complementary "Main navigation" [ref=e42]:
+      - generic [ref=e43]: KS Panel
+      - navigation [ref=e48]:
+        - paragraph [ref=e49]: Overview
+        - link "Host" [ref=e50] [cursor=pointer]:
+          - /url: /system?tab=host
+        - link "Panel" [ref=e56] [cursor=pointer]:
+          - /url: /system?tab=panel
+        - link "Security" [ref=e62] [cursor=pointer]:
+          - /url: /security
+        - link "Activity" [ref=e68] [cursor=pointer]:
+          - /url: /activity
+        - link "Database" [ref=e73] [cursor=pointer]:
+          - /url: /database
+        - link "DB Hosts" [ref=e80] [cursor=pointer]:
+          - /url: /database/hosts
+        - paragraph [ref=e87]: Management
+        - link "Users" [ref=e88] [cursor=pointer]:
+          - /url: /users
+        - link "Roles" [ref=e96] [cursor=pointer]:
+          - /url: /roles
+        - link "Settings" [ref=e101] [cursor=pointer]:
+          - /url: /settings
+        - link "API Keys" [ref=e107] [cursor=pointer]:
+          - /url: /api-keys
+        - paragraph [ref=e112]: Infrastructure
+        - link "Nodes" [ref=e113] [cursor=pointer]:
+          - /url: /nodes
+        - link "Templates" [ref=e127] [cursor=pointer]:
+          - /url: /templates
+        - link "Instance Pages" [ref=e133] [cursor=pointer]:
+          - /url: /instance-pages
+        - link "Instances" [ref=e139] [cursor=pointer]:
+          - /url: /instances
+        - paragraph [ref=e149]: Extensions
+        - link "Mods" [ref=e150] [cursor=pointer]:
+          - /url: /mods
+        - link "Applications" [ref=e155] [cursor=pointer]:
+          - /url: /applications
+        - link "Stacks" [ref=e163] [cursor=pointer]:
+          - /url: /stacks
+        - paragraph [ref=e170]: Appearance
+        - link "Themes" [ref=e171] [cursor=pointer]:
+          - /url: /themes
+        - paragraph [ref=e180]: Support
+        - link "Tickets" [ref=e181] [cursor=pointer]:
+          - /url: /tickets
+        - link "Notifications" [ref=e189] [cursor=pointer]:
+          - /url: /notifications
+      - button "Collapse sidebar" [expanded] [ref=e197] [cursor=pointer]:
+        - generic: KS Warrior
+    - generic [ref=e198]:
+      - banner [ref=e199]:
+        - generic [ref=e200]:
+          - navigation "Breadcrumb" [ref=e202]:
+            - generic [ref=e203]: Instances
+          - generic [ref=e213]:
+            - button "Notifications, live" [ref=e214] [cursor=pointer]
+            - button "Profile menu" [ref=e221] [cursor=pointer]:
+              - img "autotest" [ref=e222]:
+                - generic [ref=e223]: AU
+      - main [ref=e225]:
+        - generic [ref=e226]:
+          - generic [ref=e228]:
+            - generic [ref=e229]:
+              - generic [ref=e230]:
+                - button "Search instances" [ref=e231] [cursor=pointer]
+                - searchbox [ref=e236]
+              - button "Open filters" [ref=e238] [cursor=pointer]
+              - link "Instance Statistics" [ref=e241] [cursor=pointer]:
+                - /url: /instances/stats
+              - link "Instance schedules" [ref=e243] [cursor=pointer]:
+                - /url: /instances/schedules
+              - button "Deploy new instance" [ref=e246] [cursor=pointer]
+            - button "Hide actions" [expanded] [ref=e248] [cursor=pointer]
+          - status "0 of 0 instances shown" [ref=e254]:
+            - button "Display settings" [ref=e255] [cursor=pointer]
+            - generic [ref=e261]:
+              - strong [ref=e262]: "0"
+              - generic [ref=e263]: of
+              - strong [ref=e264]: "0"
+            - generic [ref=e266]: instances shown
+            - generic [ref=e268]: 0 running · 0 stopped
+          - generic [ref=e269]:
+            - paragraph [ref=e278]: No instances yet
+            - paragraph [ref=e279]: Deploy your first instance to get started.
+  - button "Open AI assistant" [ref=e280] [cursor=pointer]
