@@ -16,6 +16,7 @@ import UpdateBell from '@/features/system/components/UpdateBell';
 import { canOpenAIChat } from '@/features/ai-chat/components/ChatFab';
 import { useAIChatStore } from '@/features/ai-chat/store/aiChatStore';
 import { Icons as SidebarIcons } from './Sidebar';
+import { hasPermissionAny, PermissionKey } from '@/shared/types/permissions';
 
 interface HeaderProps {
   onToggleSidebar: () => void;
@@ -240,6 +241,11 @@ const Header: React.FC<HeaderProps> = ({
   // Shown only for roles with any chat-capable AI key.
   const permissions = useAuthStore((s) => s.permissions);
   const canChat = canOpenAIChat(permissions);
+  const canAssignGlobalThemes = hasPermissionAny(
+    permissions,
+    PermissionKey.MANAGE_THEMES,
+    PermissionKey.ASSIGN_THEMES,
+  );
   const fabHidden = useAIChatStore((s) => s.fabHidden);
   const setFabHidden = useAIChatStore((s) => s.setFabHidden);
   const setChatOpen = useAIChatStore((s) => s.setOpen);
@@ -255,6 +261,7 @@ const Header: React.FC<HeaderProps> = ({
   const themes = useThemeStore((s) => s.themes);
   const globalThemes = useThemeStore((s) => s.globalThemes);
   const assignments = useThemeStore((s) => s.assignments);
+  const globalAssignments = useThemeStore((s) => s.globalAssignments);
   const assignTheme = useThemeStore((s) => s.assignTheme);
   const resolveThemeForRoute = useThemeStore((s) => s.resolveThemeForRoute);
   const schemePreference = useThemeStore((s) => s.schemePreference);
@@ -280,17 +287,31 @@ const Header: React.FC<HeaderProps> = ({
   // assigns it to that whole area's scope.
   const currentArea: AreaId | null = areaFor(location.pathname);
 
-  // Merged, deduped list of themes (built-in + local + global). Used
-  // both as menu rows and for the "currently active" checkmark.
+  // Merged, deduped list of themes (local + global). Global themes are only
+  // assignable by holders of MANAGE_THEMES/ASSIGN_THEMES; regular users keep
+  // their local list, but still see an admin-assigned global row read-only so
+  // the menu reflects what is actually painting the page.
   const merged = React.useMemo(() => {
-    const byId = new Map<string, { id: string; name: string }>();
-    for (const t of themes) byId.set(t.id, { id: t.id, name: t.name });
-    for (const t of globalThemes) byId.set(t.id, { id: t.id, name: t.name });
+    const byId = new Map<string, { id: string; name: string; assignable: boolean }>();
+    for (const t of themes) byId.set(t.id, { id: t.id, name: t.name, assignable: true });
+    if (canAssignGlobalThemes) {
+      for (const t of globalThemes) {
+        if (!byId.has(t.id)) byId.set(t.id, { id: t.id, name: t.name, assignable: true });
+      }
+    }
     return Array.from(byId.values());
-  }, [themes, globalThemes]);
+  }, [themes, globalThemes, canAssignGlobalThemes]);
 
   const activeScope: Scope | null = currentArea ? scopeForArea(currentArea) : null;
-  const activeThemeId = activeScope ? assignments[activeScope] : undefined;
+  // LOCAL wins over GLOBAL in the resolver, so the checkmark must use the
+  // same precedence instead of ignoring admin-assigned globals.
+  const activeThemeId = activeScope
+    ? (assignments[activeScope] ?? globalAssignments[activeScope])
+    : undefined;
+  const activeGlobalReadOnly = React.useMemo(() => {
+    if (!activeThemeId || merged.some((t) => t.id === activeThemeId)) return null;
+    return globalThemes.find((t) => t.id === activeThemeId) || null;
+  }, [activeThemeId, merged, globalThemes]);
 
   // accountSwitcherChildren builds the rows for the "Switch account" submenu:
   // one checkbox row per logged-in profile (checked = currently active), then
@@ -338,8 +359,24 @@ const Header: React.FC<HeaderProps> = ({
       key: `theme-${t.id}`,
       label: t.name,
       checked: t.id === activeThemeId,
-      hint: t.id === 'default' ? 'Built-in baseline theme' : undefined,
+      disabled: !t.assignable,
+      hint:
+        t.id === 'default'
+          ? 'Built-in baseline theme'
+          : !t.assignable
+            ? 'Assigned by an administrator'
+            : undefined,
     }));
+    if (activeGlobalReadOnly) {
+      themeChildren.unshift({
+        kind: 'checkbox',
+        key: `theme-${activeGlobalReadOnly.id}`,
+        label: activeGlobalReadOnly.name,
+        checked: true,
+        disabled: true,
+        hint: 'Assigned by an administrator',
+      });
+    }
     themeChildren.push(
       { kind: 'separator', key: 'theme-scheme-sep' },
       ...[
@@ -471,7 +508,7 @@ const Header: React.FC<HeaderProps> = ({
         ),
       },
     ];
-  }, [merged, prefs, activeThemeId, currentArea, loggingOut, accounts, activeAccountId, canChat, fabHidden, schemePreference, safeMode]);
+  }, [merged, activeGlobalReadOnly, prefs, activeThemeId, currentArea, loggingOut, accounts, activeAccountId, canChat, fabHidden, schemePreference, safeMode]);
 
   const onSelect = (key: string) => {
     if (key === 'theme-safe-on') enableSafeMode('enabled from header menu');
@@ -513,7 +550,8 @@ const Header: React.FC<HeaderProps> = ({
     }
     else if (key.startsWith('theme-') && activeScope) {
       const tid = key.slice(6);
-      if (next) assignTheme(tid, activeScope);
+      const row = merged.find((t) => t.id === tid);
+      if (next && row?.assignable) assignTheme(tid, activeScope);
     }
     // Account-switcher rows have keys `switch-account-<i>`. Toggling one ON
     // promotes that account to active; toggling OFF (un-checking the active
