@@ -456,6 +456,89 @@ func (r *ModRepository) UpgradeMod(id int64, in UpgradeModInput) (*models.Mod, e
 	return r.GetMod(id)
 }
 
+// ModUpgradeRecord is one install/upgrade/rollback history row. From* is
+// empty/0 for the first install; package hashes are hex SHA-256 digests.
+type ModUpgradeRecord struct {
+	ID                int64  `json:"id"`
+	ModID             int64  `json:"mod_id"`
+	Slug              string `json:"slug"`
+	FromVersion       string `json:"from_version"`
+	ToVersion         string `json:"to_version"`
+	FromEngineVersion int    `json:"from_engine_version"`
+	ToEngineVersion   int    `json:"to_engine_version"`
+	PreviousSHA256    string `json:"previous_sha256,omitempty"`
+	PackageSHA256     string `json:"package_sha256"`
+	Status            string `json:"status"`
+	Message           string `json:"message,omitempty"`
+	CreatedBy         int64  `json:"created_by"`
+	CreatedAt         string `json:"created_at"`
+}
+
+// RecordModHistory appends one audit row. Failure to record history must not
+// fail the install/upgrade itself; callers log and continue.
+func (r *ModRepository) RecordModHistory(rec ModUpgradeRecord) error {
+	status := rec.Status
+	if status == "" {
+		status = "applied"
+	}
+	_, err := r.db.Exec(
+		`INSERT INTO mod_upgrade_history
+		 (mod_id, slug, from_version, to_version, from_engine_version, to_engine_version,
+		  previous_sha256, package_sha256, status, message, created_by)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		rec.ModID, rec.Slug, rec.FromVersion, rec.ToVersion, rec.FromEngineVersion, rec.ToEngineVersion,
+		rec.PreviousSHA256, rec.PackageSHA256, status, rec.Message, rec.CreatedBy,
+	)
+	return err
+}
+
+// ListModHistory returns the newest-first history for one mod (bounded).
+func (r *ModRepository) ListModHistory(modID int64, limit int) ([]ModUpgradeRecord, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	rows, err := r.db.Query(
+		`SELECT id, mod_id, slug, from_version, to_version, from_engine_version, to_engine_version,
+		        previous_sha256, package_sha256, status, message, created_by, created_at
+		 FROM mod_upgrade_history WHERE mod_id = ? ORDER BY id DESC LIMIT ?`, modID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ModUpgradeRecord
+	for rows.Next() {
+		var rec ModUpgradeRecord
+		var created string
+		if err := rows.Scan(&rec.ID, &rec.ModID, &rec.Slug, &rec.FromVersion, &rec.ToVersion,
+			&rec.FromEngineVersion, &rec.ToEngineVersion, &rec.PreviousSHA256, &rec.PackageSHA256,
+			&rec.Status, &rec.Message, &rec.CreatedBy, &created); err != nil {
+			return nil, err
+		}
+		if t, terr := parseSQLiteTime(created); terr == nil {
+			rec.CreatedAt = t.UTC().Format(time.RFC3339)
+		} else {
+			rec.CreatedAt = created
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+// LatestPackageSHA256 returns the hash recorded for the most recent
+// install/upgrade/rollback. Empty means the mod predates history; activation
+// then skips integrity verification (legacy compatibility).
+func (r *ModRepository) LatestPackageSHA256(modID int64) (string, error) {
+	var hash string
+	err := r.db.QueryRow(
+		`SELECT package_sha256 FROM mod_upgrade_history
+		 WHERE mod_id = ? AND status <> 'failed' ORDER BY id DESC LIMIT 1`, modID,
+	).Scan(&hash)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return hash, err
+}
+
 func (r *ModRepository) UpdateMod(id int64, in UpdateModInput) (*models.Mod, error) {
 	if id == 0 {
 		return nil, fmt.Errorf("mod id is required")
