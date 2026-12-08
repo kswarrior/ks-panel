@@ -888,6 +888,18 @@ func RunMigrations(d Dialect, db *sql.DB) error {
 				return err
 			}
 			continue
+		case name == "094_instance_page_permissions_navigation.sql":
+			// Per-page permissions/navigation (migration 094). Both
+			// sqlite and mysql carry bare ADD COLUMN, and every
+			// migration re-runs on launch, so the runtime guard owns
+			// convergence — mirrors 079/085.
+			if err := guardedAddColumns(d, db, name, "instance_pages", []columnSpec{
+				{"permissions", "TEXT NOT NULL DEFAULT ''"},
+				{"navigation", "TEXT NOT NULL DEFAULT ''"},
+			}); err != nil {
+				return err
+			}
+			continue
 		case name == "087_instance_metrics_history.sql":
 			// Bounded per-instance metrics history. CREATE TABLE IF NOT
 			// EXISTS is portable; the two indexes need runtime guards

@@ -133,10 +133,10 @@ func (r *InstancePageRepository) Get(id int64) (*models.InstancePage, error) {
 
 // CreateInput is the editable surface the admin handler passes.
 type InstancePageInput struct {
-	Name            string
-	Slug            string
-	Kind            string
-	Category        string
+	Name     string
+	Slug     string
+	Kind     string
+	Category string
 	// PageType is the API "type" field (column page_type): free-form page
 	// flavor tag (dashboard, status, docs, …). "" == unset.
 	PageType        string
@@ -157,13 +157,13 @@ type InstancePageInput struct {
 	// Components is a JSON array of reusable UI blocks ("" == none). The
 	// caller (handler) validates shape; see validateInstancePage.
 	Components string
-  // Configure is a JSON array of page-level env-style var definitions
-  // ("" == none). The caller validates shape; see validateInstancePage.
-  Configure string
-  // Permissions / Navigation are the page-level access-control JSON payloads
-  // (migration 094). "" == no page-level restriction beyond instance membership.
-  Permissions string
-  Navigation  string
+	// Configure is a JSON array of page-level env-style var definitions
+	// ("" == none). The caller validates shape; see validateInstancePage.
+	Configure string
+	// Permissions / Navigation are the page-level access-control JSON payloads
+	// (migration 094). "" == no page-level restriction beyond instance membership.
+	Permissions string
+	Navigation  string
 	// SourceTSX is the author React JS source for content_type == "react"
 	// ("" == non-React page). Migration 075.
 	SourceTSX string
@@ -197,10 +197,10 @@ func (r *InstancePageRepository) Create(in InstancePageInput) (int64, error) {
 	var res sql.Result
 	var err error
 	if in.OwnerID != 0 {
-		res, err = r.db.Exec(`INSERT INTO instance_pages (name, slug, kind, category, page_type, description, content_type, content_html, content_markdown, content_blocks, source_tsx, bundle_js, bundle_css, build_status, build_log, icon_svg, icon_color, actions, sub_pages, components, configure, permissions, navigation, owner_id, source, market_id, market_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		res, err = r.db.Exec(`INSERT INTO instance_pages (name, slug, kind, category, page_type, description, content_type, content_html, content_markdown, content_blocks, source_tsx, bundle_js, bundle_css, build_status, build_log, icon_svg, icon_color, actions, sub_pages, components, configure, permissions, navigation, owner_id, source, market_id, market_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			in.Name, in.Slug, in.Kind, in.Category, in.PageType, in.Description, in.ContentType, in.ContentHTML, in.ContentMarkdown, in.ContentBlocks, in.SourceTSX, in.BundleJS, in.BundleCSS, in.BuildStatus, in.BuildLog, in.IconSVG, in.IconColor, in.Actions, in.SubPages, in.Components, in.Configure, in.Permissions, in.Navigation, in.OwnerID, in.Source, in.MarketID, in.MarketVersion)
 	} else {
-		res, err = r.db.Exec(`INSERT INTO instance_pages (name, slug, kind, category, page_type, description, content_type, content_html, content_markdown, content_blocks, source_tsx, bundle_js, bundle_css, build_status, build_log, icon_svg, icon_color, actions, sub_pages, components, configure, permissions, navigation, source, market_id, market_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		res, err = r.db.Exec(`INSERT INTO instance_pages (name, slug, kind, category, page_type, description, content_type, content_html, content_markdown, content_blocks, source_tsx, bundle_js, bundle_css, build_status, build_log, icon_svg, icon_color, actions, sub_pages, components, configure, permissions, navigation, source, market_id, market_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			in.Name, in.Slug, in.Kind, in.Category, in.PageType, in.Description, in.ContentType, in.ContentHTML, in.ContentMarkdown, in.ContentBlocks, in.SourceTSX, in.BundleJS, in.BundleCSS, in.BuildStatus, in.BuildLog, in.IconSVG, in.IconColor, in.Actions, in.SubPages, in.Components, in.Configure, in.Permissions, in.Navigation, in.Source, in.MarketID, in.MarketVersion)
 	}
 	if err != nil {
