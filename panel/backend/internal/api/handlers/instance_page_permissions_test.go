@@ -59,7 +59,7 @@ func TestNormalizePageNavigation(t *testing.T) {
 }
 
 func TestNormalizeSubPagesAccessCanonicalizes(t *testing.T) {
-	raw := `[{"path":"edit","name":"Edit","content_type":"html","permissions":["files.read"],"navigation":{"visible_if":["files.read"],"hidden":true}}]`
+	raw := `[{"path":"edit","name":"Edit","content_type":"html","permissions":"[{\"key\":\"files.read\"}]","navigation":"{\"visible_if\":[\"files.read\"],\"hidden\":true}"}]`
 	if err := validateSubPages(raw); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
@@ -168,25 +168,25 @@ func TestFilterInstanceConfigForAccess(t *testing.T) {
 	]}`
 	access := instanceAccess{Allowed: true, Permissions: []string{"files.read"}}
 	filtered := filterInstanceConfigForAccess(config, access)
-	if strings.Contains(filtered, `"admin"`) {
+	if strings.Contains(filtered, "slug: admin") {
 		t.Fatalf("admin page leaked: %s", filtered)
 	}
-	if !strings.Contains(filtered, `"files"`) || !strings.Contains(filtered, `"read"`) {
+	if !strings.Contains(filtered, "slug: files") || !strings.Contains(filtered, "name: read") {
 		t.Fatalf("allowed page/action missing: %s", filtered)
 	}
-	if strings.Contains(filtered, `"shell"`) {
+	if strings.Contains(filtered, "name: shell") {
 		t.Fatalf("disallowed action leaked: %s", filtered)
 	}
-	if strings.Contains(filtered, `"edit"`) {
-		t.Fatalf("sub-page permission not inherited/enforced: %s", filtered)
+	if strings.Contains(filtered, "path: edit") {
+		t.Fatalf("sub-page permission not enforced: %s", filtered)
 	}
-	if !strings.Contains(filtered, `"view"`) {
+	if !strings.Contains(filtered, "path: view") {
 		t.Fatalf("permitted sub-page missing: %s", filtered)
 	}
 	if got := filterInstanceConfigForAccess(config, instanceAccess{Allowed: true, Unrestricted: true}); got != config {
 		t.Fatal("unrestricted caller must receive config unchanged")
 	}
-	if got := filterInstanceConfigForAccess(config, instanceAccess{Allowed: true}); !strings.Contains(got, `"pages":[]`) {
+	if got := filterInstanceConfigForAccess(config, instanceAccess{Allowed: true}); !strings.Contains(got, "pages: []") {
 		t.Fatalf("caller with no keys should lose every restricted page: %s", got)
 	}
 }
