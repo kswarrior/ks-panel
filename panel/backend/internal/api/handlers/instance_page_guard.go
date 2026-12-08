@@ -407,6 +407,8 @@ func parseSpecRows(specJSON string) []specPageRow {
 			Slug         string          `json:"slug"`
 			OriginalSlug string          `json:"original_slug"`
 			Enabled      *bool           `json:"enabled"`
+			Permissions  json.RawMessage `json:"permissions"`
+			Navigation   json.RawMessage `json:"navigation"`
 			SubPages     json.RawMessage `json:"sub_pages"`
 			Actions      json.RawMessage `json:"actions"`
 		} `json:"pages"`
@@ -420,7 +422,7 @@ func parseSpecRows(specJSON string) []specPageRow {
 		if p.Enabled != nil && !*p.Enabled {
 			continue
 		}
-		row := specPageRow{slug: strings.TrimSpace(p.Slug), originalSlug: strings.TrimSpace(p.OriginalSlug), enabled: true}
+		row := specPageRow{slug: strings.TrimSpace(p.Slug), originalSlug: strings.TrimSpace(p.OriginalSlug), enabled: true, permissions: decodeSpecJSONField(p.Permissions), navigation: decodeSpecJSONField(p.Navigation)}
 		// sub_pages may be an inline array or a JSON-encoded string (legacy
 		// shape) — decode both, degrade to empty on anything else.
 		raw := []byte(p.SubPages)
@@ -431,12 +433,14 @@ func parseSpecRows(specJSON string) []specPageRow {
 			}
 		}
 		var subs []struct {
-			Path string `json:"path"`
+			Path        string          `json:"path"`
+			Permissions json.RawMessage `json:"permissions"`
+			Navigation  json.RawMessage `json:"navigation"`
 		}
 		if len(raw) > 0 && json.Unmarshal(raw, &subs) == nil {
 			for _, s := range subs {
 				if s.Path != "" {
-					row.subPages = append(row.subPages, s.Path)
+					row.subPages = append(row.subPages, specSubPage{Path: s.Path, Permissions: decodeSpecJSONField(s.Permissions), Navigation: decodeSpecJSONField(s.Navigation)})
 				}
 			}
 		}
@@ -481,7 +485,7 @@ func findSpecPageRow(rows []specPageRow, pageSlug string) *specPageRow {
 			continue
 		}
 		for _, sp := range rows[i].subPages {
-			if sp == path {
+			if sp.Path == path {
 				return &rows[i]
 			}
 		}
