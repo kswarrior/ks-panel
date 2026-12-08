@@ -505,9 +505,6 @@ func describeHandler(expr ast.Expr) handlerRef {
 		if inner.inline {
 			return inner
 		}
-		if inner.display != "" && !strings.Contains(inner.display, ".") {
-			inner.display = inner.display
-		}
 		return inner
 	}
 	return handlerRef{inline: true}
