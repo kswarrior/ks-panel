@@ -84,7 +84,10 @@ func (e *mongoEngine) connect(ctx context.Context, host Host, user, password, au
 }
 
 func (e *mongoEngine) adminSource(host Host) string {
-	return hostOption(host, "auth_source", "admin")
+	if v := hostOption(host, "auth_source", ""); v != "" {
+		return v
+	}
+	return hostOption(host, "authsource", "admin")
 }
 
 func (e *mongoEngine) Test(ctx context.Context, host Host) (string, error) {

@@ -312,7 +312,7 @@ func (r *InstanceDatabaseProvisioningRepository) RestoreActive(databaseID int64,
 // FAILED so it can be retried; rotations/deletions become RECOVERY_REQUIRED
 // because the remote side may already have changed.
 func (r *InstanceDatabaseProvisioningRepository) RecoverStaleOperations(databaseID int64, olderThan time.Duration) (int64, error) {
-	threshold := time.Now().UTC().Add(-olderThan).Format("2006-01-02 15:04:05")
+	threshold := time.Now().Add(-olderThan).Format("2006-01-02 15:04:05")
 	res, err := r.db.Exec(r.rebind(`UPDATE instance_database_provisioning SET
 		state = CASE WHEN state = 'PROVISIONING' THEN 'FAILED' ELSE 'RECOVERY_REQUIRED' END,
 		last_error = 'operation was interrupted; review and retry',

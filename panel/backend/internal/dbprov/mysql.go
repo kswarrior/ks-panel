@@ -173,7 +173,7 @@ func (e *mysqlEngine) buildDSN(host Host, user, password, database string) strin
 	cfg.AllowNativePasswords = true
 	cfg.Params = map[string]string{"charset": "utf8mb4"}
 	if host.TLS {
-		cfg.TLSConfig = hostOption(host, "tls_mode", "true")
+		cfg.TLSConfig = hostOption(host, "tls_mode", hostOption(host, "ssl", "true"))
 	}
 	return cfg.FormatDSN()
 }

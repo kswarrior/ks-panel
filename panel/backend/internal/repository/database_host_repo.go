@@ -152,7 +152,8 @@ func (r *DatabaseHostRepository) List() ([]DatabaseHost, error) {
 func (r *DatabaseHostRepository) Candidates(engine string) ([]DatabaseHost, error) {
 	rows, err := r.db.Query(r.rebind(databaseHostSelect+
 		` WHERE h.engine = ? AND h.enabled = 1 AND h.maintenance = 0
-		 ORDER BY h.priority DESC, h.id ASC`), engine)
+		 ORDER BY CASE WHEN h.health = 'healthy' THEN 0 ELSE 1 END,
+		          h.priority DESC, h.id ASC`), engine)
 	if err != nil {
 		return nil, err
 	}
