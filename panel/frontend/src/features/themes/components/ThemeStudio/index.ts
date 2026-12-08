@@ -20,3 +20,4 @@ export { ScrollTab } from './ScrollTab';
 export { CustomCSSTab } from './CustomCSSTab';
 export { MarketTab } from './MarketTab';
 export { HistoryTab } from './HistoryTab';
+export { AdvancedTab } from './AdvancedTab';

@@ -28,6 +28,7 @@ import {
   CustomCSSTab,
   MarketTab,
   HistoryTab,
+  AdvancedTab,
 } from '@/features/themes/components/ThemeStudio';
 import { PageActionsPill, PILL_TAB_STYLE } from '@/shared/components/ui/PageActionsPill';
 import PageFormActionsPill from '@/shared/components/ui/PageFormActionsPill';
@@ -242,7 +243,7 @@ const ICON_COUNT = (
 // 'market' + 'history' are studio-level (not theme sections): the
 // marketplace browser (catalog → preview → install) and the version
 // history (list + diff-note + restore) for GLOBAL themes.
-type TabKey = ThemeKey | 'theme' | 'forms' | 'components' | 'utilities' | 'cards' | 'market' | 'history';
+type TabKey = ThemeKey | 'theme' | 'forms' | 'components' | 'utilities' | 'cards' | 'market' | 'history' | 'advanced';
 const TABS: Array<{ key: TabKey; label: string; hint: string; icon: React.ReactNode }> = [
   { key: 'theme', label: 'Theme', hint: 'Name, note, icon & colour', icon: ICON_THEME },
   { key: 'background', label: 'Background', hint: 'Image, video, colour & blur', icon: ICON_BG },
@@ -265,6 +266,7 @@ const TABS: Array<{ key: TabKey; label: string; hint: string; icon: React.ReactN
   { key: 'scroll', label: 'Scroll', hint: 'Sidebar, page & tab scrollbars', icon: ICON_SCROLL },
   { key: 'customCSS', label: 'Custom CSS', hint: 'Raw CSS, global & scoped', icon: ICON_CSS },
   { key: 'market', label: 'Market', hint: 'Browse & install themes', icon: ICON_MARKET },
+  { key: 'advanced', label: 'Advanced', hint: 'Inheritance, schemes, settings & a11y', icon: ICON_HISTORY },
   { key: 'history', label: 'History', hint: 'Versions & restore', icon: ICON_HISTORY },
 ];
 
@@ -520,6 +522,7 @@ const ThemeStudio: React.FC = () => {
             {tab === 'scroll' && <ScrollTab draft={draft} patch={patch} />}
             {tab === 'customCSS' && <CustomCSSTab draft={draft} patch={patch} />}
             {tab === 'market' && <MarketTab />}
+            {tab === 'advanced' && <AdvancedTab draft={draft} />}
             {tab === 'history' && <HistoryTab />}
         </div>
       </div>
