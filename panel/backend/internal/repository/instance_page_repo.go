@@ -29,7 +29,7 @@ func (r *InstancePageRepository) List() ([]models.InstancePage, error) {
 	if n == 0 {
 		return out, nil
 	}
-	rows, err := r.db.Query(`SELECT p.id, p.name, p.slug, p.kind, p.category, p.page_type, p.description, p.content_type, p.content_html, p.content_markdown, p.content_blocks, p.icon_svg, COALESCE(p.icon_color, ''), p.actions, p.sub_pages, p.components, p.configure, COALESCE(p.source_tsx, ''), COALESCE(p.bundle_js, ''), COALESCE(p.bundle_css, ''), COALESCE(p.build_status, ''), COALESCE(p.build_log, ''), p.created_at, p.updated_at,
+	rows, err := r.db.Query(`SELECT p.id, p.name, p.slug, p.kind, p.category, p.page_type, p.description, p.content_type, p.content_html, p.content_markdown, p.content_blocks, p.icon_svg, COALESCE(p.icon_color, ''), p.actions, p.sub_pages, p.components, p.configure, COALESCE(p.permissions, ''), COALESCE(p.navigation, ''), COALESCE(p.source_tsx, ''), COALESCE(p.bundle_js, ''), COALESCE(p.bundle_css, ''), COALESCE(p.build_status, ''), COALESCE(p.build_log, ''), p.created_at, p.updated_at,
 		COALESCE(p.owner_id, 0),
 		COALESCE((SELECT username FROM users WHERE id = p.owner_id), ''),
 		COALESCE(p.source, 'studio'),
@@ -79,7 +79,7 @@ func (r *InstancePageRepository) Get(id int64) (*models.InstancePage, error) {
 	var p models.InstancePage
 	var pid, ownerID sql.NullInt64
 	var name, slug, kind, category, pageType, desc, contentType, contentHTML, contentMarkdown, contentBlocks, iconSVG, iconColor, actions, subPages, components, configure, sourceTSX, bundleJS, bundleCSS, buildStatus, buildLog, created, updated, ownerName, source, marketID, marketVersion sql.NullString
-	err := r.db.QueryRow(`SELECT p.id, p.name, p.slug, p.kind, p.category, p.page_type, p.description, p.content_type, p.content_html, p.content_markdown, p.content_blocks, p.icon_svg, COALESCE(p.icon_color, ''), p.actions, p.sub_pages, p.components, p.configure, COALESCE(p.source_tsx, ''), COALESCE(p.bundle_js, ''), COALESCE(p.bundle_css, ''), COALESCE(p.build_status, ''), COALESCE(p.build_log, ''), p.created_at, p.updated_at,
+	err := r.db.QueryRow(`SELECT p.id, p.name, p.slug, p.kind, p.category, p.page_type, p.description, p.content_type, p.content_html, p.content_markdown, p.content_blocks, p.icon_svg, COALESCE(p.icon_color, ''), p.actions, p.sub_pages, p.components, p.configure, COALESCE(p.permissions, ''), COALESCE(p.navigation, ''), COALESCE(p.source_tsx, ''), COALESCE(p.bundle_js, ''), COALESCE(p.bundle_css, ''), COALESCE(p.build_status, ''), COALESCE(p.build_log, ''), p.created_at, p.updated_at,
 		COALESCE(p.owner_id, 0),
 		COALESCE((SELECT username FROM users WHERE id = p.owner_id), ''),
 		COALESCE(p.source, 'studio'),
