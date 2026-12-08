@@ -3647,8 +3647,16 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
       // stayed "unchecked" for the whole network round-trip (~2-3s on a
       // remote panel), which read as "global assignment is broken".
       const prev = get().globalAssignments[scope];
+      const prevLocal = get().assignments[scope];
+      // A LOCAL assignment always wins over GLOBAL. Without clearing it here,
+      // an admin with a local theme/default bound to this scope would click a
+      // global theme and see nothing change. Choosing global therefore drops
+      // the personal override for this scope (restored if the PUT fails).
+      const localAssignments = { ...get().assignments };
+      delete localAssignments[scope];
       const globalAssignments = { ...get().globalAssignments, [scope]: themeId };
-      set({ globalAssignments });
+      set({ globalAssignments, assignments: localAssignments });
+      persistFrom(get);
       if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
       assignGlobalTheme(scope, themeId)
         .catch(() => {
@@ -3656,7 +3664,10 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
           // and re-apply the route theme without the now-failed binding.
           const reverted = { ...get().globalAssignments };
           if (prev) reverted[scope] = prev; else delete reverted[scope];
-          set({ globalAssignments: reverted });
+          const restoredLocal = { ...get().assignments };
+          if (prevLocal) restoredLocal[scope] = prevLocal;
+          set({ globalAssignments: reverted, assignments: restoredLocal });
+          persistFrom(get);
           if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
           /* the assignment dropdown surfaces its own errors */
         });
