@@ -1,5 +1,5 @@
 import client from '@/shared/api/client';
-import type { Theme } from '@/features/themes/types/theme';
+import type { Theme, ThemeSettingValue } from '@/features/themes/types/theme';
 
 // API client for the GLOBAL theme library (server-side, shared by every user).
 // Personal/local themes are NOT sent over the network — they stay in the
@@ -62,6 +62,20 @@ export async function updateGlobalTheme(id: string, p: UpsertThemePayload): Prom
   return res.data;
 }
 
+// validateThemePayload asks the server to validate a prospective theme
+// WITHOUT persisting it. The Studio surfaces errors/warnings before save;
+// the server validator is authoritative (the client runtime mirrors it).
+export interface ThemeValidationResult {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+}
+
+export async function validateThemePayload(p: UpsertThemePayload): Promise<ThemeValidationResult> {
+  const res = await client.post<ThemeValidationResult>('/api/themes/validate', p);
+  return res.data;
+}
+
 // deleteGlobalTheme removes a global theme; its assignments cascade-delete so
 // any pages pointing at it fall back to default.
 export async function deleteGlobalTheme(id: string): Promise<void> {
@@ -73,6 +87,36 @@ export async function deleteGlobalTheme(id: string): Promise<void> {
 // area default / built-in default).
 export async function assignGlobalTheme(scope: string, themeId: string): Promise<void> {
   await client.put('/api/themes/assignments', { scope, theme_id: themeId });
+}
+
+// ---- Per-user theme settings (global themes only) ----
+
+// fetchThemeSettings returns every saved values document for the current
+// user, keyed by theme id. Local themes keep their values in localStorage.
+export async function fetchThemeSettings(): Promise<Record<string, Record<string, ThemeSettingValue>>> {
+  const res = await client.get<{ settings: Record<string, Record<string, ThemeSettingValue>> }>(
+    '/api/me/theme-settings',
+  );
+  return res.data.settings || {};
+}
+
+// saveThemeSettings validates + stores the caller's values for one global
+// theme. The response contains the SANITIZED document the server accepted,
+// so the client persists exactly that instead of its optimistic copy.
+export async function saveThemeSettings(
+  themeId: string,
+  values: Record<string, ThemeSettingValue>,
+): Promise<{ settings: Record<string, ThemeSettingValue>; warnings: string[] }> {
+  const res = await client.put<{ settings: Record<string, ThemeSettingValue>; warnings: string[] }>(
+    `/api/me/theme-settings/${encodeURIComponent(themeId)}`,
+    { values },
+  );
+  return res.data;
+}
+
+// resetThemeSettings drops the caller's values for one theme.
+export async function resetThemeSettings(themeId: string): Promise<void> {
+  await client.delete(`/api/me/theme-settings/${encodeURIComponent(themeId)}`);
 }
 
 export async function downloadTheme(id: string): Promise<Blob> {
