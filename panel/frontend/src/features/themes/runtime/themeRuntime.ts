@@ -737,6 +737,7 @@ export function isSafeThemeURL(v: unknown): boolean {
   if (s.startsWith('blob:')) return true;
   if (/^data:(image|video)\//i.test(s)) return s.length <= 11 << 20;
   if (!/^https?:\/\//i.test(s)) return false;
+  if (s.length > 4096) return false;
   try {
     const u = new URL(s);
     return (u.protocol === 'http:' || u.protocol === 'https:') && !!u.host;
