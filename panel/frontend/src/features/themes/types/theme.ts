@@ -579,6 +579,75 @@ export interface ThemeScroll {
   tabs: ThemeScrollSurface;    // horizontal tab strips (instance tabs, preset strips)
 }
 
+// ---- Theme inheritance, schemes, settings and compatibility ----
+//
+// These fields are optional so every theme saved before they existed keeps
+// working unchanged. The backend stores the spec as opaque JSON, so adding
+// them needs no SQL migration. The runtime resolver (themeRuntime.ts) is the
+// single place that understands them.
+
+/** A parent theme id. The child stores only the tokens it overrides. */
+export type ThemeParentId = string;
+
+/** A theme setting value that can round-trip through JSON. */
+export type ThemeSettingValue = string | number | boolean;
+
+export type ThemeSettingType = 'text' | 'color' | 'number' | 'boolean' | 'select' | 'range';
+
+export interface ThemeSettingOption {
+  label: string;
+  value: string;
+}
+
+/**
+ * One theme-specific setting. The schema lives on the theme; each user's
+ * values live in theme_user_settings (global themes) or localStorage
+ * (local themes). `css_var` / `data_attr` let a theme expose a setting to
+ * CSS without any panel component knowing about it.
+ */
+export interface ThemeSettingDef {
+  key: string;
+  label: string;
+  description?: string;
+  type: ThemeSettingType;
+  default: ThemeSettingValue;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: ThemeSettingOption[];
+  css_var?: string;
+  data_attr?: string;
+}
+
+/** Supported declarative component slots + variants (runtime applies CSS). */
+export type ThemeComponentSlot = 'button' | 'card' | 'header' | 'sidebar' | 'background';
+export interface ThemeComponentOverrides {
+  button?: 'default' | 'pill' | 'sharp';
+  card?: 'default' | 'flat' | 'solid';
+  header?: 'default' | 'minimal' | 'bordered';
+  sidebar?: 'default' | 'compact' | 'rail';
+  background?: 'theme' | 'solid' | 'aurora';
+}
+
+export interface ThemeCompatibility {
+  /** Minimum panel version required, e.g. "1.0.408". */
+  min_panel_version?: string;
+  /** Maximum panel version tested, e.g. "2.0.0". */
+  max_panel_version?: string;
+  /** Free-form engine/contract marker for future migrations. */
+  contract?: string;
+}
+
+/** Per-mode token overrides. Omitted sections/fields inherit the base theme. */
+export type ThemeSchemeOverrides = {
+  [K in ThemeKey]?: Partial<Theme[K]>;
+};
+export interface ThemeSchemes {
+  light?: ThemeSchemeOverrides;
+  dark?: ThemeSchemeOverrides;
+}
+export type ThemeSchemeName = 'light' | 'dark';
+
 export interface Theme {
   id: string;                // stable id; 'default' is reserved for the seed
   name: string;
@@ -590,6 +659,24 @@ export interface Theme {
   icon?: string;
   /** Optional #rrggbb accent tinting the tile on theme cards. */
   color?: string;
+
+  // ---- Optional advanced capabilities (see themeRuntime.ts) ----
+  /** Inherit from another theme; the saved spec stores only overrides. */
+  parent_id?: ThemeParentId;
+  /** Light/dark token overrides for the same theme. */
+  schemes?: ThemeSchemes;
+  /** Scheme to use when the user's preference has no override. */
+  default_scheme?: 'light' | 'dark' | 'system';
+  /** Theme-specific settings surfaced to users. */
+  settings_schema?: ThemeSettingDef[];
+  /** Defaults for settings (merged over each def.default). */
+  settings_defaults?: Record<string, ThemeSettingValue>;
+  /** Declarative component variants (only registered slots are honoured). */
+  component_overrides?: ThemeComponentOverrides;
+  /** Compatibility metadata checked before install/update. */
+  compatibility?: ThemeCompatibility;
+  author?: string;
+  version?: string;
 
   background: ThemeBackground;
   card: ThemeCard;
