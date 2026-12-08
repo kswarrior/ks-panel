@@ -3116,8 +3116,8 @@ func ExecuteCustomPageActionHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Page-bound gate: the calling page family must be enabled in THIS
 	// instance's deploy-time config snapshot (EMPTY-BY-DEFAULT semantics).
-	row := findSpecPageRow(parseSpecRows(instance.Config), pageSlug)
-	if row == nil {
+	row, sub := findSpecPageAccess(parseSpecRows(instance.Config), pageSlug)
+	if row == nil || !specPageAllowed(access, row, sub) {
 		http.Error(w, "page not enabled for this instance", http.StatusForbidden)
 		return
 	}
@@ -3141,7 +3141,11 @@ func ExecuteCustomPageActionHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "saved action definition is invalid", http.StatusForbidden)
 		return
 	}
-	if !requireInstanceAccessFor(w, access, instancePermissionForActionType(execType)) {
+	actionPerm := instancePermissionForActionType(execType)
+	if p, ok := matched["permission"].(string); ok && strings.TrimSpace(p) != "" {
+		actionPerm = strings.TrimSpace(p)
+	}
+	if !requireInstanceAccessFor(w, access, actionPerm) {
 		return
 	}
 	// Argument policy: expand open_args actions from the request (validated,
