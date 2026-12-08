@@ -3336,11 +3336,15 @@ type ImportInstancePageRequest struct {
 	Actions   string `json:"actions"`
 	// Components is a JSON array of reusable UI blocks.
 	Components string `json:"components"`
-	// Configure is a JSON array of page-level env-style var definitions.
-	Configure string `json:"configure"`
-	// SubPages is the persisted JSON-array form (API shape). Library JSON
-	// files usually carry the typed `pages` array instead.
-	SubPages string `json:"sub_pages"`
+  // Configure is a JSON array of page-level env-style var definitions.
+  Configure string `json:"configure"`
+  // Permissions / Navigation accept either the persisted JSON string or the
+  // native YAML array/object; UnmarshalJSON normalises both to JSON text.
+  Permissions string `json:"permissions"`
+  Navigation  string `json:"navigation"`
+  // SubPages is the persisted JSON-array form (API shape). Library JSON
+  // files usually carry the typed `pages` array instead.
+  SubPages string `json:"sub_pages"`
 	// Pages carries the human-facing multi-page definitions (library JSON
 	// files use this shape). Encoded into SubPages on import.
 	Pages []instancePageSubPage `json:"pages"`
