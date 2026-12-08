@@ -470,7 +470,7 @@ func NewRouter() http.Handler {
 		// Static literals, so they never collide with the {id} routes below.
 		r.With(requireAnyPermission(themesG.Umbrella, permissions.CreateGlobalThemesKey, permissions.EditThemesKey, permissions.UseGlobalThemesKey, permissions.AssignThemesKey)).Get("/api/themes/market", handlers.GetThemeMarketHandler)
 		r.With(requireAnyPermission(themesG.Umbrella, permissions.CreateGlobalThemesKey, permissions.EditThemesKey)).Post("/api/themes/market/install", handlers.InstallThemeFromMarketHandler)
-		r.With(requireAnyPermission(themesG.Umbrella, permissions.EditThemesKey)).Post("/api/themes/validate", handlers.ValidateThemeHandler)
+		r.With(requireAnyPermission(themesG.Umbrella, permissions.EditThemesKey, permissions.CreateGlobalThemesKey)).Post("/api/themes/validate", handlers.ValidateThemeHandler)
 		r.With(requireAnyPermission(themesG.Umbrella, permissions.EditThemesKey)).Put("/api/themes/{id}", handlers.UpdateThemeHandler)
 		r.With(requireAnyPermission(themesG.Umbrella, permissions.EditThemesKey)).Delete("/api/themes/{id}", handlers.DeleteThemeHandler)
 		r.With(requireAnyPermission(themesG.Umbrella, permissions.EditThemesKey)).Get("/api/themes/{id}/download", handlers.DownloadThemeHandler)
