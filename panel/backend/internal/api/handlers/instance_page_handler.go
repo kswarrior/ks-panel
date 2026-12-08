@@ -1597,6 +1597,13 @@ func validateInstancePage(req instancePageDTO) (instancePageDTO, error) {
 	if err := validateConfigureJSON(req.Configure); err != nil {
 		return req, err
 	}
+	var err error
+	if req.Permissions, err = normalizePagePermissions(req.Permissions); err != nil {
+		return req, err
+	}
+	if req.Navigation, err = normalizePageNavigation(req.Navigation); err != nil {
+		return req, err
+	}
 	return req, nil
 }
 
