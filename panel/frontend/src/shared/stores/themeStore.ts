@@ -10,8 +10,26 @@ import {
   createGlobalTheme as createGlobalThemeApi,
   updateGlobalTheme as updateGlobalThemeApi,
   deleteGlobalTheme as deleteGlobalThemeApi,
+  fetchThemeSettings,
+  saveThemeSettings,
   type StoredTheme,
 } from '@/features/themes/api/themes';
+import {
+  buildSparseTheme,
+  componentVariantAttrs,
+  componentVariantCSS,
+  loadSchemePreference,
+  normaliseTheme,
+  persistSchemePreference,
+  resolveSchemeTheme,
+  resolveThemeInheritance,
+  sanitizeCustomCSS,
+  sanitizeThemeSettings,
+  settingDOMEffect,
+  type SchemePreference,
+  type ThemePools,
+} from '@/features/themes/runtime/themeRuntime';
+import type { ThemeSettingValue } from '@/features/themes/types/theme';
 
 // ------------------------------------------------------------------
 // Persistence

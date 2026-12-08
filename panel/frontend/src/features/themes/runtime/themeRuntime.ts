@@ -21,7 +21,6 @@ import type {
   ThemeSchemes,
   ThemeSettingDef,
   ThemeSettingValue,
-  ThemeTokenSections,
 } from '@/features/themes/types/theme';
 import { DEFAULT_THEME } from '@/theme/defaults';
 import { parseColor } from '@/theme/colorUtils';
@@ -490,8 +489,8 @@ export function suggestLightScheme(theme: Theme): ThemeSchemes['light'] {
       ...theme.dropdowns,
       background: 'rgba(255,255,255,0.96)',
       border_color: 'rgba(15,23,42,0.12)',
-      text_color: '#0f172a',
-      hover_background: 'rgba(15,23,42,0.05)',
+      item_text_color: '#0f172a',
+      item_hover_background: 'rgba(15,23,42,0.05)',
     },
   };
 }
@@ -945,7 +944,7 @@ export function auditThemeContrast(theme: Theme): ContrastCheck[] {
     { id: 'card', label: 'Card text on card background', foreground: theme.card.text_color, background: cardBg, required: 4.5 },
     { id: 'sidebar', label: 'Sidebar text on sidebar background', foreground: theme.sidebar.text_color, background: theme.sidebar.background, required: 4.5 },
     { id: 'sidebar-active', label: 'Active sidebar text', foreground: theme.sidebar.active_text_color, background: theme.sidebar.active_background, required: 4.5 },
-    { id: 'button', label: 'Primary button label', foreground: theme.button.primary_text, background: theme.button.background, required: 4.5 },
+    { id: 'button', label: 'Primary button label', foreground: theme.button.text_color, background: theme.button.background, required: 4.5 },
     { id: 'link', label: 'Links on page background', foreground: theme.typography.link_color, background: pageBg, required: 4.5 },
     { id: 'header', label: 'Header text on header background', foreground: (theme.header as any).text_color || theme.typography.body_color, background: theme.header.background, required: 4.5 },
   ];
@@ -961,10 +960,4 @@ export function auditThemeContrast(theme: Theme): ContrastCheck[] {
 export function cssTokenValue(v: ThemeSettingValue): string {
   if (typeof v === 'number') return String(Math.round(v * 1000) / 1000);
   return String(v).replace(/[;}{<>\n\r]/g, '').trim().slice(0, 512);
-}
-
-export function themeTokenSections(theme: Theme): ThemeTokenSections {
-  const out: any = {};
-  for (const key of THEME_SECTION_KEYS) out[key] = (theme as any)[key];
-  return out;
 }
