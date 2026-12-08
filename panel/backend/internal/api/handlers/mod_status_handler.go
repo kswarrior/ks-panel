@@ -129,20 +129,20 @@ func evaluateModStatus(mod *models.Mod, pending int, installed []*models.Mod) mo
 
 // modStatusResponse is the JSON body of GET /api/mods/{id}/status.
 type modStatusResponse struct {
-	ID           int64                      `json:"id"`
-	Slug         string                     `json:"slug"`
-	State        string                     `json:"state"`
-	Reason       string                     `json:"reason,omitempty"`
-	Active       bool                       `json:"active"`
-	EngineMode   string                     `json:"engine_mode"`
-	EngineEnabled bool                      `json:"engine_enabled"`
-	GrantsPending int                       `json:"grants_pending"`
-	Dependencies []models.DependencyIssue   `json:"dependencies,omitempty"`
-	Conflicts    []string                   `json:"conflicts,omitempty"`
-	Incompatible *models.IncompatibilityError `json:"incompatible,omitempty"`
-	Runtime      *modengine.ModRuntimeStatus `json:"runtime,omitempty"`
-	LastHistory  *repository.ModUpgradeRecord `json:"last_history,omitempty"`
-	CheckedAt    time.Time                  `json:"checked_at"`
+	ID            int64                        `json:"id"`
+	Slug          string                       `json:"slug"`
+	State         string                       `json:"state"`
+	Reason        string                       `json:"reason,omitempty"`
+	Active        bool                         `json:"active"`
+	EngineMode    string                       `json:"engine_mode"`
+	EngineEnabled bool                         `json:"engine_enabled"`
+	GrantsPending int                          `json:"grants_pending"`
+	Dependencies  []models.DependencyIssue     `json:"dependencies,omitempty"`
+	Conflicts     []string                     `json:"conflicts,omitempty"`
+	Incompatible  *models.IncompatibilityError `json:"incompatible,omitempty"`
+	Runtime       *modengine.ModRuntimeStatus  `json:"runtime,omitempty"`
+	LastHistory   *repository.ModUpgradeRecord `json:"last_history,omitempty"`
+	CheckedAt     time.Time                    `json:"checked_at"`
 }
 
 // ModStatusHandler serves the derived lifecycle state for one mod. View-gated
