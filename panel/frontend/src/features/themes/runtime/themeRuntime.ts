@@ -728,9 +728,21 @@ export function sanitizeCustomCSS(css: string): string {
   return out;
 }
 
-const SAFE_URL_RE = /^(https?:\/\/|data:(image|video)\/|blob:|\/)/i;
 export function isSafeThemeURL(v: unknown): boolean {
-  return typeof v === 'string' && v.length <= 4096 && SAFE_URL_RE.test(v.trim());
+  if (typeof v !== 'string') return false;
+  const s = v.trim();
+  if (!s) return true;
+  // Reject protocol-relative //host URLs; only root-relative paths pass.
+  if (s.startsWith('/') && !s.startsWith('//')) return true;
+  if (s.startsWith('blob:')) return true;
+  if (/^data:(image|video)\//i.test(s)) return s.length <= 11 << 20;
+  if (!/^https?:\/\//i.test(s)) return false;
+  try {
+    const u = new URL(s);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && !!u.host;
+  } catch {
+    return false;
+  }
 }
 
 // ------------------------------------------------------------------
@@ -796,6 +808,7 @@ export function validateTheme(theme: Theme, opts: ValidateThemeOptions = {}): Th
     issues.push({ level: 'error', path, message: 'Unsupported token value type' });
   };
   for (const key of THEME_SECTION_KEYS) {
+    if (key === 'customCSS') continue; // validated separately up to MAX_CUSTOM_CSS_BYTES
     const section = (theme as any)[key];
     if (!isPlainObject(section)) {
       issues.push({ level: 'error', path: key, message: `Section "${key}" must be an object` });
@@ -844,10 +857,12 @@ export function validateTheme(theme: Theme, opts: ValidateThemeOptions = {}): Th
           continue;
         }
         for (const [section, value] of Object.entries(overrides)) {
-          if (!(THEME_SECTION_KEYS as string[]).includes(section)) {
+          if (section === 'customCSS' || !(THEME_SECTION_KEYS as string[]).includes(section)) {
             issues.push({ level: 'error', path: `schemes.${mode}.${section}`, message: `Unknown section "${section}" in scheme` });
           } else if (!isPlainObject(value)) {
             issues.push({ level: 'error', path: `schemes.${mode}.${section}`, message: 'Scheme section overrides must be an object' });
+          } else {
+            walkTokenValues(value, `schemes.${mode}.${section}`);
           }
         }
       }
@@ -874,6 +889,12 @@ export function validateTheme(theme: Theme, opts: ValidateThemeOptions = {}): Th
         }
         if (seen.has(def.key)) issues.push({ level: 'error', path, message: `Duplicate setting key "${def.key}"` });
         seen.add(def.key);
+        if (def.label != null && (typeof def.label !== 'string' || def.label.length > 120)) {
+          issues.push({ level: 'error', path, message: 'Setting label must be a string up to 120 chars' });
+        }
+        if (def.description != null && (typeof def.description !== 'string' || def.description.length > 1000)) {
+          issues.push({ level: 'error', path, message: 'Setting description must be a string up to 1000 chars' });
+        }
         if (!['text', 'color', 'number', 'boolean', 'select', 'range'].includes(def.type)) {
           issues.push({ level: 'error', path, message: `Unknown setting type "${def.type}"` });
         } else if (def.type === 'boolean') {
@@ -896,6 +917,12 @@ export function validateTheme(theme: Theme, opts: ValidateThemeOptions = {}): Th
           if (def.max != null && (!Number.isFinite(def.max))) issues.push({ level: 'error', path, message: 'max must be a finite number' });
           if (def.min != null && def.max != null && def.min > def.max) {
             issues.push({ level: 'error', path, message: 'min must be <= max' });
+          }
+          if (typeof def.default === 'number' && def.min != null && def.default < def.min) {
+            issues.push({ level: 'error', path, message: 'Default is below min' });
+          }
+          if (typeof def.default === 'number' && def.max != null && def.default > def.max) {
+            issues.push({ level: 'error', path, message: 'Default is above max' });
           }
         }
         if (def.css_var && !CSS_VAR_RE.test(def.css_var)) {
