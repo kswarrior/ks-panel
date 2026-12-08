@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { deleteGlobalTheme, downloadTheme, fetchThemeRevisions } from '@/features/themes/api/themes';
 import ThemePreview from '@/features/themes/components/ThemePreview';
 import { useThemeStore } from '@/shared/stores/themeStore';
+import { useAuthStore } from '@/shared/stores/authStore';
+import { themeManifestToToml } from '@/features/themes/toml';
 import { useConfirm } from '@/shared/stores/confirmStore';
 import GlassCard from '@/shared/components/ui/Card';
 import ErrorState from '@/shared/components/ui/ErrorState';
@@ -54,6 +56,9 @@ const ThemeDetail: React.FC = () => {
   const globalThemes = useThemeStore((s) => s.globalThemes);
   const assignments = useThemeStore((s) => s.assignments);
   const globalAssignments = useThemeStore((s) => s.globalAssignments);
+  const canEditGlobal = useAuthStore((s) =>
+    s.permissions.includes('MANAGE_THEMES') || s.permissions.includes('EDIT_THEMES'),
+  );
   const [revCount, setRevCount] = useState<number | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -86,7 +91,22 @@ const ThemeDetail: React.FC = () => {
   const handleDownload = async () => {
     if (!id || !theme) return;
     try {
-      const blob = await downloadTheme(id);
+      let blob: Blob;
+      if (isGlobal) {
+        // The server download route is EDIT-gated and only knows global rows.
+        if (!canEditGlobal) return;
+        blob = await downloadTheme(id);
+      } else {
+        blob = new Blob([
+          themeManifestToToml({
+            id: theme.id,
+            name: theme.name,
+            description: theme.description,
+            builtin: theme.builtin,
+            spec: theme,
+          }),
+        ], { type: 'application/toml' });
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -146,8 +166,8 @@ const ThemeDetail: React.FC = () => {
           ariaLabel={`Actions for theme ${theme.name}`}
           items={[
             { key: 'studio', label: 'Open in Studio', tone: 'default' },
-            { key: 'download', label: 'Download', tone: 'default' },
-            ...(isGlobal ? [{ key: 'delete', label: deleting ? 'Deleting…' : 'Delete', tone: 'danger' as const }] : []),
+            ...(!isGlobal || canEditGlobal ? [{ key: 'download', label: 'Download', tone: 'default' as const }] : []),
+            ...(isGlobal && canEditGlobal ? [{ key: 'delete', label: deleting ? 'Deleting…' : 'Delete', tone: 'danger' as const }] : []),
           ]}
           onSelect={(k) => {
             if (k === 'studio') navigate('/themes/studio');
