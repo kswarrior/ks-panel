@@ -8,6 +8,8 @@ import {
   toggleAllPanelUpdateWindows,
   createPanelUpdateWindow,
   updatePanelUpdateWindow,
+  getPanelUpdateAuto,
+  setPanelUpdateAuto,
 } from '@/shared/api/admin';
 import type { UpdateWindowUpsert } from '@/features/nodes/types/node';
 import type {
