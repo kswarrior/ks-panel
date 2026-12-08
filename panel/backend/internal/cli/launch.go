@@ -316,10 +316,12 @@ func runLaunch(cmd *cobra.Command, args []string) error {
 	// (it's append-only), but the Snapshot's window scans stay cheap.
 	go securityRetentionLoop(24*time.Hour, 10*time.Minute)
 
-	// Start the panel auto-update recheck loop. Once a minute it asks
+	// Start the panel auto-update recheck loop. Every 25 seconds it asks
 	// handlers.PanelAutoCheckTick whether a background version.json fetch
-	// is due (toggle on + interval elapsed). The tick persists its result
-	// to the settings KV, so the Panel tab shows "update available" even
+	// is due (its own five-minute interval) and handlers.PanelAutoApplyTick
+	// whether AUTO UPDATE is on (then it re-checks every 25s and installs
+	// a published update without asking). The tick persists its result to
+	// the settings KV, so the Panel tab shows "update available" even
 	// when nobody visited the System page for weeks.
 	go panelUpdateAutoLoop()
 
