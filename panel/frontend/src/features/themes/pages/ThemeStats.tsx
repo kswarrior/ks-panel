@@ -34,6 +34,7 @@ const ThemeStats: React.FC = () => {
   const loadGlobal = useThemeStore((s) => s.loadGlobal);
   const loadStore = useThemeStore((s) => s.load);
   const editDraft = useThemeStore((s) => s.editDraft);
+  const beginDraft = useThemeStore((s) => s.beginDraft);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -455,7 +456,7 @@ const ThemeStats: React.FC = () => {
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => { editDraft(t); navigate('/themes/studio'); }}
+                                onClick={() => { if (t.builtin) beginDraft(t); else editDraft(t); navigate('/themes/studio'); }}
                                 className="text-sky-400 hover:text-sky-200 text-sm"
                               >
                                 Edit
