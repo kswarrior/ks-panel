@@ -97,24 +97,18 @@ func pageKVScope(w http.ResponseWriter, r *http.Request) (con *sql.DB, instance 
 		http.Error(w, "instance not found", http.StatusNotFound)
 		return nil, nil, "", false
 	}
-	// Ownership scope: Own without All may only reach own instances.
-	if uid, uerr := UserIDFromContext(r); uerr == nil && uid != 0 {
-		chk := permissions.NewChecker(con)
-		hasOwn, hasAll, serr := chk.HasScope(uid, permissions.InstancesOwnKey, permissions.InstancesAllKey, permissions.ManageInstancesKey)
-		if serr != nil {
-			con.Close()
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return nil, nil, "", false
-		}
-		if !hasAll && hasOwn && instance.OwnerID != uid {
-			con.Close()
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return nil, nil, "", false
-		}
+	uid, _ := UserIDFromContext(r)
+	access, aerr := resolveInstanceAccess(con, instance, uid)
+	if aerr != nil || !access.Allowed {
+		con.Close()
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return nil, nil, "", false
 	}
 	// Page-bound gate: the calling page family must be enabled in THIS
-	// instance's deploy-time config snapshot (EMPTY-BY-DEFAULT semantics).
-	if row := findSpecPageRow(parseSpecRows(instance.Config), pageSlug); row == nil {
+	// instance's deploy-time config snapshot (EMPTY-BY-DEFAULT semantics) and
+	// the caller's instance permissions must satisfy the page's rule.
+	row, sub := findSpecPageAccess(parseSpecRows(instance.Config), pageSlug)
+	if row == nil || !specPageAllowed(access, row, sub) {
 		con.Close()
 		http.Error(w, "page not enabled for this instance", http.StatusForbidden)
 		return nil, nil, "", false
