@@ -204,8 +204,20 @@ Save the YAML form as `instance_pages/pages/<slug>.yaml` and run `rebuild.sh` to
 | **actions** | `actions` | string (JSON array) | no | ≤64 KiB, JSON array | `PageActionDef[]` as JSON string. See §7. In `spec.pages[]` stored as inline array. | `instance_page_handler.go:112` |
 | **sub_pages** | `sub_pages` | string (JSON array) | no | ≤512 KiB, ≤20 entries | `InstancePageSubPage[]` as JSON string. Effective slug `<slug>/<path>`. In spec also `pages` key accepted on import. | `instance_page_handler.go:189` `validateSubPages:240` |
 | **components** | `components` | string (JSON array) | no | ≤512 KiB, ≤50 entries | `PageComponentDef[]` as JSON string. Referenced as `{{component:name}}`. In spec inline array. | `instance_page_handler.go:197` `validateComponentsJSON:283` |
+| **permissions** | `permissions` | string (JSON array) | no | ≤64 KiB, max 32 keys | `PagePermissionEntry[]` — instance permission keys allowed to VIEW the page. Array of `"files.read"` or `{key,label?,description?}`. Empty = any instance member. Any one key grants access. | migration `094`; `normalizePagePermissions`; `specPageAllowed` |
+| **navigation** | `navigation` | string (JSON object) | no | ≤8 KiB | `{visible_if: string[], hidden: bool}`. `visible_if` requires ALL keys to show the sidebar tab; `hidden: true` hides the tab but direct URLs still work when `permissions` allow. Empty = visible to every member. | migration `094`; `normalizePageNavigation`; `specPageNavVisible` |
 
-All `_svg` / `content_*` / `actions` / `components` fields are stored as `TEXT` in `instance_pages` (`panel/backend/internal/models/instance.go:56`, migrations `032`, `041`, `047`, `048`, `049`).
+All `_svg` / `content_*` / `actions` / `components` / `permissions` / `navigation` fields are stored as `TEXT` in `instance_pages` (`panel/backend/internal/models/instance.go:56`, migrations `032`, `041`, `047`, `048`, `049`, `094`).
+
+### Page access control (migration 094)
+
+Access rules are **enforced server-side**; hiding a tab is only UX:
+
+- `permissions` gates BOTH the sidebar entry and direct URL access (`/instances/:id/<slug>`). The backend filters `instance.config` for non-unrestricted callers, so a disallowed page/sub-page is not shipped to the SPA at all.
+- `navigation.hidden` only removes the tab. `navigation.visible_if` keys are checked on top of `permissions` and must ALL be held.
+- Sub-pages may override the parent with their own `permissions` / `navigation`; absent or empty (`""`) inherits the parent, while a stored empty array/object is an explicit empty rule.
+- Keys must come from the instance permission catalog (`terminal.access`, `files.read`, `files.update`, `details.start`, …). Unknown keys are rejected at save/import.
+- Saved actions carry an optional `permission`; blank derives from the type (`read_file`/`list_files` → `files.read`, `write_file` → `files.update`, everything else → `terminal.access`). The backend checks it on every execution.
 
 ---
 

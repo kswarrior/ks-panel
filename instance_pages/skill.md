@@ -139,6 +139,7 @@ bundle_css: '.ks-react-page .ks-tab { margin-right: 6px; }'   # optional extra C
 6. Sizes: each `content_*` <=1 MiB; `source_tsx` <=512 KiB; `actions` JSON <=64 KiB; `sub_pages`/`components`/`configure` JSON <=512 KiB each; `actions` any count that fits; `sub_pages` <=20; `components` <=50 rows; react modules <=20 files.
 7. `content_blocks` must be a JSON array when non-empty (in YAML write a native list).
 8. NEVER invent SDK methods, endpoints, or URL shapes. Only what §6 lists exists.
+9. Access control (migration 094): `permissions:` = JSON array of instance permission keys required to VIEW (and direct-link) the page; any one key grants access, empty = any member. `navigation:` = `{visible_if: [...], hidden: bool}`; `visible_if` requires ALL keys, `hidden` only removes the sidebar tab. Sub-pages may override both. Saved actions may set `permission` (blank derives from `type`). This is enforced by the backend on page reads, KV and every action — hiding a tab is not authorization.
 
 ## 5. Theme — mandatory first line of every HTML page
 
