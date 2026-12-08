@@ -5,6 +5,8 @@ import (
 	"log"
 	"net/http"
 
+	"github.com/example/kspanel/internal/models"
+	"github.com/example/kspanel/internal/repository"
 	"github.com/example/kspanel/internal/themeval"
 	"github.com/go-chi/chi/v5"
 )
@@ -14,6 +16,73 @@ import (
 // client cannot inject unknown keys or out-of-range numbers.
 type themeSettingsDTO struct {
 	Values map[string]any `json:"values"`
+}
+
+// resolveThemeSettingsSpec merges settings_schema/settings_defaults through a
+// theme's parent chain before validating per-user values. Child themes are
+// stored sparse, so their own spec usually has no schema; without this merge
+// the server would reject every inherited setting as "unknown" even though
+// the Studio (which resolves inheritance client-side) offers the control.
+func resolveThemeSettingsSpec(repo *repository.ThemeRepository, theme *models.Theme) json.RawMessage {
+	if theme == nil || len(theme.Spec) == 0 {
+		return nil
+	}
+	var own map[string]any
+	if err := json.Unmarshal(theme.Spec, &own); err != nil {
+		return theme.Spec
+	}
+	chain := []map[string]any{own}
+	seen := map[string]bool{theme.ID: true}
+	parentID, _ := own["parent_id"].(string)
+	for parentID != "" && len(chain) < themeval.MaxExtendsDepth+2 {
+		if seen[parentID] {
+			break
+		}
+		seen[parentID] = true
+		parent, err := repo.GetTheme(parentID)
+		if err != nil || parent == nil {
+			break
+		}
+		var spec map[string]any
+		if json.Unmarshal(parent.Spec, &spec) != nil {
+			break
+		}
+		chain = append(chain, spec)
+		parentID, _ = spec["parent_id"].(string)
+	}
+
+	byKey := map[string]any{}
+	defaults := map[string]any{}
+	for i := len(chain) - 1; i >= 0; i-- {
+		spec := chain[i]
+		if arr, ok := spec["settings_schema"].([]any); ok {
+			for _, entry := range arr {
+				if def, ok := entry.(map[string]any); ok {
+					if key, ok := def["key"].(string); ok && key != "" {
+						byKey[key] = def
+					}
+				}
+			}
+		}
+		if defs, ok := spec["settings_defaults"].(map[string]any); ok {
+			for k, v := range defs {
+				defaults[k] = v
+			}
+		}
+	}
+	mergedSchema := make([]any, 0, len(byKey))
+	for _, def := range byKey {
+		mergedSchema = append(mergedSchema, def)
+	}
+	own["settings_schema"] = mergedSchema
+	if len(defaults) > 0 {
+		own["settings_defaults"] = defaults
+	}
+	raw, err := json.Marshal(own)
+	if err != nil {
+		return theme.Spec
+	}
+	return raw
 }
 
 // GetMyThemeSettingsHandler returns every saved per-user settings document
@@ -78,7 +147,7 @@ func PutMyThemeSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "theme not found", http.StatusNotFound)
 		return
 	}
-	clean, errs, warnings := themeval.ValidateSettings(theme.Spec, dto.Values)
+	clean, errs, warnings := themeval.ValidateSettings(resolveThemeSettingsSpec(repo, theme), dto.Values)
 	if len(errs) > 0 {
 		writeJSONStatus(w, http.StatusBadRequest, map[string]any{
 			"error":    "invalid theme settings",
