@@ -175,8 +175,11 @@ export function normaliseTheme(raw: any, opts?: { sparse?: boolean }): Theme {
         css.scopes = scopes;
       }
       out.customCSS = css;
+    } else {
+      delete out.customCSS;
     }
     if (isPlainObject(raw?.scroll)) out.scroll = raw.scroll;
+    else delete out.scroll;
     return out as Theme;
   }
   const card = sectionBackfill(raw?.card, DEFAULT_THEME.card);
@@ -249,10 +252,9 @@ export function resolveThemeInheritance(raw: Theme, pools: ThemePools): Resolved
   const seen = new Set<string>();
 
   const resolveOne = (theme: Theme, depth: number): Theme => {
-    if (!theme.parent_id) {
-      chain.push(theme.id);
-      return normaliseTheme(theme);
-    }
+    // Check depth before the root short-circuit: an over-long chain must be
+    // rejected even when the 9th ancestor is a root (backend counts parent
+    // links, max MAX_INHERITANCE_DEPTH).
     if (seen.has(theme.id) || depth > MAX_INHERITANCE_DEPTH) {
       warnings.push({
         level: 'error',
@@ -263,6 +265,10 @@ export function resolveThemeInheritance(raw: Theme, pools: ThemePools): Resolved
       });
       chain.push(theme.id);
       return normaliseTheme(theme, { sparse: false });
+    }
+    if (!theme.parent_id) {
+      chain.push(theme.id);
+      return normaliseTheme(theme);
     }
     seen.add(theme.id);
     const parentRaw = findThemePools(theme.parent_id, pools);
