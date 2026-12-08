@@ -1185,13 +1185,26 @@ func normalizePageNavigation(s string) (string, error) {
 	if len(s) > maxInstancePageActionsBytes {
 		return "", newErrString("navigation too large (max 64KB of JSON)")
 	}
+	var rawNav map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(s), &rawNav); err != nil {
+		return "", newErrString("navigation must be a JSON object {visible_if: string[], hidden: bool}")
+	}
+	for k := range rawNav {
+		if k != "visible_if" && k != "hidden" {
+			return "", newErrString("navigation has unknown field: " + k)
+		}
+	}
 	var n instancePageNavigation
 	if err := json.Unmarshal([]byte(s), &n); err != nil {
 		return "", newErrString("navigation must be a JSON object {visible_if: string[], hidden: bool}")
 	}
 	for _, v := range n.VisibleIf {
-		if strings.TrimSpace(v) == "" {
+		v = strings.TrimSpace(v)
+		if v == "" {
 			return "", newErrString("navigation visible_if entries must not be empty")
+		}
+		if !isInstancePermissionKey(v) {
+			return "", newErrString("navigation visible_if has unknown instance permission key: " + v)
 		}
 	}
 	b, err := json.Marshal(n)
