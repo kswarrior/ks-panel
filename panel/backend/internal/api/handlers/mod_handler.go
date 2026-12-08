@@ -1020,13 +1020,6 @@ func DeleteModHandler(w http.ResponseWriter, r *http.Request) {
 		label = m.Name
 		slug = m.Slug
 	}
-	// Tear the VM down BEFORE deleting the row so the engine can't observe
-	// a half-deleted mod (the row is gone but slots are still advertised).
-	// Deactivate is idempotent and a no-op when the slug was never booted.
-	if slug != "" {
-		modengine.Default().Deactivate(slug)
-		modengine.Default().ForgetMod(slug) // drop statuses + log ring too
-	}
 	if err := repo.DeleteMod(id); err != nil {
 		if errors.Is(err, repository.ErrModNotFound) {
 			http.Error(w, "mod not found", http.StatusNotFound)
@@ -1035,6 +1028,13 @@ func DeleteModHandler(w http.ResponseWriter, r *http.Request) {
 		log.Println("DeleteMod error:", err)
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
+	}
+	// Tear the VM down only after the row is gone: a failed delete leaves an
+	// active row whose runtime must keep running. Deactivate is idempotent and
+	// a no-op when the slug was never booted.
+	if slug != "" {
+		modengine.Default().Deactivate(slug)
+		modengine.Default().ForgetMod(slug) // drop statuses + log ring too
 	}
 	// Drop the on-disk .kspm package + extracted workdir so a deleted mod
 	// doesn't leak its bundle bytes. Best-effort: a failure here (e.g. a
@@ -1232,19 +1232,10 @@ func ActivateModHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
 	}
-	RecordActivity(r, repository.ActivityInput{
-		Category: models.ActivityCategoryMod,
-		Action:   "activate",
-		TargetID: &id,
-		Message:  fmt.Sprintf("activated mod #%d", id),
-	})
-
 	// Spin the mod's Goja runtime up so its hooks + slots take effect
-	// immediately. A boot failure is logged by the engine but MUST NOT fail
-	// the activate: the DB already says active=1, so we keep the success
-	// status and let the admin see "registered but not running" via the slot
-	// response's runtime mode. This honours Error Isolation — a single
-	// crashing script never rolls back the admin's activation.
+	// immediately. The DB flag was acquired above; if the runtime refuses to
+	// start (bad script, missing file, engine disabled mid-request, …) roll the
+	// row back to inactive so "active" always means "runtime is running".
 	//
 	// Use a fresh background context, NOT r.Context(): r.Context() is
 	// cancelled the moment the HTTP response is written, and the engine
@@ -1254,8 +1245,28 @@ func ActivateModHandler(w http.ResponseWriter, r *http.Request) {
 	if mod, gerr := repo.GetMod(id); gerr == nil && mod != nil {
 		if err := modengine.Default().Activate(context.Background(), mod); err != nil {
 			log.Printf("[modengine] activate runtime for mod %q: %v", mod.Slug, err)
+			if rerr := repo.ForceDeactivate(id); rerr != nil {
+				log.Printf("[modengine] rollback activation for mod %q: %v", mod.Slug, rerr)
+			}
+			RecordActivity(r, repository.ActivityInput{
+				Category: models.ActivityCategoryMod,
+				Action:   "activate-failed",
+				TargetID: &id,
+				Message:  fmt.Sprintf("activation of mod %q failed and was rolled back: %v", mod.Name, err),
+			})
+			writeJSONStatus(w, http.StatusInternalServerError, map[string]any{
+				"error":   "activation failed",
+				"message": fmt.Sprintf("The mod runtime failed to start, so the mod was left inactive: %v", err),
+			})
+			return
 		}
 	}
+	RecordActivity(r, repository.ActivityInput{
+		Category: models.ActivityCategoryMod,
+		Action:   "activate",
+		TargetID: &id,
+		Message:  fmt.Sprintf("activated mod #%d", id),
+	})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1295,15 +1306,6 @@ func DeactivateModHandler(w http.ResponseWriter, r *http.Request) {
 		slug = m.Slug
 	}
 	dbErr := repo.Deactivate(id)
-	// Tear the VM down: stop the runtime, uninstall hooks, drop slots. Safe to
-	// call with a slug the engine never booted (v1 mod, or boot skipped) — the
-	// engine treats unknown slugs as no-ops, mirroring the repo's idempotent
-	// Deactivate contract. Run the teardown EVEN IF the DB deactivate failed:
-	// a row that's gone (or concurrently deactivated) should still release
-	// the engine's references.
-	if slug != "" {
-		modengine.Default().Deactivate(slug)
-	}
 	if dbErr != nil {
 		if errors.Is(dbErr, repository.ErrModNotFound) {
 			http.Error(w, "mod not found", http.StatusNotFound)
@@ -1321,6 +1323,14 @@ func DeactivateModHandler(w http.ResponseWriter, r *http.Request) {
 		log.Println("DeactivateMod error:", dbErr)
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
+	}
+	// Tear the VM down ONLY after the DB flag is cleared. If the DB refused
+	// (e.g. an active dependent), the row is still active and its runtime must
+	// keep running so "active" and "running" stay in sync. Safe to call with a
+	// slug the engine never booted (v1 mod, or boot skipped) — unknown slugs
+	// are no-ops.
+	if slug != "" {
+		modengine.Default().Deactivate(slug)
 	}
 	RecordActivity(r, repository.ActivityInput{
 		Category: models.ActivityCategoryMod,

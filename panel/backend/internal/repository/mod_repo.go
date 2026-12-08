@@ -720,6 +720,23 @@ func (r *ModRepository) Deactivate(modID int64) error {
 	return nil
 }
 
+// ForceDeactivate clears the active flag without the dependent pre-check.
+// Used only to roll back a failed activation/boot: the runtime is already
+// gone, so leaving the DB row active would advertise a mod that is not
+// actually running. Normal deactivation uses Deactivate and still enforces
+// the dependents contract.
+func (r *ModRepository) ForceDeactivate(modID int64) error {
+	now := time.Now().UTC().Format("2006-01-02 15:04:05")
+	res, err := r.db.Exec(`UPDATE mods SET active = 0, updated_at = ? WHERE id = ?`, now, modID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrModNotFound
+	}
+	return nil
+}
+
 // DeleteMod removes a mod and its requested-capability rows (cascade deletes
 // the latter via the FK on mod_permissions.mod_id).
 func (r *ModRepository) DeleteMod(id int64) error {
