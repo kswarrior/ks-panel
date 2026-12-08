@@ -122,7 +122,8 @@ func TestManagedProvisioningLifecycleAndCapacity(t *testing.T) {
 	if _, err := provRepo.CreateManaged(11, input, host.ID, "ks10_game_data", "ks10_game_data"); !errors.Is(err, ErrRemoteNameTaken) {
 		t.Fatalf("duplicate remote name err = %v", err)
 	}
-	if _, err := provRepo.CreateManaged(11, InstanceDatabaseInput{Name: "other", Engine: "postgres", Host: host.Host, Port: host.Port, Password: "db-secret-pass"}, host.ID, "ks11_other", "ks11_other"); err != nil {
+	second, err := provRepo.CreateManaged(11, InstanceDatabaseInput{Name: "other", Engine: "postgres", Host: host.Host, Port: host.Port, Password: "db-secret-pass"}, host.ID, "ks11_other", "ks11_other")
+	if err != nil {
 		t.Fatalf("second allocation: %v", err)
 	}
 	if _, err := provRepo.CreateManaged(11, InstanceDatabaseInput{Name: "third", Engine: "postgres", Host: host.Host, Port: host.Port, Password: "db-secret-pass"}, host.ID, "ks11_third", "ks11_third"); !errors.Is(err, ErrHostAtCapacity) {
@@ -173,8 +174,14 @@ func TestManagedProvisioningLifecycleAndCapacity(t *testing.T) {
 	if err := NewInstanceDatabaseRepository(con).Delete(10, alloc.ID); err != nil {
 		t.Fatalf("delete allocation: %v", err)
 	}
+	if _, _, err := provRepo.RemoteIdentifiers(alloc.ID); !errors.Is(err, ErrProvisioningNotFound) {
+		t.Fatalf("sidecar not cascaded: %v", err)
+	}
+	if err := NewInstanceDatabaseRepository(con).Delete(11, second.ID); err != nil {
+		t.Fatalf("delete second allocation: %v", err)
+	}
 	if n, _ := hostRepo.CountAllocations(host.ID); n != 0 {
-		t.Fatalf("sidecar not cascaded, allocations = %d", n)
+		t.Fatalf("remaining allocations = %d", n)
 	}
 	if err := hostRepo.Delete(host.ID); err != nil {
 		t.Fatalf("delete empty host: %v", err)
