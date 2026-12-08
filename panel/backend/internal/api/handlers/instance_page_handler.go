@@ -2546,8 +2546,8 @@ func ExecutePageActionHandler(w http.ResponseWriter, r *http.Request) {
 	// precedence as the SPA's isPageAllowed: exact slug, legacy original_slug,
 	// or a nested "<parent>/<sub>" sub-page of an enabled parent row).
 	// Mirrors ExecuteCustomPageActionHandler.
-	row := findSpecPageRow(parseSpecRows(instance.Config), page.Slug)
-	if row == nil {
+	row, sub := findSpecPageAccess(parseSpecRows(instance.Config), page.Slug)
+	if row == nil || !specPageAllowed(access, row, sub) {
 		http.Error(w, "page not enabled for this instance", http.StatusForbidden)
 		return
 	}
@@ -2573,6 +2573,10 @@ func ExecutePageActionHandler(w http.ResponseWriter, r *http.Request) {
 	execType, execCommand, execPath, execContent, execArgs, execEnv, execMode, execNames, execDest, defTimeout, ok := savedActionExecFields(matched)
 	if !ok {
 		http.Error(w, "saved action definition is invalid", http.StatusForbidden)
+		return
+	}
+	if !specActionAllowed(access, row, sub, matched) {
+		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 	execCommand, execArgs, aerr := resolveExecPayload(matched, execType, execCommand, execArgs, req.Args)
