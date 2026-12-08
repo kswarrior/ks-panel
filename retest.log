@@ -4,9 +4,9 @@
 [0;34m[INFO][0m Copying binaries from release/ ...
 [0;32m[OK][0m Test folder ready:
 total 78M
--rwxr-xr-x 1 runner runner  16M Dec  8 09:55 ksedge
--rwxr-xr-x 1 runner runner  62M Dec  8 09:55 kspanel
-drwxr-xr-x 3 runner runner 4.0K Dec  8 09:55 localnode
+-rwxr-xr-x 1 runner runner  16M Dec  8 10:59 ksedge
+-rwxr-xr-x 1 runner runner  62M Dec  8 10:59 kspanel
+drwxr-xr-x 3 runner runner 4.0K Dec  8 10:59 localnode
 → database     sqlite — /tmp/kspanel-retest/kspanel.db
 ✓ connected    sqlite ready
 → migrations   running
@@ -17,80 +17,59 @@ drwxr-xr-x 3 runner runner 4.0K Dec  8 09:55 localnode
 ✓ panel seed   ready
   next: ./kspanel launch --type sqlite
 → database     /tmp/kspanel-retest/kspanel.db
-✗ migrations   migration 094_instance_page_permissions_navigation.sql statement 1 failed: SQL logic error: duplicate column name: permissions (1)
-Error: run migrations: migration 094_instance_page_permissions_navigation.sql statement 1 failed: SQL logic error: duplicate column name: permissions (1)
-Usage:
-  kspanel create:user [flags]
-
-Flags:
-  -e, --email string      Email for the new account
-  -h, --help              help for create:user
-  -p, --password string   Password for the new account (min 8 chars)
-  -r, --role int          Role number: 1=Admin, 2=Moderator, 3=User
-  -u, --username string   Username for the new account
-
-Error: run migrations: migration 094_instance_page_permissions_navigation.sql statement 1 failed: SQL logic error: duplicate column name: permissions (1)
+✓ ready        schema + roles present
+→ username     kshosting
+→ email        kshosting@ksmail.com
+→ role         admin
+✓ user created id 1
 → database     /tmp/kspanel-retest/kspanel.db
-✗ migrations   migration 094_instance_page_permissions_navigation.sql statement 1 failed: SQL logic error: duplicate column name: permissions (1)
-Error: run migrations: migration 094_instance_page_permissions_navigation.sql statement 1 failed: SQL logic error: duplicate column name: permissions (1)
-Usage:
-  kspanel create:user [flags]
-
-Flags:
-  -e, --email string      Email for the new account
-  -h, --help              help for create:user
-  -p, --password string   Password for the new account (min 8 chars)
-  -r, --role int          Role number: 1=Admin, 2=Moderator, 3=User
-  -u, --username string   Username for the new account
-
-Error: run migrations: migration 094_instance_page_permissions_navigation.sql statement 1 failed: SQL logic error: duplicate column name: permissions (1)
+✓ ready        schema + roles present
+→ username     kswarrior
+→ email        kswarriorpro@gmail.com
+→ role         user
+✓ user created id 2
 → database     /tmp/kspanel-retest/kspanel.db
-✗ migrations   migration 094_instance_page_permissions_navigation.sql statement 1 failed: SQL logic error: duplicate column name: permissions (1)
-Error: run migrations: migration 094_instance_page_permissions_navigation.sql statement 1 failed: SQL logic error: duplicate column name: permissions (1)
-Usage:
-  kspanel import:template [name] [flags]
+✓ ready        schema present
+→ template     Minecraft (docker, eclipse-temurin:21-jre)
+✓ imported     id 1 (built-in "minecraft")
+✓ database     ready
+→ node         local-edge @ 127.0.0.1:4040 (id 1)
+→ download     ksedge already present, skipping
+→ config       localnode/ksedge/config.toml
+→ panel        started (pid 2534) on 127.0.0.1:8080
+✓ panel        ready at http://127.0.0.1:8080
+→ launch       started ksedge (pid 2543) on 127.0.0.1:4040
+✓ edge         up and reachable (name="local-edge", log=localnode/ksedge/ksedge.log)
 
-Flags:
-  -h, --help   help for import:template
-  -l, --list   List available built-in templates
-
-Error: run migrations: migration 094_instance_page_permissions_navigation.sql statement 1 failed: SQL logic error: duplicate column name: permissions (1)
-✗ setup:localnode migrations: migration 094_instance_page_permissions_navigation.sql statement 1 failed: SQL logic error: duplicate column name: permissions (1)
-Error: run migrations: migration 094_instance_page_permissions_navigation.sql statement 1 failed: SQL logic error: duplicate column name: permissions (1)
-Usage:
-  kspanel setup:localnode [flags]
-
-Flags:
-  -h, --help          help for setup:localnode
-  -n, --name string   Display name for the node row (default "local-edge")
-      --no-launch     Install + write config but do NOT start ksedge
-  -p, --port int      Edge listen port (127.0.0.1:<port>) (default 4040)
-
-Error: run migrations: migration 094_instance_page_permissions_navigation.sql statement 1 failed: SQL logic error: duplicate column name: permissions (1)
+node id:      1
+edge port:    4040
+binary:       localnode/ksedge/ksedge
+config:       localnode/ksedge/config.toml
+log:          localnode/ksedge/ksedge.log
+[0;34m[INFO][0m Stopping intermediate panel from setup:localnode before final launch...
+[0;34m[INFO][0m Stopping old kspanel (pid 2534)...
 
 [0;34m==>[0m Launching kspanel on port 8080 (background)...
-[0;31m[ERR][0m kspanel failed to start — last log lines:
-
- ██╗  ██╗███████╗    ██████╗  █████╗  ███╗   ██╗███████╗██╗
- ██║ ██╔╝██╔════╝    ██╔══██╗██╔══██╗████╗  ██║██╔════╝██║
+[0;32m[OK][0m kspanel running in background (PID 2575)
+[0;32m[OK][0m Logs:   /tmp/kspanel-retest/kspanel.log
+[0;32m[OK][0m Stop:   kill $(cat /tmp/kspanel-retest/kspanel.pid)
  █████╔╝ ███████╗    ██████╔╝███████║██╔██╗ ██║█████╗  ██║
  ██╔═██╗ ╚════██║    ██╔═══╝ ██╔══██║██║╚██╗██║██╔══╝  ██║
  ██║  ██╗███████║    ██║      ██║  ██║██║ ╚████║███████╗███████╗
  ╚═╝  ╚═╝╚══════╝    ╚═╝      ╚═╝  ╚═╝╚═╝  ╚═══╝╚══════╝╚══════╝
 → database     sqlite — /tmp/kspanel-retest/kspanel.db
-✗ paneld       prepare db: run migrations: migration 094_instance_page_permissions_navigation.sql statement 1 failed: SQL logic error: duplicate column name: permissions (1)
-Error: prepare db: run migrations: migration 094_instance_page_permissions_navigation.sql statement 1 failed: SQL logic error: duplicate column name: permissions (1)
-Usage:
-  kspanel launch [flags]
+✓ database     sqlite ready
+→ ui           embedded bundle
+✓ ui           served from api/handlers
 
-Flags:
-      --database string   Database name — paired with --url for postgres/mysql (defaults to kspanel)
-      --dsn string        Full database DSN (overrides --url); file path for sqlite, conn string for postgres/mysql
-  -h, --help              help for launch
-      --password string   Database password — paired with --url for postgres/mysql
-  -p, --port int          Port to listen on (default 5050)
-      --type string       Database engine: sqlite (default), postgres, mysql/mariadb — or "ddos" to start on a temporary port that is NOT saved as the last port
-      --url string        Database host:port (e.g. localhost:5432) — friendlier alternative to --dsn for postgres/mysql
-      --user string       Database username — paired with --url for postgres/mysql
+panel pid:    2575
+engine:       sqlite
+dsn:          /tmp/kspanel-retest/kspanel.db
+listen:       :8080
+open:         http://10.1.0.222:8080
+bind ifs:     10.1.0.222, 172.17.0.1
+go:           1.26.7
+goos:         linux/amd64
+cpus:         4
 
-Error: prepare db: run migrations: migration 094_instance_page_permissions_navigation.sql statement 1 failed: SQL logic error: duplicate column name: permissions (1)
+✓ panel ready  running
