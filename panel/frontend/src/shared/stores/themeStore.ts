@@ -12,6 +12,7 @@ import {
   deleteGlobalTheme as deleteGlobalThemeApi,
   fetchThemeSettings,
   saveThemeSettings,
+  resetThemeSettings as resetThemeSettingsApi,
   type StoredTheme,
 } from '@/features/themes/api/themes';
 import {
@@ -79,6 +80,15 @@ export function isSafeThemeMode(): boolean {
     return window.localStorage.getItem(SAFE_MODE_KEY) === '1';
   } catch {
     return false;
+  }
+}
+
+function readSafeModeReason(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return window.localStorage.getItem(`${SAFE_MODE_KEY}.reason`) || '';
+  } catch {
+    return '';
   }
 }
 
@@ -3004,16 +3014,29 @@ nav.overflow-x-auto, .ks-hscroll {
 // admin's GLOBAL assignment (server), then the built-in default. The theme
 // object is looked up across local themes first, then global themes, so the
 // id resolved from either assignment map finds its body.
+// resolveWithPools runs the SAME inheritance resolver the Studio uses so a
+// child theme actually inherits its parent's tokens for the live app. Before
+// this, the store returned the raw (sparse) child spec, so a theme that only
+// overrode a card colour rendered with DEFAULT for every other section.
+function resolveWithPools(theme: Theme, s: { themes: Theme[]; globalThemes: Theme[] }): Theme {
+  if (!theme.parent_id) return theme;
+  try {
+    return resolveThemeInheritance(theme, { local: s.themes, global: s.globalThemes }).theme;
+  } catch {
+    return theme;
+  }
+}
+
 function resolveThemeFromStore(s: ThemeState, pathname: string): Theme {
   const localTid = resolveThemeIdByRoute(pathname, s.assignments);
   if (localTid && localTid !== 'default') {
     const t = s.themes.find((x) => x.id === localTid);
-    if (t) return t;
+    if (t) return resolveWithPools(t, s);
   }
   const globalTid = resolveThemeIdByRoute(pathname, s.globalAssignments);
   if (globalTid && globalTid !== 'default') {
     const t = s.globalThemes.find((x) => x.id === globalTid);
-    if (t) return t;
+    if (t) return resolveWithPools(t, s);
   }
   return DEFAULT_THEME;
 }
@@ -3306,12 +3329,12 @@ function resolveThemeForInitial(pathname: string, s: {
   const localTid = resolveThemeIdByRoute(pathname, s.assignments);
   if (localTid && localTid !== 'default') {
     const t = s.themes.find((x) => x.id === localTid);
-    if (t) return t;
+    if (t) return resolveWithPools(t, s);
   }
   const globalTid = resolveThemeIdByRoute(pathname, s.globalAssignments);
   if (globalTid && globalTid !== 'default') {
     const t = s.globalThemes.find((x) => x.id === globalTid);
-    if (t) return t;
+    if (t) return resolveWithPools(t, s);
   }
   return DEFAULT_THEME;
 }
@@ -3319,6 +3342,18 @@ function resolveThemeForInitial(pathname: string, s: {
 function persistFrom(get: () => ThemeState): void {
   const s = get();
   persist({ themes: s.themes, assignments: s.assignments });
+}
+
+// sparseForSave stores only the fields a child theme actually overrides,
+// preserving the source-of-truth parent for future edits. A detached theme
+// is stored in full.
+function sparseForSave(theme: Theme, s: { themes: Theme[]; globalThemes: Theme[] }): Theme {
+  if (!theme.parent_id) return theme;
+  try {
+    return buildSparseTheme(theme, { local: s.themes, global: s.globalThemes });
+  } catch {
+    return theme;
+  }
 }
 
 export const useThemeStore = create<ThemeState>((set, get) => ({
@@ -3332,6 +3367,12 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   globalThemes: BOOTSTRAP_GLOBAL.themes,
   globalAssignments: BOOTSTRAP_GLOBAL.assignments,
   globalLoaded: BOOTSTRAP_GLOBAL.themes.length > 0,
+  themeSettings: { ...localThemeSettings },
+  settingsLoaded: false,
+  schemePreference: loadSchemePreference(),
+  previewScheme: null,
+  safeMode: isSafeThemeMode(),
+  safeModeReason: readSafeModeReason(),
   draft: null,
 
   load: () => {
@@ -3342,7 +3383,103 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     // GLOBAL assignment covers this route; globalThemes are preserved by
     // the set() above and loadGlobal() refreshes them right after.
     if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
+    void get().loadSettings();
   },
+
+  loadSettings: async () => {
+    try {
+      const server = await fetchThemeSettings();
+      const merged: Record<string, Record<string, ThemeSettingValue>> = { ...server };
+      // Local themes keep their values in localStorage; the server never
+      // knows those ids. Merge them over any same-id server rows so a local
+      // theme that shadows a global one still uses the local values.
+      for (const [id, values] of Object.entries(localThemeSettings)) {
+        merged[id] = { ...(merged[id] || {}), ...values };
+      }
+      set({ themeSettings: merged, settingsLoaded: true });
+      if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
+    } catch {
+      // Offline / logged out: local values remain authoritative. A later
+      // successful loadGlobal() retries this.
+    }
+  },
+
+  setThemeSetting: async (themeId, key, value) => {
+    const s = get();
+    const resolved = s.resolveThemeById(themeId);
+    const current = s.settingsFor(themeId);
+    const candidate = { ...current, [key]: value };
+    const clean = resolved ? sanitizeThemeSettings(resolved, candidate).values : candidate;
+    const next = { ...s.themeSettings, [themeId]: clean };
+    set({ themeSettings: next });
+    const serverTheme = s.globalThemes.some((t) => t.id === themeId) && !s.themes.some((t) => t.id === themeId);
+    if (!serverTheme) {
+      localThemeSettings[themeId] = clean;
+      writeLocalThemeSettings();
+      if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
+      return;
+    }
+    if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
+    try {
+      const saved = await saveThemeSettings(themeId, clean);
+      set({ themeSettings: { ...get().themeSettings, [themeId]: saved.settings } });
+      if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
+    } catch {
+      // Keep the optimistic value on a transient failure; the next load
+      // reconciles with the server. No destructive revert (the panel would
+      // appear to ignore the user's click).
+    }
+  },
+
+  resetThemeSettings: async (themeId) => {
+    const s = get();
+    delete localThemeSettings[themeId];
+    writeLocalThemeSettings();
+    const next = { ...s.themeSettings };
+    delete next[themeId];
+    set({ themeSettings: next });
+    if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
+    if (s.globalThemes.some((t) => t.id === themeId)) {
+      try {
+        await resetThemeSettingsApi(themeId);
+      } catch {
+        // Best-effort: the user's next save retries.
+      }
+    }
+  },
+
+  setSchemePreference: (v) => {
+    persistSchemePreference(v);
+    set({ schemePreference: v });
+    if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
+  },
+
+  setPreviewScheme: (v) => {
+    set({ previewScheme: v });
+    if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
+  },
+
+  enableSafeMode: (reason) => {
+    setSafeModeFlag(true, reason);
+    set({ safeMode: true, safeModeReason: (reason || '').slice(0, 300) });
+    if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
+  },
+
+  disableSafeMode: () => {
+    setSafeModeFlag(false);
+    set({ safeMode: false, safeModeReason: '' });
+    if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
+  },
+
+  resolveTheme: (theme) => resolveWithPools(theme, get()),
+
+  resolveThemeById: (id) => {
+    const s = get();
+    const t = s.themes.find((x) => x.id === id) || s.globalThemes.find((x) => x.id === id);
+    return t ? resolveWithPools(t, s) : null;
+  },
+
+  settingsFor: (themeId) => get().themeSettings[themeId] || localThemeSettings[themeId] || {},
 
   // Fetch the admin-managed GLOBAL theme store and fold it into the resolver.
   // On success the merged resolver (local > global > default) can paint any
@@ -3385,6 +3522,7 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
       }
       set({ globalThemes, globalAssignments, globalLoaded: true });
       if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
+      void get().loadSettings();
     } catch {
       // Offline / not-yet-logged-in / 403: keep local-only resolution. The
       // next successful loadGlobal (e.g. after login) will populate it.
@@ -3405,7 +3543,13 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
 
   applyForRoute: (pathname) => {
     const stripped = stripPanelBase(pathname);
-    applyTheme(resolveThemeFromStore(get(), stripped), { pathname: stripped });
+    const s = get();
+    const theme = resolveThemeFromStore(s, stripped);
+    applyTheme(theme, {
+      pathname: stripped,
+      scheme: s.previewScheme || s.schemePreference,
+      settings: s.settingsFor(theme.id),
+    });
   },
 
   assignTheme: (themeId, scope) => {
@@ -3514,12 +3658,13 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   // resolver + Themes page paint the canonical server state.
 
   createGlobalTheme: async (theme) => {
+    const stored = sparseForSave(theme, get());
     const saved = await createGlobalThemeApi({
-      id: theme.id,
-      name: theme.name,
-      description: theme.description,
-      builtin: theme.builtin,
-      spec: theme,
+      id: stored.id,
+      name: stored.name,
+      description: stored.description,
+      builtin: stored.builtin,
+      spec: stored,
     });
     const t: Theme = { ...theme, id: saved.id, name: saved.name, description: saved.description, builtin: saved.builtin };
     set({ globalThemes: [...get().globalThemes.filter((x) => x.id !== t.id), t] });
@@ -3531,12 +3676,13 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     const existing = get().globalThemes.find((x) => x.id === id);
     if (!existing) throw new Error('theme not found');
     const merged: Theme = { ...existing, ...patch, id, updated_at: new Date().toISOString() };
+    const stored = sparseForSave(merged, get());
     const saved = await updateGlobalThemeApi(id, {
       id,
-      name: merged.name,
-      description: merged.description,
-      builtin: merged.builtin,
-      spec: merged,
+      name: stored.name,
+      description: stored.description,
+      builtin: stored.builtin,
+      spec: stored,
     });
     const t: Theme = { ...merged, id: saved.id, name: saved.name, description: saved.description, builtin: saved.builtin, updated_at: saved.updated_at };
     set({ globalThemes: get().globalThemes.map((x) => (x.id === id ? t : x)) });
@@ -3608,13 +3754,14 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     if (!d) return get().active();
     const now = new Date().toISOString();
     let saved: Theme;
+    const pools = get();
     if (asNew || !d.id) {
       const id = d.id || 'theme-' + Date.now().toString(36);
       saved = { ...d, id, created_at: now, updated_at: now, builtin: false };
-      get().createTheme(saved);
+      get().createTheme(sparseForSave(saved, pools));
     } else {
       saved = { ...d, updated_at: now };
-      get().updateTheme(d.id, saved);
+      get().updateTheme(d.id, sparseForSave(saved, pools));
     }
     set({ draft: null });
     // Saving a theme no longer auto-activates it globally — assignment is
