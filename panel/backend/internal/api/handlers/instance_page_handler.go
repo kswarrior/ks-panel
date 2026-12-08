@@ -76,18 +76,18 @@ type instancePageDTO struct {
 	// Studio's Components tab: {"name","type","description","content"}.
 	// Page content references them with {{component:name}}. "" == none.
 	Components string `json:"components"`
-  // Configure is a JSON array of page-level env-style var definitions
-  // ({name,label,description,default,required,rule,display,options,…})
-  // authored in the Studio's Configure tab (like the template editor's
-  // Env Variables). "" == none.
-  Configure string `json:"configure"`
-  // Permissions is a JSON array of instance-scoped permission keys allowed to
-  // view this page (objects {key,label?,description?} or plain strings).
-  // "" == any instance member. Migration 094.
-  Permissions string `json:"permissions"`
-  // Navigation is a JSON object {visible_if: string[], hidden: bool} controlling
-  // sidebar visibility. "" == visible to every caller who may view the page.
-  Navigation string `json:"navigation"`
+	// Configure is a JSON array of page-level env-style var definitions
+	// ({name,label,description,default,required,rule,display,options,…})
+	// authored in the Studio's Configure tab (like the template editor's
+	// Env Variables). "" == none.
+	Configure string `json:"configure"`
+	// Permissions is a JSON array of instance-scoped permission keys allowed to
+	// view this page (objects {key,label?,description?} or plain strings).
+	// "" == any instance member. Migration 094.
+	Permissions string `json:"permissions"`
+	// Navigation is a JSON object {visible_if: string[], hidden: bool} controlling
+	// sidebar visibility. "" == visible to every caller who may view the page.
+	Navigation string `json:"navigation"`
 }
 
 // validInstancePageKinds lists the page kinds a stored row may carry. The
@@ -1105,8 +1105,8 @@ func normalizePageSource(s string) string {
 // instancePagePermission mirrors one entry of the persisted permissions JSON:
 // a plain key string or an object {key, label?, description?}.
 type instancePagePermission struct {
-	Key        string `json:"key"`
-	Label      string `json:"label,omitempty"`
+	Key         string `json:"key"`
+	Label       string `json:"label,omitempty"`
 	Description string `json:"description,omitempty"`
 }
 
@@ -1136,25 +1136,25 @@ func normalizePagePermissions(s string) (string, error) {
 			if seen[key] {
 				return "", newErrString("duplicate permission key: " + key)
 			}
-		if !isInstancePermissionKey(key) {
-			return "", newErrString("unknown instance permission key: " + key)
+			if !isInstancePermissionKey(key) {
+				return "", newErrString("unknown instance permission key: " + key)
+			}
+			seen[key] = true
+			out = append(out, instancePagePermission{Key: key})
+			continue
 		}
-		seen[key] = true
-		out = append(out, instancePagePermission{Key: key})
-		continue
-	}
 		var p instancePagePermission
 		if err := json.Unmarshal(r, &p); err != nil {
 			return "", newErrString("each permission must be a string or {key,label?,description?} object")
 		}
-	p.Key = strings.TrimSpace(p.Key)
-	if p.Key == "" {
-		return "", newErrString("permission object requires a non-empty key")
-	}
-	if !isInstancePermissionKey(p.Key) {
-		return "", newErrString("unknown instance permission key: " + p.Key)
-	}
-	if seen[p.Key] {
+		p.Key = strings.TrimSpace(p.Key)
+		if p.Key == "" {
+			return "", newErrString("permission object requires a non-empty key")
+		}
+		if !isInstancePermissionKey(p.Key) {
+			return "", newErrString("unknown instance permission key: " + p.Key)
+		}
+		if seen[p.Key] {
 			return "", newErrString("duplicate permission key: " + p.Key)
 		}
 		seen[p.Key] = true
@@ -3577,15 +3577,15 @@ type ImportInstancePageRequest struct {
 	Actions   string `json:"actions"`
 	// Components is a JSON array of reusable UI blocks.
 	Components string `json:"components"`
-  // Configure is a JSON array of page-level env-style var definitions.
-  Configure string `json:"configure"`
-  // Permissions / Navigation accept either the persisted JSON string or the
-  // native YAML array/object; UnmarshalJSON normalises both to JSON text.
-  Permissions string `json:"permissions"`
-  Navigation  string `json:"navigation"`
-  // SubPages is the persisted JSON-array form (API shape). Library JSON
-  // files usually carry the typed `pages` array instead.
-  SubPages string `json:"sub_pages"`
+	// Configure is a JSON array of page-level env-style var definitions.
+	Configure string `json:"configure"`
+	// Permissions / Navigation accept either the persisted JSON string or the
+	// native YAML array/object; UnmarshalJSON normalises both to JSON text.
+	Permissions string `json:"permissions"`
+	Navigation  string `json:"navigation"`
+	// SubPages is the persisted JSON-array form (API shape). Library JSON
+	// files usually carry the typed `pages` array instead.
+	SubPages string `json:"sub_pages"`
 	// Pages carries the human-facing multi-page definitions (library JSON
 	// files use this shape). Encoded into SubPages on import.
 	Pages []instancePageSubPage `json:"pages"`
@@ -4991,8 +4991,8 @@ func ResyncMarketplacePagesHandler(w http.ResponseWriter, r *http.Request) {
 			SubPages:        pageReq.subPagesJSON(),
 			Components:      pageReq.Components,
 			Configure:       pageReq.configureJSON(),
-		Permissions:     pageReq.Permissions,
-		Navigation:      pageReq.Navigation,
+			Permissions:     pageReq.Permissions,
+			Navigation:      pageReq.Navigation,
 		}
 		dto, verr := validateInstancePage(dto)
 		if verr != nil {
@@ -5025,8 +5025,8 @@ func ResyncMarketplacePagesHandler(w http.ResponseWriter, r *http.Request) {
 			SubPages:        dto.SubPages,
 			Components:      dto.Components,
 			Configure:       dto.Configure,
-		Permissions:     dto.Permissions,
-		Navigation:      dto.Navigation,
+			Permissions:     dto.Permissions,
+			Navigation:      dto.Navigation,
 			Source:          pageSourceMarket,
 			MarketID:        p.MarketID,
 			MarketVersion:   catalog.Version,
