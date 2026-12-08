@@ -2530,8 +2530,8 @@ func ExecutePageActionHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	uid, _ := UserIDFromContext(r)
-	access, aerr := resolveInstanceAccess(con, instance, uid)
-	if aerr != nil || !access.Allowed {
+	access, accessErr := resolveInstanceAccess(con, instance, uid)
+	if accessErr != nil || !access.Allowed {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -3290,8 +3290,8 @@ func ExecuteModulePageActionHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	uid, _ := UserIDFromContext(r)
-	access, aerr := resolveInstanceAccess(con, instance, uid)
-	if aerr != nil || !access.Allowed {
+	access, accessErr := resolveInstanceAccess(con, instance, uid)
+	if accessErr != nil || !access.Allowed {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
