@@ -27,6 +27,10 @@ func newDatabaseProvisioningTestDB(t *testing.T) *sql.DB {
 	if err := kdb.RunMigrations(dialect, con); err != nil {
 		t.Fatalf("migrations: %v", err)
 	}
+	if _, err := con.Exec(`INSERT INTO nodes (id, name, address, token_hash, token_prefix) VALUES
+		(1, 'edge-local', '127.0.0.1:8443', 'hash', 'prefix')`); err != nil {
+		t.Fatalf("seed node: %v", err)
+	}
 	if _, err := con.Exec(`INSERT INTO instances (id, node_id, name, kind, status, config) VALUES
 		(10, 1, 'survival', 'docker', 'running', '{}'),
 		(11, 1, 'creative', 'docker', 'running', '{}')`); err != nil {
@@ -118,7 +122,10 @@ func TestManagedProvisioningLifecycleAndCapacity(t *testing.T) {
 	if _, err := provRepo.CreateManaged(11, input, host.ID, "ks10_game_data", "ks10_game_data"); !errors.Is(err, ErrRemoteNameTaken) {
 		t.Fatalf("duplicate remote name err = %v", err)
 	}
-	if _, err := provRepo.CreateManaged(11, InstanceDatabaseInput{Name: "other", Engine: "postgres", Host: host.Host, Port: host.Port, Password: "db-secret-pass"}, host.ID, "ks11_other", "ks11_other"); !errors.Is(err, ErrHostAtCapacity) {
+	if _, err := provRepo.CreateManaged(11, InstanceDatabaseInput{Name: "other", Engine: "postgres", Host: host.Host, Port: host.Port, Password: "db-secret-pass"}, host.ID, "ks11_other", "ks11_other"); err != nil {
+		t.Fatalf("second allocation: %v", err)
+	}
+	if _, err := provRepo.CreateManaged(11, InstanceDatabaseInput{Name: "third", Engine: "postgres", Host: host.Host, Port: host.Port, Password: "db-secret-pass"}, host.ID, "ks11_third", "ks11_third"); !errors.Is(err, ErrHostAtCapacity) {
 		t.Fatalf("capacity err = %v", err)
 	}
 	if err := hostRepo.Delete(host.ID); err == nil {
