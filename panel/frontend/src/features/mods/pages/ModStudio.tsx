@@ -826,12 +826,13 @@ const SlotsEditor: React.FC<{
         <code className="text-gray-300">name</code> picks the location (e.g.{' '}
         <code className="text-gray-300">instance.detail.tabs</code>);{' '}
         <code className="text-gray-300">component</code> is the export name in the mod's bundle;
-        <code className="text-gray-300">props</code> is forwarded to the rendered component verbatim.
+        <code className="text-gray-300">props</code> is forwarded to the rendered component verbatim;
+        <code className="text-gray-300">order</code> sets the cross-mod render priority (lower first).
         Use <code className="text-gray-300">mod.screen</code> for a full-screen admin page served at{' '}
         <code className="text-gray-300">/mods/view/&lt;slug&gt;</code> — add{' '}
         <code className="text-gray-300">props.title</code> for its Sidebar entry under "Mods"
         (plus optional <code className="text-gray-300">icon</code>,{' '}
-        <code className="text-gray-300">nav: false</code> to hide it,{' '}
+        <code className="text-gray-300">nav: false</code> to hide it, and slot{' '}
         <code className="text-gray-300">order</code> to sort).
       </p>
       {(draft.slots.length === 0 ? [EMPTY_SLOT] : draft.slots).map((s, idx) => {
@@ -850,7 +851,7 @@ const SlotsEditor: React.FC<{
         };
         return (
         <div key={idx} className="ks-card ks-form-card p-3 rounded-lg space-y-2">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <TextField
               label="Slot name (layout location)"
               value={s.name}
@@ -863,6 +864,16 @@ const SlotsEditor: React.FC<{
               value={s.component}
               onChange={(v) => editSlot({ component: v })}
               placeholder="MyTab"
+              mono
+            />
+            <TextField
+              label="Order (lower renders first)"
+              value={s.order === undefined || s.order === 0 ? '' : String(s.order)}
+              onChange={(v) => {
+                const n = Number.parseInt(v, 10);
+                editSlot({ order: Number.isFinite(n) ? n : 0 });
+              }}
+              placeholder="0"
               mono
             />
           </div>
