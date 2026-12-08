@@ -148,11 +148,36 @@ export function normaliseTheme(raw: any, opts?: { sparse?: boolean }): Theme {
     updated_at: raw?.updated_at ?? '',
   };
   if (opts?.sparse) {
-    // Child themes: keep only what the author actually stored. The resolver
-    // merges this over the resolved parent.
-    if (isPlainObject(raw?.customCSS)) base.customCSS = migrateCustomCSS(raw.customCSS);
-    if (isPlainObject(raw?.scroll)) base.scroll = migrateScroll(raw.scroll);
-    return base as Theme;
+    // Child themes: keep ONLY the sections/fields the author actually stored;
+    // the resolver merges these over the resolved parent. Crucial: do not
+    // spread DEFAULT_THEME here. A missing section must stay missing so the
+    // parent's value survives inheritance; filling it from DEFAULT would make
+    // every sparse child override its whole parent with the built-in theme.
+    const out: any = {
+      ...(isPlainObject(raw) ? raw : {}),
+      id: raw?.id ?? 'default',
+      name: raw?.name ?? DEFAULT_THEME.name,
+      description: raw?.description ?? '',
+      builtin: !!raw?.builtin,
+      created_at: raw?.created_at ?? '',
+      updated_at: raw?.updated_at ?? '',
+    };
+    if (isPlainObject(raw?.customCSS)) {
+      // Preserve partial customCSS too: a child that only scopes CSS must
+      // still inherit the parent's global CSS.
+      const css: any = {};
+      if (typeof raw.customCSS.global === 'string') css.global = raw.customCSS.global;
+      if (isPlainObject(raw.customCSS.scopes)) {
+        const scopes: Record<string, string> = {};
+        for (const [scope, value] of Object.entries(raw.customCSS.scopes)) {
+          if (scope && typeof value === 'string') scopes[scope] = value;
+        }
+        css.scopes = scopes;
+      }
+      out.customCSS = css;
+    }
+    if (isPlainObject(raw?.scroll)) out.scroll = raw.scroll;
+    return out as Theme;
   }
   const card = sectionBackfill(raw?.card, DEFAULT_THEME.card);
   if (raw?.card?.gap != null && raw.card.gap_h == null && raw.card.gap_v == null) {
@@ -228,7 +253,7 @@ export function resolveThemeInheritance(raw: Theme, pools: ThemePools): Resolved
       chain.push(theme.id);
       return normaliseTheme(theme);
     }
-    if (seen.has(theme.id) || depth >= MAX_INHERITANCE_DEPTH) {
+    if (seen.has(theme.id) || depth > MAX_INHERITANCE_DEPTH) {
       warnings.push({
         level: 'error',
         path: 'parent_id',
@@ -738,23 +763,39 @@ export function validateTheme(theme: Theme, opts: ValidateThemeOptions = {}): Th
     issues.push({ level: 'error', path: 'parent_id', message: 'A theme cannot inherit from itself' });
   }
 
+  const walkTokenValues = (value: unknown, path: string) => {
+    if (value === undefined || value === null || typeof value === 'boolean') return;
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) issues.push({ level: 'error', path, message: 'Number must be finite' });
+      else if (Math.abs(value) > 1_000_000) issues.push({ level: 'error', path, message: 'Number is out of range' });
+      return;
+    }
+    if (typeof value === 'string') {
+      if (value.length > 20_000) issues.push({ level: 'error', path, message: 'String is too long' });
+      const field = path.split('.').pop() || '';
+      if ((field === 'url' || field.endsWith('_url') || ['image_url', 'video_url', 'bg_image', 'bg_video', 'poster', 'preview_image'].includes(field))
+        && value && !isSafeThemeURL(value)) {
+        issues.push({ level: 'error', path, message: 'URL must be http(s), data:image/video, blob: or root-relative' });
+      }
+      return;
+    }
+    if (Array.isArray(value)) {
+      value.forEach((item, i) => walkTokenValues(item, `${path}[${i}]`));
+      return;
+    }
+    if (isPlainObject(value)) {
+      for (const [k, v] of Object.entries(value)) walkTokenValues(v, `${path}.${k}`);
+      return;
+    }
+    issues.push({ level: 'error', path, message: 'Unsupported token value type' });
+  };
   for (const key of THEME_SECTION_KEYS) {
     const section = (theme as any)[key];
     if (!isPlainObject(section)) {
       issues.push({ level: 'error', path: key, message: `Section "${key}" must be an object` });
       continue;
     }
-    for (const [field, value] of Object.entries(section)) {
-      const path = `${key}.${field}`;
-      if (typeof value === 'number') {
-        if (!Number.isFinite(value)) issues.push({ level: 'error', path, message: 'Number must be finite' });
-        else if (Math.abs(value) > 1_000_000) issues.push({ level: 'error', path, message: 'Number is out of range' });
-      } else if (typeof value === 'string') {
-        if (value.length > 20_000) issues.push({ level: 'error', path, message: 'String is too long' });
-      } else if (value !== undefined && value !== null && typeof value !== 'boolean') {
-        issues.push({ level: 'error', path, message: 'Unsupported token value type' });
-      }
-    }
+    walkTokenValues(section, key);
   }
 
   const bg = theme.background;
@@ -777,6 +818,9 @@ export function validateTheme(theme: Theme, opts: ValidateThemeOptions = {}): Th
     issues.push({ ...issue, path: 'customCSS.global' });
   }
   for (const [scope, css] of Object.entries(theme.customCSS?.scopes || {})) {
+    if (!/^(area|page):[A-Za-z0-9._-]{1,120}$/.test(scope)) {
+      issues.push({ level: 'error', path: `customCSS.scopes.${scope}`, message: 'Invalid custom CSS scope' });
+    }
     for (const issue of validateCustomCSS(css)) issues.push({ ...issue, path: `customCSS.scopes.${scope}` });
   }
 
@@ -826,10 +870,14 @@ export function validateTheme(theme: Theme, opts: ValidateThemeOptions = {}): Th
         seen.add(def.key);
         if (!['text', 'color', 'number', 'boolean', 'select', 'range'].includes(def.type)) {
           issues.push({ level: 'error', path, message: `Unknown setting type "${def.type}"` });
+        } else if (def.type === 'boolean') {
+          if (typeof def.default !== 'boolean') issues.push({ level: 'error', path, message: 'Boolean setting default must be true/false' });
+        } else if (def.type === 'text' || def.type === 'color') {
+          if (typeof def.default !== 'string') issues.push({ level: 'error', path, message: 'Text/colour setting default must be a string' });
         }
         if (def.type === 'select') {
-          if (!Array.isArray(def.options) || def.options.length === 0 || def.options.some((o: any) => !o || typeof o.value !== 'string')) {
-            issues.push({ level: 'error', path, message: 'Select settings need at least one {label, value} option' });
+          if (!Array.isArray(def.options) || def.options.length === 0 || def.options.some((o: any) => !o || typeof o.value !== 'string' || !o.value || o.value.length > 256)) {
+            issues.push({ level: 'error', path, message: 'Select settings need at least one {label, value} option with a non-empty value (max 256 chars)' });
           } else if (!def.options.some((o: any) => o.value === def.default)) {
             issues.push({ level: 'warning', path, message: 'Select default is not one of its options' });
           }
@@ -838,6 +886,8 @@ export function validateTheme(theme: Theme, opts: ValidateThemeOptions = {}): Th
           if (typeof def.default !== 'number' || !Number.isFinite(def.default)) {
             issues.push({ level: 'error', path, message: 'Numeric setting default must be a finite number' });
           }
+          if (def.min != null && (!Number.isFinite(def.min))) issues.push({ level: 'error', path, message: 'min must be a finite number' });
+          if (def.max != null && (!Number.isFinite(def.max))) issues.push({ level: 'error', path, message: 'max must be a finite number' });
           if (def.min != null && def.max != null && def.min > def.max) {
             issues.push({ level: 'error', path, message: 'min must be <= max' });
           }
