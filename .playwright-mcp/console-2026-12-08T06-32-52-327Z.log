@@ -743,3 +743,16 @@
 [ 1879508ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/notifications/unread-count:1
 [ 1884158ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:8099/api/notifications/stream' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/assets/index-DBnymh4Q.js:1783
 [ 1884159ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/notifications/unread-count:1
+[ 1890439ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system:1
+[ 1890439ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system/update-windows:1
+[ 1890439ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system/update-auto:1
+[ 1890439ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system/update-check:1
+[ 1894159ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:8099/api/notifications/stream' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/assets/index-DBnymh4Q.js:1783
+[ 1894160ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/notifications/unread-count:1
+[ 1899508ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/notifications/unread-count:1
+[ 1904160ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:8099/api/notifications/stream' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/assets/index-DBnymh4Q.js:1783
+[ 1904162ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/notifications/unread-count:1
+[ 1905439ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system:1
+[ 1905439ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system/update-windows:1
+[ 1905439ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system/update-auto:1
+[ 1905440ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system/update-check:1
