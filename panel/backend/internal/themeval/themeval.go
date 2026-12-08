@@ -847,19 +847,17 @@ func ParsePackage(raw []byte) ([]byte, error) {
 	if len(candidates) == 0 {
 		return nil, fmt.Errorf("package contains no theme.json/theme.toml/manifest.json/manifest.toml")
 	}
-	// Prefer a manifest at the package root, then the conventional nested
-	// theme.json, then any single candidate. More than one root-level
-	// candidate is ambiguous and rejected.
+	// Prefer a manifest at the package root. More than one root-level
+	// manifest is ambiguous and rejected.
 	var preferred *candidate
 	for i := range candidates {
-		dir := path.Dir(candidates[i].name)
-		base := strings.ToLower(path.Base(candidates[i].name))
-		if dir == "." && (base == "theme.json" || base == "theme.toml") {
-			if preferred != nil {
-				return nil, fmt.Errorf("package contains multiple top-level theme manifests")
-			}
-			preferred = &candidates[i]
+		if path.Dir(candidates[i].name) != "." {
+			continue
 		}
+		if preferred != nil {
+			return nil, fmt.Errorf("package contains multiple top-level theme manifests")
+		}
+		preferred = &candidates[i]
 	}
 	if preferred == nil {
 		for i := range candidates {
