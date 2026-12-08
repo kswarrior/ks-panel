@@ -577,6 +577,13 @@ func handleThemeFileUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "manifest file too large (max 8 MiB)", http.StatusRequestEntityTooLarge)
 		return
 	}
+	if themeval.IsZip(rawManifest) {
+		rawManifest, err = themeval.ParsePackage(rawManifest)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
 
 	var manifest map[string]any
 	manifest, err = decodeThemeManifest(rawManifest)
@@ -610,6 +617,10 @@ func handleThemeFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer closeFn()
+	if v := validateStoredTheme(repo, id, name, specBytes); !v.Valid() {
+		writeThemeValidationFailure(w, v)
+		return
+	}
 	t, err := repo.CreateTheme(repository.UpsertThemeInput{
 		ID:          id,
 		Name:        name,
@@ -657,6 +668,13 @@ func InstallThemeFromURLHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "fetch failed", http.StatusBadGateway)
 		return
 	}
+	if themeval.IsZip(rawManifest) {
+		rawManifest, ferr = themeval.ParsePackage(rawManifest)
+		if ferr != nil {
+			http.Error(w, "package from URL: "+ferr.Error(), http.StatusBadRequest)
+			return
+		}
+	}
 
 	var manifest map[string]any
 	manifest, ferr = decodeThemeManifest(rawManifest)
@@ -690,6 +708,10 @@ func InstallThemeFromURLHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer closeFn()
+	if v := validateStoredTheme(repo, id, name, specBytes); !v.Valid() {
+		writeThemeValidationFailure(w, v)
+		return
+	}
 	t, err := repo.CreateTheme(repository.UpsertThemeInput{
 		ID:          id,
 		Name:        name,
@@ -730,6 +752,9 @@ func fetchThemeManifestFromURL(ctx context.Context, raw string) ([]byte, error) 
 	}
 	if u.Host == "" {
 		return nil, &themeAllowedURLError{http.StatusBadRequest, "URL is missing a host"}
+	}
+	if u.User != nil {
+		return nil, &themeAllowedURLError{http.StatusBadRequest, "URL must not contain credentials"}
 	}
 	host := u.Hostname()
 	if host == "" {
@@ -776,7 +801,29 @@ func fetchThemeManifestFromURL(ctx context.Context, raw string) ([]byte, error) 
 	}
 	defer transport.CloseIdleConnections()
 
-	client := &http.Client{Transport: transport, Timeout: themeURLFetchTimeout}
+	// Redirects are limited to the SAME host we vetted above. Without this a
+	// public URL could 302 to http://169.254.169.254/ (or any other private
+	// target) and the pinned DialContext would happily resolve the NEW host
+	// name. The pinned dialer only guarantees the IPs of the original host.
+	client := &http.Client{
+		Transport: transport,
+		Timeout:   themeURLFetchTimeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 3 {
+				return fmt.Errorf("stopped after 3 redirects")
+			}
+			if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
+				return fmt.Errorf("redirect to unsupported scheme %q", req.URL.Scheme)
+			}
+			if req.URL.User != nil {
+				return fmt.Errorf("redirect URL contains credentials")
+			}
+			if !strings.EqualFold(req.URL.Hostname(), host) {
+				return fmt.Errorf("redirect to different host %q is not allowed", req.URL.Hostname())
+			}
+			return nil
+		},
+	}
 	req, err := http.NewRequestWithContext(dialCtx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, &themeAllowedURLError{http.StatusBadRequest, "invalid URL: " + err.Error()}
@@ -933,15 +980,15 @@ func RollbackThemeHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "theme revision not found", http.StatusNotFound)
 		return
 	}
-	// Snapshot the pre-rollback row so the rollback itself stays reversible.
-	if next, nerr := repo.NextRevision(id); nerr == nil {
-		if _, rerr := repo.CreateRevision(id, next, cur.Name, cur.Description, cur.Spec, editor); rerr != nil {
-			log.Println("RollbackTheme revision snapshot error:", rerr)
-		}
-	} else {
-		log.Println("RollbackTheme next-rev error:", nerr)
+	// A revision may predate stricter validation. Refuse to restore a spec
+	// that would be rejected today instead of writing it back to the live row.
+	if v := validateStoredTheme(repo, id, target.Name, target.Spec); !v.Valid() {
+		writeThemeValidationFailure(w, v)
+		return
 	}
-	t, uerr := repo.UpdateTheme(id, target.Name, target.Description, target.Spec)
+	// Atomic snapshot + overwrite: the pre-rollback row stays reversible and
+	// a concurrent save cannot drop the audit entry.
+	t, uerr := repo.UpdateThemeWithRevision(id, target.Name, target.Description, target.Spec, editor)
 	if uerr != nil {
 		log.Println("RollbackTheme error:", uerr)
 		http.Error(w, "theme not found", http.StatusNotFound)
@@ -1148,6 +1195,10 @@ func InstallThemeFromMarketHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer closeFn()
+	if v := validateStoredTheme(repo, id, name, spec); !v.Valid() {
+		writeThemeValidationFailure(w, v)
+		return
+	}
 	t, cerr := repo.CreateTheme(repository.UpsertThemeInput{
 		ID:          id,
 		Name:        name,
