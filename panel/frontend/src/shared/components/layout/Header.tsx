@@ -257,6 +257,11 @@ const Header: React.FC<HeaderProps> = ({
   const assignments = useThemeStore((s) => s.assignments);
   const assignTheme = useThemeStore((s) => s.assignTheme);
   const resolveThemeForRoute = useThemeStore((s) => s.resolveThemeForRoute);
+  const schemePreference = useThemeStore((s) => s.schemePreference);
+  const setSchemePreference = useThemeStore((s) => s.setSchemePreference);
+  const safeMode = useThemeStore((s) => s.safeMode);
+  const enableSafeMode = useThemeStore((s) => s.enableSafeMode);
+  const disableSafeMode = useThemeStore((s) => s.disableSafeMode);
 
   // Header loading-bar theme — resolved for the CURRENT route so the bar
   // repaints on navigation (same resolver RouteThemeSync uses to paint the
@@ -335,6 +340,24 @@ const Header: React.FC<HeaderProps> = ({
       checked: t.id === activeThemeId,
       hint: t.id === 'default' ? 'Built-in baseline theme' : undefined,
     }));
+    themeChildren.push(
+      { kind: 'separator', key: 'theme-scheme-sep' },
+      ...[
+        { key: 'scheme-light', label: 'Light scheme' },
+        { key: 'scheme-dark', label: 'Dark scheme' },
+        { key: 'scheme-system', label: 'Follow system scheme' },
+      ].map((row) => ({
+        kind: 'checkbox' as const,
+        key: row.key,
+        label: row.label,
+        checked: schemePreference === row.key.slice('scheme-'.length),
+        hint: 'Applies to every theme that defines scheme overrides',
+      })),
+      { kind: 'separator', key: 'theme-safe-sep' },
+      safeMode
+        ? { kind: 'action' as const, key: 'theme-safe-off', label: 'Disable safe mode' }
+        : { kind: 'action' as const, key: 'theme-safe-on', label: 'Enable safe theme mode' },
+    );
 
     return [
       {
@@ -448,10 +471,12 @@ const Header: React.FC<HeaderProps> = ({
         ),
       },
     ];
-  }, [merged, prefs, activeThemeId, currentArea, loggingOut, accounts, activeAccountId, canChat, fabHidden]);
+  }, [merged, prefs, activeThemeId, currentArea, loggingOut, accounts, activeAccountId, canChat, fabHidden, schemePreference, safeMode]);
 
   const onSelect = (key: string) => {
-    if (key === 'account') navigate('/account');
+    if (key === 'theme-safe-on') enableSafeMode('enabled from header menu');
+    else if (key === 'theme-safe-off') disableSafeMode();
+    else if (key === 'account') navigate('/account');
     else if (key === 'themes') navigate('/themes');
     else if (key === 'open-ai-chat') setChatOpen(true);
     else if (key === 'add-account') {
@@ -482,6 +507,10 @@ const Header: React.FC<HeaderProps> = ({
     else if (key === 'showShortcuts') setPref('showShortcuts', next);
     else if (key === 'ai-fab') setFabHidden(!next);
     // Theme submenu checkbox items have keys `theme-<id>`.
+    else if (key.startsWith('scheme-')) {
+      const pref = key.slice('scheme-'.length);
+      if (next && (pref === 'light' || pref === 'dark' || pref === 'system')) setSchemePreference(pref);
+    }
     else if (key.startsWith('theme-') && activeScope) {
       const tid = key.slice(6);
       if (next) assignTheme(tid, activeScope);
