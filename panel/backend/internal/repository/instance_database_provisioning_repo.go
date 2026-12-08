@@ -3,6 +3,7 @@ package repository
 import (
 	"database/sql"
 	"errors"
+	"time"
 
 	ksdb "github.com/example/kspanel/internal/db"
 )
@@ -304,6 +305,24 @@ func (r *InstanceDatabaseProvisioningRepository) RestoreActive(databaseID int64,
 		state = 'ACTIVE', last_error = ?, operation_started_at = NULL, updated_at = CURRENT_TIMESTAMP
 		WHERE database_id = ?`), truncateDBError(message), databaseID)
 	return err
+}
+
+// RecoverStaleOperations unblocks an allocation whose operation was
+// interrupted (panel restart, crash, lost worker). Provisioning returns to
+// FAILED so it can be retried; rotations/deletions become RECOVERY_REQUIRED
+// because the remote side may already have changed.
+func (r *InstanceDatabaseProvisioningRepository) RecoverStaleOperations(databaseID int64, olderThan time.Duration) (int64, error) {
+	threshold := time.Now().UTC().Add(-olderThan).Format("2006-01-02 15:04:05")
+	res, err := r.db.Exec(r.rebind(`UPDATE instance_database_provisioning SET
+		state = CASE WHEN state = 'PROVISIONING' THEN 'FAILED' ELSE 'RECOVERY_REQUIRED' END,
+		last_error = 'operation was interrupted; review and retry',
+		operation_started_at = NULL, updated_at = CURRENT_TIMESTAMP
+		WHERE database_id = ? AND state IN ('PROVISIONING', 'ROTATING', 'DELETING')
+		AND (operation_started_at IS NULL OR operation_started_at < ?)`), databaseID, threshold)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
 }
 
 // IncrementRetry counts provisioning attempts.

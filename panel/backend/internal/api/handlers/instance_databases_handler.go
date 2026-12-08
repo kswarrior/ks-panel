@@ -467,6 +467,7 @@ func RetryInstanceDatabaseProvisioningHandler(w http.ResponseWriter, r *http.Req
 	if !ok {
 		return
 	}
+	_, _ = repository.NewInstanceDatabaseProvisioningRepository(con).RecoverStaleOperations(id, 10*time.Minute)
 	op, err := loadDatabaseOperand(con, inst.ID, id)
 	if err != nil {
 		writeOperandError(w, err)
@@ -552,6 +553,7 @@ func RotateInstanceDatabasePasswordHandler(w http.ResponseWriter, r *http.Reques
 		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "invalid payload"})
 		return
 	}
+	_, _ = repository.NewInstanceDatabaseProvisioningRepository(con).RecoverStaleOperations(id, 10*time.Minute)
 	op, err := loadDatabaseOperand(con, inst.ID, id)
 	if err != nil {
 		writeOperandError(w, err)
@@ -841,6 +843,9 @@ func DeleteInstanceDatabaseHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	deleteDatabase := r.URL.Query().Get("delete_database") == "true"
 	confirmName := strings.TrimSpace(r.URL.Query().Get("confirm_name"))
+	if deleteDatabase {
+		_, _ = repository.NewInstanceDatabaseProvisioningRepository(con).RecoverStaleOperations(id, 10*time.Minute)
+	}
 	op, err := loadDatabaseOperand(con, inst.ID, id)
 	if err != nil {
 		writeOperandError(w, err)

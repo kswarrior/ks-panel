@@ -970,7 +970,7 @@ func NewRouter() http.Handler {
 			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseUpdate)).Post("/{db_id}/rotate", handlers.RotateInstanceDatabasePasswordHandler)
 			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseUpdate)).Put("/{db_id}", handlers.UpdateInstanceDatabaseCredentialsHandler)
 			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseTest)).Post("/{db_id}/test", handlers.TestInstanceDatabaseHandler)
-			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseRead)).Get("/{db_id}/export", handlers.ExportInstanceDatabaseHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseExport)).Post("/{db_id}/export", handlers.ExportInstanceDatabaseHandler)
 			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseDelete)).Delete("/{db_id}", handlers.DeleteInstanceDatabaseHandler)
 			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseCreate)).Post("/{db_id}/retry", handlers.RetryInstanceDatabaseProvisioningHandler)
 
