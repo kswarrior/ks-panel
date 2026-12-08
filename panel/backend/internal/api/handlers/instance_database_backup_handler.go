@@ -109,8 +109,10 @@ func loadBackupContext(w http.ResponseWriter, r *http.Request) (*databaseOperand
 		})
 		return nil, nil, nil, false
 	}
+	repo := repository.NewInstanceDatabaseBackupRepository(con)
+	_ = repo.FailStale(op.alloc.ID, 2*time.Hour)
 	closeFn := func() { con.Close() }
-	return op, repository.NewInstanceDatabaseBackupRepository(con), closeFn, true
+	return op, repo, closeFn, true
 }
 
 func backupDatabaseID(w http.ResponseWriter, r *http.Request) (int64, bool) {
@@ -187,7 +189,8 @@ func CreateInstanceDatabaseBackupHandler(w http.ResponseWriter, r *http.Request)
 		writeJSONStatus(w, http.StatusTooManyRequests, map[string]any{"error": "backup capacity is busy; try again shortly"})
 		return
 	}
-	row, err := repo.Create(op.alloc.ID, op.alloc.Engine, int64(0))
+	uid, _ := UserIDFromContext(r)
+	row, err := repo.Create(op.alloc.ID, op.alloc.Engine, uid)
 	if err != nil {
 		<-dbBackupSem
 		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"error": "failed to create backup record"})

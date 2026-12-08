@@ -3,6 +3,7 @@ package repository
 import (
 	"database/sql"
 	"errors"
+	"time"
 
 	ksdb "github.com/example/kspanel/internal/db"
 )
@@ -148,6 +149,23 @@ func (r *InstanceDatabaseBackupRepository) MarkRestore(id int64, status, message
 	_, err := r.db.Exec(r.rebind(`UPDATE instance_database_backups SET restore_status = ?,
 		restore_error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`),
 		status, truncateDBError(message), id)
+	return err
+}
+
+// FailStale marks interrupted backups/restores as failed so a panel restart
+// or lost worker does not leave rows that block new jobs forever.
+func (r *InstanceDatabaseBackupRepository) FailStale(databaseID int64, olderThan time.Duration) error {
+	threshold := time.Now().Add(-olderThan).Format("2006-01-02 15:04:05")
+	if _, err := r.db.Exec(r.rebind(`UPDATE instance_database_backups SET
+		status = 'FAILED', error = 'backup was interrupted; retry',
+		updated_at = CURRENT_TIMESTAMP
+		WHERE database_id = ? AND status IN ('PENDING','RUNNING') AND updated_at < ?`), databaseID, threshold); err != nil {
+		return err
+	}
+	_, err := r.db.Exec(r.rebind(`UPDATE instance_database_backups SET
+		restore_status = 'FAILED', restore_error = 'restore was interrupted; retry',
+		updated_at = CURRENT_TIMESTAMP
+		WHERE database_id = ? AND restore_status = 'RUNNING' AND updated_at < ?`), databaseID, threshold)
 	return err
 }
 
