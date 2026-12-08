@@ -24,11 +24,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/example/kspanel/internal/config"
 	"github.com/example/kspanel/internal/dbprov"
+	"github.com/example/kspanel/internal/models"
 	"github.com/example/kspanel/internal/repository"
 	"github.com/go-chi/chi/v5"
 )
@@ -107,13 +109,9 @@ func loadBackupContext(w http.ResponseWriter, r *http.Request) (*databaseOperand
 		})
 		return nil, nil, nil, false
 	}
-	r = r.WithContext(context.WithValue(r.Context(), backupInstanceKey{}, inst.ID))
-	_ = r
 	closeFn := func() { con.Close() }
 	return op, repository.NewInstanceDatabaseBackupRepository(con), closeFn, true
 }
-
-type backupInstanceKey struct{}
 
 func backupDatabaseID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "backup_id"), 10, 64)
@@ -137,12 +135,16 @@ func ListInstanceDatabaseBackupsHandler(w http.ResponseWriter, r *http.Request) 
 		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"error": "failed to load backups"})
 		return
 	}
-	_, runErr := exec.LookPath("mysqldump")
-	_, runErr2 := exec.LookPath("pg_dump")
+	supported := dbprov.BackupSupported(op.alloc.Engine)
+	toolsAvailable := false
+	if tool, terr := dbprov.DumpCommand(op.alloc.Engine, op.hostConnection(), op.resource("")); terr == nil {
+		_, lerr := findTool(tool.Candidates)
+		toolsAvailable = lerr == nil
+	}
 	writeJSON(w, map[string]any{
 		"backups":          rows,
-		"backup_supported": dbprov.BackupSupported(op.alloc.Engine),
-		"tools_available":  runErr == nil || runErr2 == nil,
+		"backup_supported": supported,
+		"tools_available":  toolsAvailable,
 	})
 }
 
@@ -153,8 +155,6 @@ func CreateInstanceDatabaseBackupHandler(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	instanceID, _ := UserIDFromContext(r)
-	_ = instanceID
 	defer closeFn()
 	if op.prov.State != repository.DBStateActive {
 		writeJSONStatus(w, http.StatusConflict, map[string]any{"error": "database is not active; finish provisioning first"})
@@ -194,7 +194,7 @@ func CreateInstanceDatabaseBackupHandler(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	auditInst(r, op.alloc.InstanceID, "databases.backup_start", fmt.Sprintf("started backup #%d for database %q", row.ID, op.alloc.Name))
-	go runDatabaseBackup(row.ID, op.alloc.ID, op.alloc.Engine, bin, tool, op.hostConnection(), op.resource(""))
+	go runDatabaseBackup(row.ID, op.alloc.ID, op.alloc.InstanceID, op.alloc.Engine, bin, tool, op.hostConnection(), op.resource(""))
 	writeJSONStatus(w, http.StatusAccepted, map[string]any{"backup": row})
 }
 
@@ -210,7 +210,7 @@ func findTool(candidates []string) (string, error) {
 	return "", lastErr
 }
 
-func runDatabaseBackup(backupID, databaseID int64, engineName, bin string, tool dbprov.ToolCommand, host dbprov.Host, res dbprov.Resource) {
+func runDatabaseBackup(backupID, databaseID, instanceID int64, engineName, bin string, tool dbprov.ToolCommand, host dbprov.Host, res dbprov.Resource) {
 	_ = engineName
 	_ = host
 	_ = res
@@ -263,13 +263,13 @@ func runDatabaseBackup(backupID, databaseID int64, engineName, bin string, tool 
 			msg = "backup timed out"
 		case errors.Is(ctx.Err(), context.Canceled):
 			_ = repo.MarkStatus(backupID, repository.DBBackupCancelled, "", 0, "cancelled")
-			auditBackupSystem(databaseID, backupID, "databases.backup_cancelled", "backup cancelled")
+			auditBackupSystem(instanceID, backupID, "databases.backup_cancelled", "backup cancelled")
 			return
 		case msg == "":
 			msg = "backup command failed"
 		}
 		_ = repo.MarkStatus(backupID, repository.DBBackupFailed, "", 0, msg)
-		auditBackupSystem(databaseID, backupID, "databases.backup_failed", msg)
+		auditBackupSystem(instanceID, backupID, "databases.backup_failed", msg)
 		return
 	}
 	info, err := os.Stat(partPath)
@@ -288,7 +288,7 @@ func runDatabaseBackup(backupID, databaseID int64, engineName, bin string, tool 
 		_ = os.Remove(finalPath)
 		return
 	}
-	auditBackupSystem(databaseID, backupID, "databases.backup",
+	auditBackupSystem(instanceID, backupID, "databases.backup",
 		fmt.Sprintf("backup #%d completed (%d bytes)", backupID, info.Size()))
 }
 
@@ -404,11 +404,11 @@ func RestoreInstanceDatabaseBackupHandler(w http.ResponseWriter, r *http.Request
 		return
 	}
 	auditInst(r, op.alloc.InstanceID, "databases.restore_start", fmt.Sprintf("started restore of backup #%d", backupID))
-	go runDatabaseRestore(backupID, op.alloc.ID, bin, tool, path)
+	go runDatabaseRestore(backupID, op.alloc.ID, op.alloc.InstanceID, bin, tool, path)
 	writeJSONStatus(w, http.StatusAccepted, map[string]any{"ok": true, "restore_status": "RUNNING"})
 }
 
-func runDatabaseRestore(backupID, databaseID int64, bin string, tool dbprov.ToolCommand, path string) {
+func runDatabaseRestore(backupID, databaseID, instanceID int64, bin string, tool dbprov.ToolCommand, path string) {
 	defer func() { <-dbBackupSem }()
 	ctx, cancel := context.WithTimeout(context.Background(), databaseBackupTimeout)
 	defer cancel()
@@ -441,11 +441,11 @@ func runDatabaseRestore(backupID, databaseID int64, bin string, tool dbprov.Tool
 			msg = "restore timed out"
 		}
 		_ = repo.MarkRestore(backupID, "FAILED", msg)
-		auditBackupSystem(databaseID, backupID, "databases.restore_failed", msg)
+		auditBackupSystem(instanceID, backupID, "databases.restore_failed", msg)
 		return
 	}
 	_ = repo.MarkRestore(backupID, "COMPLETED", "")
-	auditBackupSystem(databaseID, backupID, "databases.restore", "restore completed")
+	auditBackupSystem(instanceID, backupID, "databases.restore", "restore completed")
 }
 
 // CancelInstanceDatabaseBackupHandler serves POST
@@ -513,20 +513,19 @@ func DeleteInstanceDatabaseBackupHandler(w http.ResponseWriter, r *http.Request)
 }
 
 // auditBackupSystem records background job outcomes against the database's
-// instance so they appear in the instance Activity feed.
-func auditBackupSystem(databaseID, backupID int64, action, detail string) {
+// instance so they appear in the instance Activity feed. Background jobs have
+// no request actor, so the row is written directly as a system event.
+func auditBackupSystem(instanceID, backupID int64, action, detail string) {
 	con, err := repository.OpenDB()
 	if err != nil {
 		return
 	}
 	defer con.Close()
-	var instanceID int64
-	if err := con.QueryRow(rebindSQL(con, `SELECT instance_id FROM instance_databases WHERE id = ?`), databaseID).Scan(&instanceID); err != nil {
-		return
-	}
-	RecordActivity(nil, repository.ActivityInput{
-		Category: "instance", Action: action, TargetID: &instanceID,
-		Message: fmt.Sprintf("%s (backup #%d)", detail, backupID),
+	_, _ = repository.NewActivityRepository(con).Create(repository.ActivityInput{
+		Username: "system", Role: "system", Source: "system",
+		Category: models.ActivityCategoryInstance, Action: action,
+		TargetID: &instanceID,
+		Message:  fmt.Sprintf("%s (backup #%d)", detail, backupID),
 	})
 }
 
