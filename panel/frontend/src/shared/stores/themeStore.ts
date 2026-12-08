@@ -3709,14 +3709,21 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   },
 
   beginDraft: (seed) => {
-    const raw = seed ? structuredCloneSafe(seed) : structuredCloneSafe(get().active());
+    const s = get();
+    // Resolve inheritance BEFORE the full-shape backfill: cloning a raw
+    // sparse child and filling missing sections from DEFAULT would show (and
+    // later save) default values instead of the parent's actual tokens.
+    const chosen = seed ? structuredCloneSafe(seed) : structuredCloneSafe(s.active());
+    const resolved = chosen.parent_id
+      ? resolveThemeInheritance(chosen, { local: s.themes, global: s.globalThemes }).theme
+      : chosen;
     // beginDraft creates a NEW theme: blank id so save(false) allocates a
     // fresh one in saveDraft. The seed's *values* are kept as the starting
     // point so "New theme" picks up from the look the admin sees today.
     // Full-shape backfill via migrateThemeSections so a seed that pre-dates
     // ANY section (header loading-bar, forms, dropdowns, …) still yields a
     // fully-shaped draft — the studio never reads undefined.
-    const base = migrateThemeSections(raw);
+    const base = migrateThemeSections(resolved);
     set({
       draft: {
         ...base,
@@ -3730,9 +3737,14 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   editDraft: (seed) => {
     // editDraft preserves the seed's id so save(false) updates the existing
     // theme in place. Without preservation every Edit flow would clone.
-    // Full-shape backfill so an older seed (missing any newer section)
-    // still shows well-shaped controls in the studio.
-    const clone = migrateThemeSections(structuredCloneSafe(seed));
+    // Resolve inheritance first so a sparse child shows the parent's real
+    // tokens in the Studio; saving then diffs against the parent again and
+    // stores only the fields the admin actually changed.
+    const s = get();
+    const resolved = seed.parent_id
+      ? resolveThemeInheritance(seed, { local: s.themes, global: s.globalThemes }).theme
+      : seed;
+    const clone = migrateThemeSections(structuredCloneSafe(resolved));
     set({
       draft: clone,
     });
