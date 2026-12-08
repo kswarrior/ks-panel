@@ -96,8 +96,9 @@ fn run() -> Result<(), String> {
     };
 
     match opts.out {
-        Some(path) => fs::write(&path, output)
-            .map_err(|e| format!("cannot write {}: {e}", path.display()))?,
+        Some(path) => {
+            fs::write(&path, output).map_err(|e| format!("cannot write {}: {e}", path.display()))?
+        }
         None => print!("{output}"),
     }
     Ok(())
@@ -207,7 +208,9 @@ fn parse_imports(text: &str) -> Vec<Import> {
         let mut spec = dynamic_import_spec(line);
         if spec.is_none() {
             for look in 1..=8 {
-                let Some(next) = lines.get(idx + look) else { break };
+                let Some(next) = lines.get(idx + look) else {
+                    break;
+                };
                 if let Some(found) = dynamic_import_spec(next) {
                     spec = Some(found);
                     break;
@@ -285,12 +288,7 @@ fn dynamic_import_spec(line: &str) -> Option<String> {
 // Routes
 // ---------------------------------------------------------------------------
 
-fn parse_routes(
-    text: &str,
-    imports: &[Import],
-    src_dir: &Path,
-    root: &Path,
-) -> Vec<PageRoute> {
+fn parse_routes(text: &str, imports: &[Import], src_dir: &Path, root: &Path) -> Vec<PageRoute> {
     let bytes = text.as_bytes();
     let mut routes = Vec::new();
     let mut stack: Vec<Option<String>> = Vec::new();
@@ -356,15 +354,6 @@ fn parse_routes(
     routes
 }
 
-// imports_lookup re-parses only when needed; the router has ~100 routes and
-// the parse is a linear scan of a 40 KB file, so this stays in the tens of
-// microseconds in release builds while keeping the parser signatures simple.
-fn imports_lookup<'a>(text: &'a str, component: &str) -> Option<Import> {
-    // Cache-free lookup is fine here, but re-parsing per route is wasteful.
-    // Callers pass the whole router text; we scan imports once per lookup.
-    parse_imports(text).into_iter().find(|im| im.name == component)
-}
-
 fn is_route_tag_start(text: &str, i: usize) -> bool {
     if !text[i..].starts_with("<Route") {
         return false;
@@ -410,7 +399,7 @@ fn extract_attr(tag: &str, name: &str) -> Option<String> {
     let mut search = 0usize;
     while let Some(rel) = tag[search..].find(name) {
         let pos = search + rel;
-        let before_ok = pos == 0 || !is_ident_byte(bytes[pos - 1]);
+        let before_ok = pos == 0 || bytes[pos - 1].is_ascii_whitespace();
         let after = pos + name.len();
         let after_ok = after >= bytes.len() || !is_ident_byte(bytes[after]);
         if before_ok && after_ok {
@@ -438,7 +427,7 @@ fn attr_present(tag: &str, name: &str) -> bool {
     let mut search = 0usize;
     while let Some(rel) = tag[search..].find(name) {
         let pos = search + rel;
-        let before_ok = pos == 0 || !is_ident_byte(bytes[pos - 1]);
+        let before_ok = pos == 0 || bytes[pos - 1].is_ascii_whitespace();
         let after = pos + name.len();
         let after_ok = after >= bytes.len() || !is_ident_byte(bytes[after]);
         if before_ok && after_ok {
@@ -564,11 +553,7 @@ fn page_component(element: &str) -> String {
     found.last().cloned().unwrap_or_default()
 }
 
-fn compose_path(
-    stack: &[Option<String>],
-    path: Option<&str>,
-    is_index: bool,
-) -> Option<String> {
+fn compose_path(stack: &[Option<String>], path: Option<&str>, is_index: bool) -> Option<String> {
     let parent = stack.last().cloned().flatten();
     match path {
         Some(p) if !p.is_empty() => {
@@ -674,10 +659,7 @@ fn collect_page_files(dir: &Path, features: &Path, out: &mut Vec<PathBuf>) {
         let in_pages = path
             .strip_prefix(features)
             .ok()
-            .map(|rel| {
-                rel.components()
-                    .any(|c| c.as_os_str() == "pages")
-            })
+            .map(|rel| rel.components().any(|c| c.as_os_str() == "pages"))
             .unwrap_or(false);
         if !in_pages {
             continue;
@@ -884,11 +866,17 @@ const routes = (
     fn parses_nested_routes_and_skips_comments() {
         let root = Path::new("/repo");
         let src = Path::new("/repo/panel/frontend/src");
-        let routes = parse_routes(ROUTER, src, root);
+        let routes = parse_routes(ROUTER, &imports, src, root);
         let paths: Vec<&str> = routes.iter().map(|r| r.path.as_str()).collect();
         assert_eq!(
             paths,
-            vec!["/foo", "/things/:id/*", "/things/:id", "/things/:id/*", "*"]
+            vec![
+                "/foo",
+                "/things/:id/*",
+                "/things/:id",
+                "/things/:id/*",
+                "/*"
+            ]
         );
         assert_eq!(routes[1].component, "Foo");
         assert!(routes[2].index);
@@ -898,17 +886,17 @@ const routes = (
     #[test]
     fn extracts_permission_key() {
         let tag = r#"<Route path="/x" element={<RequirePermission permission={PermissionKey.MANAGE_USERS}><Foo /></RequirePermission>} />"#;
-        assert_eq!(
-            extract_permission(tag).as_deref(),
-            Some("MANAGE_USERS")
-        );
+        assert_eq!(extract_permission(tag).as_deref(), Some("MANAGE_USERS"));
         assert_eq!(page_component(tag), "Foo");
     }
 
     #[test]
     fn joins_paths() {
         assert_eq!(join_paths("/instances/:id/*", "*"), "/instances/:id/*");
-        assert_eq!(join_paths("/instances/new", "advanced"), "/instances/new/advanced");
+        assert_eq!(
+            join_paths("/instances/new", "advanced"),
+            "/instances/new/advanced"
+        );
         assert_eq!(join_paths("/", "x"), "/x");
     }
 }
