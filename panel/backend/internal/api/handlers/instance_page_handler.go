@@ -1720,6 +1720,8 @@ func CreateInstancePageHandler(w http.ResponseWriter, r *http.Request) {
 		SubPages:        req.SubPages,
 		Components:      req.Components,
 		Configure:       req.Configure,
+		Permissions:     req.Permissions,
+		Navigation:      req.Navigation,
 		OwnerID:         ownerID,
 		Source:          pageSourceStudio,
 	})
@@ -1819,6 +1821,8 @@ func UpdateInstancePageHandler(w http.ResponseWriter, r *http.Request) {
 		SubPages:        req.SubPages,
 		Components:      req.Components,
 		Configure:       req.Configure,
+		Permissions:     req.Permissions,
+		Navigation:      req.Navigation,
 		Source:          nextSource,
 		MarketID:        prevMarketID,
 		MarketVersion:   prevMarketVersion,
@@ -3657,6 +3661,8 @@ func ImportInstancePageHandler(w http.ResponseWriter, r *http.Request) {
 		SubPages:        dto.SubPages,
 		Components:      dto.Components,
 		Configure:       dto.Configure,
+		Permissions:     dto.Permissions,
+		Navigation:      dto.Navigation,
 		OwnerID:         ownerID,
 		Source:          pageSourceStudio,
 	})
@@ -4314,6 +4320,8 @@ func ImportInstancePageFromURLHandler(w http.ResponseWriter, r *http.Request) {
 		SubPages:        pageReq.subPagesJSON(),
 		Components:      pageReq.Components,
 		Configure:       pageReq.configureJSON(),
+		Permissions:     pageReq.Permissions,
+		Navigation:      pageReq.Navigation,
 	}
 	dto, err = validateInstancePage(dto)
 	if err != nil {
@@ -4353,6 +4361,8 @@ func ImportInstancePageFromURLHandler(w http.ResponseWriter, r *http.Request) {
 		SubPages:        dto.SubPages,
 		Components:      dto.Components,
 		Configure:       dto.Configure,
+		Permissions:     dto.Permissions,
+		Navigation:      dto.Navigation,
 		OwnerID:         ownerID,
 		Source:          pageSourceStudio,
 	})
@@ -4562,6 +4572,8 @@ func ImportInstancePageFromMarketplaceHandler(w http.ResponseWriter, r *http.Req
 		SubPages:        pageReq.subPagesJSON(),
 		Components:      pageReq.Components,
 		Configure:       pageReq.configureJSON(),
+		Permissions:     pageReq.Permissions,
+		Navigation:      pageReq.Navigation,
 	}
 	dto, verr := validateInstancePage(dto)
 	if verr != nil {
@@ -4599,6 +4611,8 @@ func ImportInstancePageFromMarketplaceHandler(w http.ResponseWriter, r *http.Req
 		SubPages:        dto.SubPages,
 		Components:      dto.Components,
 		Configure:       dto.Configure,
+		Permissions:     dto.Permissions,
+		Navigation:      dto.Navigation,
 		OwnerID:         ownerID,
 		Source:          pageSourceMarket,
 		MarketID:        req.PageID,
@@ -4763,6 +4777,8 @@ func ResyncMarketplacePagesHandler(w http.ResponseWriter, r *http.Request) {
 			SubPages:        pageReq.subPagesJSON(),
 			Components:      pageReq.Components,
 			Configure:       pageReq.configureJSON(),
+		Permissions:     pageReq.Permissions,
+		Navigation:      pageReq.Navigation,
 		}
 		dto, verr := validateInstancePage(dto)
 		if verr != nil {
@@ -4795,6 +4811,8 @@ func ResyncMarketplacePagesHandler(w http.ResponseWriter, r *http.Request) {
 			SubPages:        dto.SubPages,
 			Components:      dto.Components,
 			Configure:       dto.Configure,
+		Permissions:     dto.Permissions,
+		Navigation:      dto.Navigation,
 			Source:          pageSourceMarket,
 			MarketID:        p.MarketID,
 			MarketVersion:   catalog.Version,
@@ -4895,6 +4913,8 @@ func ImportLocalInstancePageHandler(w http.ResponseWriter, r *http.Request) {
 		SubPages:        pageReq.subPagesJSON(),
 		Components:      pageReq.Components,
 		Configure:       pageReq.configureJSON(),
+		Permissions:     pageReq.Permissions,
+		Navigation:      pageReq.Navigation,
 	}
 	dto, verr := validateInstancePage(dto)
 	if verr != nil {
@@ -4934,6 +4954,8 @@ func ImportLocalInstancePageHandler(w http.ResponseWriter, r *http.Request) {
 		SubPages:        dto.SubPages,
 		Components:      dto.Components,
 		Configure:       dto.Configure,
+		Permissions:     dto.Permissions,
+		Navigation:      dto.Navigation,
 		OwnerID:         ownerID,
 		Source:          pageSourceStudio,
 	})
