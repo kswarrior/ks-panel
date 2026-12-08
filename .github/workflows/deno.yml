@@ -16,10 +16,6 @@ jobs:
     timeout-minutes: 360
 
     steps:
-      # ==========================================
-      # CHECKOUT & ENVIRONMENT
-      # ==========================================
-
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
@@ -48,10 +44,6 @@ jobs:
           git --version
           gh --version
 
-      # ==========================================
-      # GIT SETUP
-      # ==========================================
-
       - name: Prepare Git
         run: |
           set -e
@@ -61,10 +53,6 @@ jobs:
           git checkout -B main origin/main
           printf "node_modules/\n**/node_modules/\n" >> .git/info/exclude
           echo "Git workspace ready."
-
-      # ==========================================
-      # OPENCODE & KS PANEL
-      # ==========================================
 
       - name: Install OpenCode & start panel (test)
         run: |
@@ -76,10 +64,6 @@ jobs:
 
           echo "OpenCode:"
           opencode --version
-
-      # ==========================================
-      # CLOUDFLARED INSTALLATION
-      # ==========================================
 
       - name: Install cloudflared
         run: |
@@ -93,10 +77,6 @@ jobs:
           sudo install /tmp/cloudflared /usr/local/bin/cloudflared
 
           cloudflared --version
-
-      # ==========================================
-      # OPENCODE WEB UI - PORT 7070
-      # ==========================================
 
       - name: Start OpenCode Web UI
         run: |
@@ -141,83 +121,10 @@ jobs:
           echo "OpenCode Web UI is running on port 7070."
 
       # ==========================================
-      # KS AGENT - PORT 5050
+      # TWO SEPARATE CLOUDFLARE QUICK TUNNELS
       # ==========================================
 
-      - name: Clone, build & start KS Agent
-        run: |
-          set -euo pipefail
-
-          KS_AGENT_DIR="$RUNNER_TEMP/ks-agent"
-          KS_AGENT_DATA_DIR="$RUNNER_TEMP/ks-agent-data"
-          KS_AGENT_PROJECTS_DIR="$RUNNER_TEMP/ks-agent-projects"
-
-          rm -rf "$KS_AGENT_DIR" "$KS_AGENT_DATA_DIR" "$KS_AGENT_PROJECTS_DIR"
-
-          echo "Cloning KS Agent..."
-
-          git clone --depth 1 --branch main \
-            https://github.com/kswarrior/ks-agent.git \
-            "$KS_AGENT_DIR"
-
-          cd "$KS_AGENT_DIR"
-
-          echo "Installing KS Agent dependencies..."
-
-          npm ci --no-audit --no-fund
-
-          echo "Building KS Agent frontend and backend..."
-
-          npm run build
-
-          mkdir -p "$KS_AGENT_DATA_DIR" "$KS_AGENT_PROJECTS_DIR"
-
-          rm -f /tmp/ks-agent.log /tmp/ks-agent.pid
-
-          echo "Starting KS Agent on port 5050..."
-
-          nohup env \
-            PORT=5050 \
-            KS_ROOT_DIR="$KS_AGENT_DIR" \
-            KS_DATA_DIR="$KS_AGENT_DATA_DIR" \
-            KS_PROJECTS_DIR="$KS_AGENT_PROJECTS_DIR" \
-            node dist-server/index.js \
-            > /tmp/ks-agent.log 2>&1 &
-
-          KS_AGENT_PID=$!
-          echo "$KS_AGENT_PID" > /tmp/ks-agent.pid
-
-          READY=0
-
-          for i in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:5050/api/health > /tmp/ks-agent-health.json 2>/dev/null; then
-              READY=1
-              break
-            fi
-
-            if ! kill -0 "$KS_AGENT_PID" 2>/dev/null; then
-              echo "KS Agent stopped unexpectedly."
-              cat /tmp/ks-agent.log
-              exit 1
-            fi
-
-            sleep 2
-          done
-
-          if [ "$READY" -ne 1 ]; then
-            echo "KS Agent did not become healthy on port 5050."
-            cat /tmp/ks-agent.log
-            exit 1
-          fi
-
-          echo "KS Agent is running on port 5050."
-          cat /tmp/ks-agent-health.json
-
-      # ==========================================
-      # THREE SEPARATE CLOUDFLARE QUICK TUNNELS
-      # ==========================================
-
-      - name: Start All Three Cloudflare Quick Tunnels
+      - name: Start Both Cloudflare Quick Tunnels
         run: |
           set -euo pipefail
 
@@ -307,16 +214,12 @@ jobs:
           # Port 8080: KS Panel
           PANEL_TUNNEL_URL="$(start_quick_tunnel panel 8080)"
 
-          # Port 7070: OpenCode Web UI
+          # Port 7070: OpenCode
           OPENCODE_TUNNEL_URL="$(start_quick_tunnel opencode 7070)"
 
-          # Port 5050: KS Agent
-          KS_AGENT_TUNNEL_URL="$(start_quick_tunnel ks-agent 5050)"
-
-          # Export all URLs to subsequent workflow steps.
+          # Export both URLs to subsequent workflow steps.
           echo "PANEL_TUNNEL_URL=${PANEL_TUNNEL_URL}" >> "$GITHUB_ENV"
           echo "OPENCODE_TUNNEL_URL=${OPENCODE_TUNNEL_URL}" >> "$GITHUB_ENV"
-          echo "KS_AGENT_TUNNEL_URL=${KS_AGENT_TUNNEL_URL}" >> "$GITHUB_ENV"
 
           echo ""
           echo "=========================================="
@@ -325,9 +228,6 @@ jobs:
           echo ""
           echo "OPENCODE PUBLIC URL:"
           echo "$OPENCODE_TUNNEL_URL"
-          echo ""
-          echo "KS AGENT PUBLIC URL:"
-          echo "$KS_AGENT_TUNNEL_URL"
           echo "=========================================="
 
           # GitHub Actions Summary
@@ -338,9 +238,8 @@ jobs:
             echo "|---|---|---|"
             echo "| KS Panel | 8080 | ${PANEL_TUNNEL_URL} |"
             echo "| OpenCode | 7070 | ${OPENCODE_TUNNEL_URL} |"
-            echo "| KS Agent | 5050 | ${KS_AGENT_TUNNEL_URL} |"
             echo ""
-            echo "All three tunnels are running independently."
+            echo "Both tunnels are running independently."
           } >> "$GITHUB_STEP_SUMMARY"
 
       # ==========================================
@@ -641,13 +540,6 @@ jobs:
       # CLEANUP
       # ==========================================
 
-      - name: Stop KS Agent
-        if: always()
-        run: |
-          if [ -f /tmp/ks-agent.pid ]; then
-            kill "$(cat /tmp/ks-agent.pid)" 2>/dev/null || true
-          fi
-
       - name: Stop OpenCode
         if: always()
         run: |
@@ -662,27 +554,16 @@ jobs:
         run: |
           for pidfile in \
             /tmp/cloudflared-panel.pid \
-            /tmp/cloudflared-opencode.pid \
-            /tmp/cloudflared-ks-agent.pid
+            /tmp/cloudflared-opencode.pid
           do
             if [ -f "$pidfile" ]; then
               kill "$(cat "$pidfile")" 2>/dev/null || true
             fi
           done
 
-      # ==========================================
-      # FAILURE LOGS
-      # ==========================================
-
       - name: Show service logs on failure
         if: failure()
         run: |
-          echo "===== KS Agent Log ====="
-          cat /tmp/ks-agent.log 2>/dev/null || true
-
-          echo "===== KS Agent Tunnel Log ====="
-          cat /tmp/cloudflared-ks-agent.log 2>/dev/null || true
-
           echo "===== OpenCode Log ====="
           cat /tmp/opencode.log 2>/dev/null || true
 
