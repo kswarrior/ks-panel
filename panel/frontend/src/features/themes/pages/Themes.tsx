@@ -17,6 +17,7 @@ import { formatCardDate } from '@/shared/utils/cardDate';
 import { CardIconTile } from '@/shared/components/ui/IconColorPicker';
 import CardMediaLayer from '@/shared/components/ui/CardMediaLayer';
 import ListCount from '@/shared/components/ui/ListCount';
+import ThemeSettingsPanel from '@/features/themes/components/ThemeSettingsPanel';
 import {
   installFrontendPackageFromUrl,
   uploadFrontendPackage,
@@ -518,6 +519,8 @@ const Themes: React.FC = () => {
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /> </svg>
           </button>
       </PageActionsPill>
+
+      <ThemeSettingsPanel />
 
       <div className="flex items-center justify-between mb-3">
         <ListCount
