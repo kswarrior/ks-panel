@@ -99,6 +99,7 @@ const InstanceDynamicPage = React.lazy(() =>
   import('@/features/instances/pages/InstanceDetail').then((m) => ({ default: m.InstanceDynamicPage })),
 );
 const Database = React.lazy(() => import('@/features/database/pages/Database'));
+const DatabaseHosts = React.lazy(() => import('@/features/database/pages/DatabaseHosts'));
 import RequireAuth from '@/shared/components/ui/RequireAuth';
 import RequirePermission from '@/shared/components/ui/RequirePermission';
 import { PermissionKey } from '@/shared/types/permissions';
@@ -199,6 +200,7 @@ const Router: React.FC = () => (
       <Route path="/system" element={<RequireAuth><RequirePermission permission={PermissionKey.ACCESS_ADMIN_PANEL}><System /></RequirePermission></RequireAuth>} />
       <Route path="/security" element={<RequireAuth><RequirePermission permission={PermissionKey.ACCESS_ADMIN_PANEL}><Security /></RequirePermission></RequireAuth>} />
       <Route path="/database" element={<RequireAuth><RequirePermission permission={PermissionKey.ACCESS_ADMIN_PANEL}><Database /></RequirePermission></RequireAuth>} />
+      <Route path="/database/hosts" element={<RequireAuth><RequirePermission permission={PermissionKey.ACCESS_ADMIN_PANEL}><DatabaseHosts /></RequirePermission></RequireAuth>} />
 
       {/* Notifications — now fully permission-gated (permission is King). Every surface
           requires MANAGE_NOTIFICATIONS (umbrella) or any granular NOTIFICATIONS_* key.
