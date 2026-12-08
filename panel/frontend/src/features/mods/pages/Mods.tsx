@@ -642,6 +642,9 @@ return (
               {activeFilter !== 'all' && (
                 <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
               )}
+              {(lifecycleFilter !== 'all' || sort !== 'name-asc') && (
+                <span className="w-1.5 h-1.5 rounded-full bg-violet-400" />
+              )}
              </button>
 
             {filterOpen && (
@@ -658,6 +661,33 @@ return (
                         <option value="all">All states</option>
                         <option value="active">Active only</option>
                         <option value="inactive">Inactive only</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs text-gray-400 uppercase tracking-wide mb-1.5">Lifecycle</label>
+                      <select
+                        value={lifecycleFilter}
+                        onChange={(e) => setLifecycleFilter(e.target.value as any)}
+                        className="w-full glass-field"
+                      >
+                        <option value="all">All lifecycle states</option>
+                        {MOD_LIFECYCLES.map((s) => (
+                          <option key={s.key} value={s.key}>{s.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs text-gray-400 uppercase tracking-wide mb-1.5">Sort by</label>
+                      <select
+                        value={sort}
+                        onChange={(e) => setSort(e.target.value as any)}
+                        className="w-full glass-field"
+                      >
+                        <option value="name-asc">Name A → Z</option>
+                        <option value="name-desc">Name Z → A</option>
+                        <option value="newest">Newest first</option>
+                        <option value="oldest">Oldest first</option>
+                        <option value="status">Status (problems first)</option>
                       </select>
                     </div>
                     <div className="pt-2 border-t border-white/5 flex items-center justify-end gap-2">
@@ -731,9 +761,64 @@ return (
           label="mod"
           pageSize={pageSize}
           onPageSizeChange={setPageSize}
-          extra={<>{stats.active} active · {stats.pending} pending{filtered.length > pageSize ? <> · showing first {pageSize}</> : null}</>}
+          extra={
+            <>
+              {stats.running} running · {stats.ready} ready · {stats.pending} pending
+              {stats.blocked > 0 ? <> · {stats.blocked} blocked</> : null}
+              {stats.failed > 0 ? <> · <span className="text-red-300">{stats.failed} failed</span></> : null}
+              {filtered.length > pageSize ? <> · showing first {pageSize}</> : null}
+            </>
+          }
         />
       </div>
+
+      {!loading && visible.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 mb-3 text-xs">
+          <label className="inline-flex items-center gap-1.5 text-gray-400 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={visible.length > 0 && visible.every((m) => selected.has(m.id))}
+              onChange={toggleSelectAllVisible}
+              className="rounded border-white/20 bg-black/30"
+            />
+            Select all shown
+          </label>
+          {selected.size > 0 && (
+            <>
+              <span className="text-gray-500">{selected.size} selected</span>
+              <button
+                onClick={() => runBulk('activate')}
+                disabled={bulkBusy}
+                className="px-2 py-1 rounded border border-emerald-700/40 bg-emerald-900/30 text-emerald-200 hover:bg-emerald-900/50 disabled:opacity-50"
+              >
+                Activate
+              </button>
+              <button
+                onClick={() => runBulk('deactivate')}
+                disabled={bulkBusy}
+                className="px-2 py-1 rounded border border-white/10 bg-white/5 text-white hover:bg-white/10 disabled:opacity-50"
+              >
+                Deactivate
+              </button>
+              <button
+                onClick={() => runBulk('delete')}
+                disabled={bulkBusy}
+                className="px-2 py-1 rounded border border-red-900/40 bg-red-900/20 text-red-200 hover:bg-red-900/30 disabled:opacity-50"
+              >
+                Delete
+              </button>
+              <button
+                onClick={() => setSelected(new Set())}
+                disabled={bulkBusy}
+                className="px-2 py-1 rounded text-gray-400 hover:text-white disabled:opacity-50"
+              >
+                Clear
+              </button>
+              {bulkBusy && <span className="text-gray-500">Working…</span>}
+            </>
+          )}
+        </div>
+      )}
 
       {!loading && error && mods.length === 0 && (
         <ErrorState
@@ -759,6 +844,13 @@ return (
                    style={{ background: 'linear-gradient(to right, transparent, color-mix(in srgb, var(--ks-text-heading, #ffffff) 30%, transparent), transparent)' }}
                  />
                 <header className="flex items-start gap-3 min-w-0">
+                  <input
+                    type="checkbox"
+                    checked={selected.has(m.id)}
+                    onChange={() => toggleSelected(m.id)}
+                    aria-label={`Select ${m.name}`}
+                    className="mt-3 shrink-0 rounded border-white/20 bg-black/30"
+                  />
                   <div className={`shrink-0 w-10 h-10 rounded-lg flex items-center justify-center border bg-black/30 ${m.active ? 'border-emerald-700/60 text-emerald-300' : 'border-white/10 text-gray-300'}`} aria-hidden="true">
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className="w-5 h-5"><path d="M9 2h6l2 4-3 2 3 2-2 4H9l-2-4 3-2-3-2z" /><path d="M12 14v8" /> </svg>
                   </div>
@@ -790,9 +882,19 @@ return (
                       );
                     })()}
                   </div>
-                  <span className={`shrink-0 inline-flex items-center gap-1 text-[10px] uppercase tracking-wide px-2 py-1 rounded-md border ${m.active ? 'bg-emerald-900/60 text-emerald-200 border-emerald-700/60' : 'bg-neutral-800 text-gray-300 border-neutral-700'}`}>
-                    {m.active ? 'Active' : 'Inactive'}
-                  </span>
+                  {(() => {
+                    const state = lifecycleOf(m);
+                    const meta = modLifecycleMeta(state);
+                    return (
+                      <span
+                        className={`shrink-0 inline-flex items-center gap-1 text-[10px] uppercase tracking-wide px-2 py-1 rounded-md border ${meta?.badge || 'bg-neutral-800 text-gray-300 border-neutral-700'}`}
+                        title={m.status ? `Lifecycle: ${meta?.label || state}` : `Runtime: ${m.active ? 'active' : 'inactive'}`}
+                      >
+                        {meta && <span className={`w-1.5 h-1.5 rounded-full ${meta.dot}`} aria-hidden="true" />}
+                        {meta?.label || (m.active ? 'Active' : 'Inactive')}
+                      </span>
+                    );
+                  })()}
                 </header>
 
                 {/* Requested permissions summary */}
