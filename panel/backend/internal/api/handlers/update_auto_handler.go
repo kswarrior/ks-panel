@@ -231,8 +231,11 @@ func runAutoPanelUpdate(remoteVersion string) {
 			msg = "checksum failure: " + sf.Msg
 		}
 		log.Printf("panel auto-update: stage failed: %v", serr)
-		recordSystemActivity(models.ActivityCategorySystem, "self_update", "auto",
-			fmt.Sprintf("auto panel update to v%s failed: %s (live binary untouched)", remoteVersion, msg))
+		if last := time.Unix(0, panelAutoFailureAuditAt.Load()); time.Since(last) >= panelAutoFailureAuditInterval {
+			panelAutoFailureAuditAt.Store(time.Now().UnixNano())
+			recordSystemActivity(models.ActivityCategorySystem, "self_update", "auto",
+				fmt.Sprintf("auto panel update to v%s failed: %s (live binary untouched)", remoteVersion, msg))
+		}
 		return
 	}
 	// Record the installed version BEFORE the relaunch: this process exits
