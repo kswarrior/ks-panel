@@ -263,17 +263,17 @@ func AIConfigHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var body struct {
-			Enabled     *bool    `json:"enabled"`
-			BaseURL     *string  `json:"base_url"`
-			APIKey      *string  `json:"api_key"`
-			ModelID     *string  `json:"model_id"`
-			OllamaMode  *bool    `json:"ollama_mode"`
-			Temperature *float64 `json:"temperature"`
-			MaxTokens   *int     `json:"max_tokens"`
-			AllowWrites *bool    `json:"allow_writes"`
-			SystemExtra *string  `json:"system_extra"`
-			HostingName *string  `json:"hosting_name"`
-			HostingAbout *string `json:"hosting_about"`
+			Enabled      *bool    `json:"enabled"`
+			BaseURL      *string  `json:"base_url"`
+			APIKey       *string  `json:"api_key"`
+			ModelID      *string  `json:"model_id"`
+			OllamaMode   *bool    `json:"ollama_mode"`
+			Temperature  *float64 `json:"temperature"`
+			MaxTokens    *int     `json:"max_tokens"`
+			AllowWrites  *bool    `json:"allow_writes"`
+			SystemExtra  *string  `json:"system_extra"`
+			HostingName  *string  `json:"hosting_name"`
+			HostingAbout *string  `json:"hosting_about"`
 
 			FallbackBaseURL    *string  `json:"fallback_base_url"`
 			FallbackAPIKey     *string  `json:"fallback_api_key"`
@@ -882,23 +882,23 @@ func aiFleetCounts(con *sql.DB, uid int64) (instN, nodeN, tmplN int64) {
 // ---------------------------------------------------------------------------
 
 type aiMsg struct {
-	Role      string       `json:"role"`
-	Content   string       `json:"content"`
-	ToolCallID string      `json:"tool_call_id,omitempty"`
-	Name      string       `json:"name,omitempty"`
-	ToolCalls []aiToolCall `json:"tool_calls,omitempty"`
+	Role       string       `json:"role"`
+	Content    string       `json:"content"`
+	ToolCallID string       `json:"tool_call_id,omitempty"`
+	Name       string       `json:"name,omitempty"`
+	ToolCalls  []aiToolCall `json:"tool_calls,omitempty"`
 }
 
 type aiToolCall struct {
-	ID      string         `json:"id"`
-	Name    string         `json:"name"`
-	Args    map[string]any `json:"args"`
+	ID      string          `json:"id"`
+	Name    string          `json:"name"`
+	Args    map[string]any  `json:"args"`
 	RawArgs json.RawMessage `json:"-"`
 }
 
 type aiToolDef struct {
-	Type     string     `json:"type"`
-	Function aiFuncDef  `json:"function"`
+	Type     string    `json:"type"`
+	Function aiFuncDef `json:"function"`
 }
 
 type aiFuncDef struct {
@@ -907,8 +907,12 @@ type aiFuncDef struct {
 	Parameters  map[string]any `json:"parameters"`
 }
 
-func aiStrProp(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
-func aiIntProp(desc string) map[string]any { return map[string]any{"type": "integer", "description": desc} }
+func aiStrProp(desc string) map[string]any {
+	return map[string]any{"type": "string", "description": desc}
+}
+func aiIntProp(desc string) map[string]any {
+	return map[string]any{"type": "integer", "description": desc}
+}
 
 func aiToolDefs() []aiToolDef {
 	obj := func(props map[string]any, req ...string) map[string]any {
@@ -970,8 +974,8 @@ func aiToolDefs() []aiToolDef {
 			"action":      aiStrProp("one of: start, stop, restart"),
 		}, "instance_id", "action")),
 		mk("update_settings", "APPROVAL REQUIRED: change panel branding (panel_name, hosting_name, hosting_about only).", obj(map[string]any{
-			"panel_name":   aiStrProp("new panel brand name"),
-			"hosting_name": aiStrProp("hosting brand shown in the assistant identity"),
+			"panel_name":    aiStrProp("new panel brand name"),
+			"hosting_name":  aiStrProp("hosting brand shown in the assistant identity"),
 			"hosting_about": aiStrProp("short about-us blurb"),
 		})),
 		mk("create_theme", "APPROVAL REQUIRED: publish a new global theme.", obj(map[string]any{
@@ -1151,10 +1155,10 @@ func aiProviderChat(ctx context.Context, cfg *repository.AIConfig, msgs []aiMsg,
 	usage := aiUsage{Model: cfg.ModelID}
 	if cfg.OllamaMode {
 		body := map[string]any{
-			"model":   cfg.ModelID,
+			"model":    cfg.ModelID,
 			"messages": aiWireMessages(msgs, false),
-			"stream":  false,
-			"options": map[string]any{"temperature": cfg.Temperature, "num_predict": cfg.MaxTokens},
+			"stream":   false,
+			"options":  map[string]any{"temperature": cfg.Temperature, "num_predict": cfg.MaxTokens},
 		}
 		if len(tools) > 0 {
 			body["tools"] = tools
@@ -1163,7 +1167,7 @@ func aiProviderChat(ctx context.Context, cfg *repository.AIConfig, msgs []aiMsg,
 			Message struct {
 				Content   string `json:"content"`
 				ToolCalls []struct {
-					ID       string          `json:"id"`
+					ID       string `json:"id"`
 					Function struct {
 						Name      string          `json:"name"`
 						Arguments json.RawMessage `json:"arguments"`
@@ -1429,14 +1433,14 @@ func aiPostJSON(ctx context.Context, client *http.Client, url, apiKey string, bo
 // ---------------------------------------------------------------------------
 
 type aiCallCtx struct {
-	con     *sql.DB
-	uid     int64
+	con      *sql.DB
+	uid      int64
 	username string
-	role    string
-	perms   []string
-	checker *permissions.Checker
-	r       *http.Request
-	cfg     *repository.AIConfig
+	role     string
+	perms    []string
+	checker  *permissions.Checker
+	r        *http.Request
+	cfg      *repository.AIConfig
 }
 
 func (a *aiCallCtx) hasAny(keys ...string) bool {
@@ -1462,7 +1466,7 @@ var aiWriteTools = map[string]bool{
 	"instance_action": true, "update_settings": true, "create_theme": true,
 	"create_template": true, "create_instance_page": true, "create_user": true,
 	"deploy_instance": true,
-	"edit_instance": true, "reinstall_instance": true, "delete_instance": true,
+	"edit_instance":   true, "reinstall_instance": true, "delete_instance": true,
 	"suspend_instance": true, "unsuspend_instance": true,
 	"edit_template": true, "delete_template": true,
 	"edit_template_steps": true, "set_template_command": true,
@@ -1470,7 +1474,7 @@ var aiWriteTools = map[string]bool{
 	"create_node": true, "edit_node": true, "delete_node": true,
 	"edit_instance_page": true, "delete_instance_page": true,
 	"reinstall_panel": true,
-	"edit_user": true, "delete_user": true,
+	"edit_user":       true, "delete_user": true,
 	"edit_theme": true, "delete_theme": true,
 	"create_ticket": true, "reply_ticket": true, "update_ticket": true,
 	"broadcast_notification": true,
@@ -1484,7 +1488,7 @@ var aiReadTools = map[string]bool{
 	"get_node": true, "get_template": true,
 	"list_instance_pages": true, "get_instance_page": true,
 	"check_panel_update": true,
-	"list_users": true, "get_user": true, "list_roles": true,
+	"list_users":         true, "get_user": true, "list_roles": true,
 	"list_themes": true, "list_tickets": true, "get_ticket": true,
 }
 
@@ -1828,7 +1832,7 @@ func aiToolGetTemplate(a *aiCallCtx, id int64, section string) (string, *aiTicke
 	case "summary":
 		return aiJSON(map[string]any{
 			"id": t.ID, "name": t.Name, "kind": t.Kind, "image": t.Image,
-			"description_chars": len(t.Description),
+			"description_chars":  len(t.Description),
 			"install_step_count": len(steps),
 			"command":            cmd,
 			"actions":            actions,
@@ -1873,7 +1877,7 @@ func aiToolGetTemplate(a *aiCallCtx, id int64, section string) (string, *aiTicke
 			"id": t.ID, "name": t.Name, "kind": t.Kind,
 			"description": t.Description, "image": t.Image,
 			"command": cmd, "actions": actions,
-			"ports": ports,
+			"ports":         ports,
 			"install_steps": steps,
 		}), nil, nil
 	}
@@ -2775,7 +2779,11 @@ func aiExecCreateTheme(a *aiCallCtx, args map[string]any) (string, error) {
 		return "", fmt.Errorf("server error")
 	}
 	id = "ai-" + id[:12]
-	t, err := repository.NewThemeRepository(a.con).CreateTheme(repository.UpsertThemeInput{
+	repo := repository.NewThemeRepository(a.con)
+	if v := validateStoredTheme(repo, id, name, json.RawMessage(spec)); !v.Valid() {
+		return "", fmt.Errorf("create theme failed validation: %s", strings.Join(v.Errors, "; "))
+	}
+	t, err := repo.CreateTheme(repository.UpsertThemeInput{
 		ID: id, Name: name, Description: aiStr(args, "description"),
 		Spec: json.RawMessage(spec), Builtin: false, CreatedBy: a.uid,
 	})
@@ -2785,7 +2793,7 @@ func aiExecCreateTheme(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategorySystem, Action: "create",
 		TargetLabel: name,
-		Message: fmt.Sprintf("AI assistant published global theme %q for %s", name, a.username),
+		Message:     fmt.Sprintf("AI assistant published global theme %q for %s", name, a.username),
 	})
 	return fmt.Sprintf("published global theme %q (id %s)", t.Name, t.ID), nil
 }
@@ -2966,7 +2974,7 @@ func aiExecCreateUser(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryUser, Action: "create",
 		TargetLabel: u.Username,
-		Message: fmt.Sprintf("AI assistant created user %q (<%s>, role=%s) for %s", u.Username, u.Email, roleName, a.username),
+		Message:     fmt.Sprintf("AI assistant created user %q (<%s>, role=%s) for %s", u.Username, u.Email, roleName, a.username),
 	})
 	return fmt.Sprintf("created user %q with role %q", u.Username, roleName), nil
 }
@@ -2986,11 +2994,11 @@ type aiDeployPlan struct {
 }
 
 type aiEnvSpec struct {
-	Name         string
-	Default      string
-	Required     bool
-	IsSecret     bool
-	Description  string
+	Name        string
+	Default     string
+	Required    bool
+	IsSecret    bool
+	Description string
 }
 
 type aiInstallStep struct {
@@ -3314,7 +3322,7 @@ func aiExecEditInstance(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryInstance, Action: "rename",
 		TargetID: &inst.ID, TargetLabel: inst.Name,
-		Message:  fmt.Sprintf("AI assistant renamed instance %q display name to %q for %s", inst.Name, name, a.username),
+		Message: fmt.Sprintf("AI assistant renamed instance %q display name to %q for %s", inst.Name, name, a.username),
 	})
 	return fmt.Sprintf("renamed instance %q display name to %q", inst.Name, name), nil
 }
@@ -3407,7 +3415,7 @@ func aiExecReinstallInstance(a *aiCallCtx, args map[string]any) (string, error) 
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryInstance, Action: "reinstall",
 		TargetID: &inst.ID, TargetLabel: inst.Name,
-		Message:  fmt.Sprintf("AI assistant reinstalled instance %q (%s on %q) for %s — workload wiped and redeployed", inst.Name, inst.Kind, node.Name, a.username),
+		Message: fmt.Sprintf("AI assistant reinstalled instance %q (%s on %q) for %s — workload wiped and redeployed", inst.Name, inst.Kind, node.Name, a.username),
 	})
 	go reinstallAsync(inst.ID, inst.NodeID, inst.Kind, inst.Name, cfg)
 	return fmt.Sprintf("reinstall of %q started — watch its status on the Instances page", inst.Name), nil
@@ -3473,7 +3481,7 @@ func aiExecDeleteInstance(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryInstance, Action: "destroy",
 		TargetID: &id, TargetLabel: inst.Name,
-		Message:  fmt.Sprintf("AI assistant destroyed instance %q (%s) on %q for %s", inst.Name, inst.Kind, inst.NodeName, a.username),
+		Message: fmt.Sprintf("AI assistant destroyed instance %q (%s) on %q for %s", inst.Name, inst.Kind, inst.NodeName, a.username),
 	})
 	return fmt.Sprintf("deleted instance %q", inst.Name), nil
 }
@@ -3526,7 +3534,7 @@ func aiExecSuspendInstance(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryInstance, Action: "suspend",
 		TargetID: &id, TargetLabel: inst.Name,
-		Message:  fmt.Sprintf("AI assistant suspended instance %q (count: %d, reason: %s) for %s", inst.Name, count, reason, a.username),
+		Message: fmt.Sprintf("AI assistant suspended instance %q (count: %d, reason: %s) for %s", inst.Name, count, reason, a.username),
 	})
 	return fmt.Sprintf("suspended instance %q (count: %d)", inst.Name, count), nil
 }
@@ -3570,7 +3578,7 @@ func aiExecUnsuspendInstance(a *aiCallCtx, args map[string]any) (string, error) 
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryInstance, Action: "unsuspend",
 		TargetID: &id, TargetLabel: inst.Name,
-		Message:  fmt.Sprintf("AI assistant unsuspended instance %q for %s", inst.Name, a.username),
+		Message: fmt.Sprintf("AI assistant unsuspended instance %q for %s", inst.Name, a.username),
 	})
 	return fmt.Sprintf("unsuspended instance %q", inst.Name), nil
 }
@@ -3646,7 +3654,7 @@ func aiExecEditTemplate(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryTemplate, Action: "update",
 		TargetID: &id, TargetLabel: name,
-		Message:  fmt.Sprintf("AI assistant edited template %q for %s", name, a.username),
+		Message: fmt.Sprintf("AI assistant edited template %q for %s", name, a.username),
 	})
 	return fmt.Sprintf("edited template %q (id %d)", name, tmpl.ID), nil
 }
@@ -3686,7 +3694,7 @@ func aiExecDeleteTemplate(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryTemplate, Action: "delete",
 		TargetID: &id, TargetLabel: name,
-		Message:  fmt.Sprintf("AI assistant deleted template %q for %s", name, a.username),
+		Message: fmt.Sprintf("AI assistant deleted template %q for %s", name, a.username),
 	})
 	return fmt.Sprintf("deleted template %q", name), nil
 }
@@ -3727,7 +3735,7 @@ func aiExecCreateNode(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryNode, Action: "create",
 		TargetID: &nid, TargetLabel: name,
-		Message:  fmt.Sprintf("AI assistant registered edge %q at %s for %s", name, addr, a.username),
+		Message: fmt.Sprintf("AI assistant registered edge %q at %s for %s", name, addr, a.username),
 	})
 	return fmt.Sprintf("registered edge %q (id %d) at %s — edge token (show once, save it now): %s", name, node.ID, addr, token), nil
 }
@@ -3800,7 +3808,7 @@ func aiExecEditNode(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryNode, Action: "update",
 		TargetID: &id, TargetLabel: name,
-		Message:  fmt.Sprintf("AI assistant updated edge %q -> %s for %s", name, addr, a.username),
+		Message: fmt.Sprintf("AI assistant updated edge %q -> %s for %s", name, addr, a.username),
 	})
 	return fmt.Sprintf("updated edge %q -> %s", name, addr), nil
 }
@@ -3850,7 +3858,7 @@ func aiExecDeleteNode(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryNode, Action: "delete",
 		TargetID: &id, TargetLabel: name,
-		Message:  fmt.Sprintf("AI assistant deleted edge %q for %s", name, a.username),
+		Message: fmt.Sprintf("AI assistant deleted edge %q for %s", name, a.username),
 	})
 	return fmt.Sprintf("deleted edge %q", name), nil
 }
@@ -3935,7 +3943,7 @@ func aiExecEditInstancePage(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategorySystem, Action: "update",
 		TargetID: &id, TargetLabel: name,
-		Message:  fmt.Sprintf("AI assistant edited instance page %q for %s", name, a.username),
+		Message: fmt.Sprintf("AI assistant edited instance page %q for %s", name, a.username),
 	})
 	return fmt.Sprintf("edited instance page %q (id %d)", name, p.ID), nil
 }
@@ -3975,7 +3983,7 @@ func aiExecDeleteInstancePage(a *aiCallCtx, args map[string]any) (string, error)
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategorySystem, Action: "delete",
 		TargetID: &id, TargetLabel: name,
-		Message:  fmt.Sprintf("AI assistant deleted instance page %q for %s", name, a.username),
+		Message: fmt.Sprintf("AI assistant deleted instance page %q for %s", name, a.username),
 	})
 	return fmt.Sprintf("deleted instance page %q", name), nil
 }
@@ -4200,7 +4208,7 @@ func aiExecEditTemplateSteps(a *aiCallCtx, args map[string]any) (string, error) 
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryTemplate, Action: "update",
 		TargetID: &id, TargetLabel: tmpl.Name,
-		Message:  fmt.Sprintf("AI assistant edited install workflow of template %q for %s: %s", tmpl.Name, a.username, plan.summary),
+		Message: fmt.Sprintf("AI assistant edited install workflow of template %q for %s: %s", tmpl.Name, a.username, plan.summary),
 	})
 	return plan.summary, nil
 }
@@ -4260,7 +4268,7 @@ func aiSaveTemplateSpec(a *aiCallCtx, tmpl *models.Template, spec map[string]any
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryTemplate, Action: "update",
 		TargetID: &id, TargetLabel: tmpl.Name,
-		Message:  fmt.Sprintf("AI assistant %s for %s", what, a.username),
+		Message: fmt.Sprintf("AI assistant %s for %s", what, a.username),
 	})
 	return what, nil
 }
@@ -4573,7 +4581,7 @@ func aiExecEditTemplatePorts(a *aiCallCtx, args map[string]any) (string, error) 
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryTemplate, Action: "update",
 		TargetID: &id, TargetLabel: tmpl.Name,
-		Message:  fmt.Sprintf("AI assistant edited published ports of template %q for %s: %s", tmpl.Name, a.username, plan.summary),
+		Message: fmt.Sprintf("AI assistant edited published ports of template %q for %s: %s", tmpl.Name, a.username, plan.summary),
 	})
 	return plan.summary, nil
 }
@@ -4653,7 +4661,7 @@ func aiExecEditUser(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryUser, Action: "update",
 		TargetID: &id, TargetLabel: plan.username,
-		Message:  fmt.Sprintf("AI assistant updated user %q (role=%s) for %s", plan.username, plan.roleName, a.username),
+		Message: fmt.Sprintf("AI assistant updated user %q (role=%s) for %s", plan.username, plan.roleName, a.username),
 	})
 	return fmt.Sprintf("updated user %q (role %q)", plan.username, plan.roleName), nil
 }
@@ -4694,7 +4702,7 @@ func aiExecDeleteUser(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryUser, Action: "delete",
 		TargetID: &id, TargetLabel: name,
-		Message:  fmt.Sprintf("AI assistant deleted user %q for %s", name, a.username),
+		Message: fmt.Sprintf("AI assistant deleted user %q for %s", name, a.username),
 	})
 	return fmt.Sprintf("deleted user %q", name), nil
 }
@@ -4737,15 +4745,24 @@ func aiProposeEditTheme(a *aiCallCtx, args map[string]any) (string, string, erro
 	if v, ok := args["description"]; ok {
 		changes["description"] = aiStr(map[string]any{"v": v}, "v")
 	}
+	proposedSpec := string(t.Spec)
 	if v := aiStr(args, "spec"); v != "" {
 		var js map[string]any
 		if err := json.Unmarshal([]byte(v), &js); err != nil {
 			return "", "", fmt.Errorf("spec must be a valid JSON object string")
 		}
+		proposedSpec = v
 		changes["spec"] = "(new spec JSON)"
 	}
 	if len(changes) == 0 {
 		return "", "", fmt.Errorf("nothing to change: provide at least one of name, description, spec")
+	}
+	proposedName := t.Name
+	if v := aiStr(args, "name"); v != "" {
+		proposedName = v
+	}
+	if v := validateStoredTheme(repository.NewThemeRepository(a.con), id, proposedName, json.RawMessage(proposedSpec)); !v.Valid() {
+		return "", "", fmt.Errorf("theme spec failed validation: %s", strings.Join(v.Errors, "; "))
 	}
 	summary := fmt.Sprintf("edit global theme %q", t.Name)
 	diff := aiPretty(map[string]any{"tool": "edit_theme", "theme_id": id, "name": t.Name, "changes": changes})
@@ -4758,6 +4775,9 @@ func aiExecEditTheme(a *aiCallCtx, args map[string]any) (string, error) {
 	t, err := repo.GetTheme(id)
 	if err != nil || t == nil {
 		return "", fmt.Errorf("theme %q not found", id)
+	}
+	if err := aiCheckThemeScope(a, t); err != nil {
+		return "", err
 	}
 	name, desc, spec := t.Name, t.Description, string(t.Spec)
 	if v := aiStr(args, "name"); v != "" {
@@ -4772,12 +4792,13 @@ func aiExecEditTheme(a *aiCallCtx, args map[string]any) (string, error) {
 	if name == "" || !json.Valid([]byte(spec)) {
 		return "", fmt.Errorf("name and a valid JSON spec are required")
 	}
-	// Revision snapshot first (mirrors UpdateThemeHandler) so the
-	// overwrite stays reversible from the theme version history.
-	if next, nerr := repo.NextRevision(id); nerr == nil {
-		_, _ = repo.CreateRevision(id, next, t.Name, t.Description, t.Spec, a.uid)
+	if v := validateStoredTheme(repo, id, name, json.RawMessage(spec)); !v.Valid() {
+		return "", fmt.Errorf("theme spec failed validation: %s", strings.Join(v.Errors, "; "))
 	}
-	if _, err := repo.UpdateTheme(id, name, desc, json.RawMessage(spec)); err != nil {
+	// Atomic snapshot + overwrite (same path as UpdateThemeHandler) so a
+	// concurrent editor can neither lose the previous revision nor overwrite
+	// without an audit row.
+	if _, err := repo.UpdateThemeWithRevision(id, name, desc, json.RawMessage(spec), a.uid); err != nil {
 		return "", fmt.Errorf("edit theme failed: %s", aiCap(err.Error(), 300))
 	}
 	RecordActivity(a.r, repository.ActivityInput{
@@ -4814,6 +4835,9 @@ func aiExecDeleteTheme(a *aiCallCtx, args map[string]any) (string, error) {
 	t, err := repo.GetTheme(id)
 	if err != nil || t == nil {
 		return "", fmt.Errorf("theme %q not found", id)
+	}
+	if err := aiCheckThemeScope(a, t); err != nil {
+		return "", err
 	}
 	name := t.Name
 	if err := repo.DeleteTheme(id); err != nil {
@@ -4893,7 +4917,7 @@ func aiExecCreateTicket(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryTicket, Action: "create",
 		TargetID: &tk.ID, TargetLabel: tk.TicketNo,
-		Message:  fmt.Sprintf("AI assistant opened ticket %s %q for %s", tk.TicketNo, tk.Subject, a.username),
+		Message: fmt.Sprintf("AI assistant opened ticket %s %q for %s", tk.TicketNo, tk.Subject, a.username),
 	})
 	return fmt.Sprintf("opened ticket %s %q", tk.TicketNo, tk.Subject), nil
 }
@@ -4956,7 +4980,7 @@ func aiExecReplyTicket(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryTicket, Action: "comment",
 		TargetID: &id, TargetLabel: tk.TicketNo,
-		Message:  fmt.Sprintf("AI assistant replied to ticket %s for %s", tk.TicketNo, a.username),
+		Message: fmt.Sprintf("AI assistant replied to ticket %s for %s", tk.TicketNo, a.username),
 	})
 	return fmt.Sprintf("replied to ticket %s", tk.TicketNo), nil
 }
@@ -5088,7 +5112,7 @@ func aiExecUpdateTicket(a *aiCallCtx, args map[string]any) (string, error) {
 	RecordActivity(a.r, repository.ActivityInput{
 		Category: models.ActivityCategoryTicket, Action: "update",
 		TargetID: &id, TargetLabel: plan.tk.TicketNo,
-		Message:  fmt.Sprintf("AI assistant triaged ticket %s for %s: %s", plan.tk.TicketNo, a.username, strings.Join(plan.note, ", ")),
+		Message: fmt.Sprintf("AI assistant triaged ticket %s for %s: %s", plan.tk.TicketNo, a.username, strings.Join(plan.note, ", ")),
 	})
 	return fmt.Sprintf("ticket %s updated (%s, now %s)", updated.TicketNo, strings.Join(plan.note, ", "), updated.Status), nil
 }

@@ -417,6 +417,10 @@ func AssignThemeHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "scope is required", http.StatusBadRequest)
 		return
 	}
+	if !themeval.ValidScope(dto.Scope) {
+		http.Error(w, "scope must be area:<id> or page:<id>", http.StatusBadRequest)
+		return
+	}
 	repo, closeFn := openThemeRepo()
 	if repo == nil {
 		http.Error(w, "server error", http.StatusInternalServerError)
@@ -451,6 +455,10 @@ func AssignThemeHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	} else {
+		if _, err := repo.GetTheme(dto.ThemeID); err != nil {
+			http.Error(w, "theme_id not found", http.StatusBadRequest)
+			return
+		}
 		if err := repo.AssignTheme(dto.Scope, dto.ThemeID); err != nil {
 			log.Println("AssignTheme error:", err)
 			http.Error(w, "invalid theme_id or scope", http.StatusBadRequest)
