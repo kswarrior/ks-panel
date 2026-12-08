@@ -281,8 +281,10 @@ function persist(state: PersistShape): void {
 
 // resolveThemeIdByRoute walks the assignment precedence for a given route:
 //   1. an explicit page-level assignment for the page owning the route, then
-//   2. an area-level default for the route's area, then
-//   3. the built-in 'default' theme.
+//   2. an area-level default for the route's area.
+// It returns "" when the route has NO assignment, and the literal "default"
+// when the user explicitly assigned the built-in theme (which must override a
+// global assignment). Callers apply the global/default fallback themselves.
 // The caller passes the assignments map + theme list so this stays a pure
 // function (testable outside the store).
 export function resolveThemeIdByRoute(
@@ -335,7 +337,7 @@ export function resolveThemeIdByRoute(
     const tid = assignments[scopeForArea(area)];
     if (tid) return tid;
   }
-  return 'default';
+  return '';
 }
 
 // ------------------------------------------------------------------
@@ -3083,7 +3085,10 @@ function resolveWithPools(theme: Theme, s: { themes: Theme[]; globalThemes: Them
 
 function resolveThemeFromStore(s: ThemeState, pathname: string): Theme {
   const localTid = resolveThemeIdByRoute(pathname, s.assignments);
-  if (localTid && localTid !== 'default') {
+  // An explicit LOCAL default assignment is a real override: it must win over
+  // an admin global binding, unlike an empty local assignment.
+  if (localTid === 'default') return DEFAULT_THEME;
+  if (localTid) {
     const t = s.themes.find((x) => x.id === localTid);
     if (t) return resolveWithPools(t, s);
   }
@@ -3395,7 +3400,8 @@ function resolveThemeForInitial(pathname: string, s: {
   globalAssignments: Partial<Record<Scope, string>>;
 }): Theme {
   const localTid = resolveThemeIdByRoute(pathname, s.assignments);
-  if (localTid && localTid !== 'default') {
+  if (localTid === 'default') return DEFAULT_THEME;
+  if (localTid) {
     const t = s.themes.find((x) => x.id === localTid);
     if (t) return resolveWithPools(t, s);
   }
