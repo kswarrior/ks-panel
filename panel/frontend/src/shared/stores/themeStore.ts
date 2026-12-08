@@ -3300,6 +3300,18 @@ const initial = loadPersisted();
 // refresh before /api/themes resolves. window.__KSPANEL_BOOTSTRAP__ is set
 // inline in index.html by the Go server, so it is present at module-import.
 {
+  // Emergency escape hatch: /any-page?ks-theme-safe=1 disables every theme
+  // feature for this browser before the first paint; =0 clears it. This works
+  // even when a broken theme makes the UI unusable, without needing devtools.
+  if (typeof window !== 'undefined') {
+    try {
+      const param = new URLSearchParams(window.location.search).get('ks-theme-safe');
+      if (param === '1') setSafeModeFlag(true, 'enabled by ?ks-theme-safe=1');
+      else if (param === '0') setSafeModeFlag(false);
+    } catch {
+      // ignore malformed query strings
+    }
+  }
   loadBootstrapTheme();
   const p = typeof window !== 'undefined' ? stripPanelBase(window.location.pathname) : '/';
   const initialTheme = resolveThemeForInitial(p, {
