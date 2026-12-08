@@ -26,6 +26,8 @@ type InstanceDatabaseBackup struct {
 	Filename   string `json:"filename,omitempty"`
 	SizeBytes  int64  `json:"size_bytes"`
 	Error      string `json:"error,omitempty"`
+	RestoreStatus string `json:"restore_status,omitempty"`
+	RestoreError  string `json:"restore_error,omitempty"`
 	CreatedBy  int64  `json:"created_by"`
 	CreatedAt  string `json:"created_at"`
 	UpdatedAt  string `json:"updated_at"`
@@ -70,7 +72,7 @@ func scanBackup(rows interface{ Scan(...any) error }) (*InstanceDatabaseBackup, 
 	var b InstanceDatabaseBackup
 	var created, updated sql.NullString
 	if err := rows.Scan(&b.ID, &b.DatabaseID, &b.Engine, &b.Status, &b.Filename,
-		&b.SizeBytes, &b.Error, &b.CreatedBy, &created, &updated); err != nil {
+		&b.SizeBytes, &b.Error, &b.RestoreStatus, &b.RestoreError, &b.CreatedBy, &created, &updated); err != nil {
 		return nil, err
 	}
 	b.CreatedAt = created.String
@@ -79,7 +81,7 @@ func scanBackup(rows interface{ Scan(...any) error }) (*InstanceDatabaseBackup, 
 }
 
 const backupSelect = `SELECT id, database_id, engine, status, filename, size_bytes, error,
-	created_by, created_at, updated_at FROM instance_database_backups`
+	restore_status, restore_error, created_by, created_at, updated_at FROM instance_database_backups`
 
 // Create inserts a PENDING backup row.
 func (r *InstanceDatabaseBackupRepository) Create(databaseID int64, engine string, createdBy int64) (*InstanceDatabaseBackup, error) {
@@ -139,6 +141,14 @@ func (r *InstanceDatabaseBackupRepository) Delete(databaseID, id int64) (string,
 		return "", err
 	}
 	return file.Filename, nil
+}
+
+// MarkRestore records restore progress without changing the backup status.
+func (r *InstanceDatabaseBackupRepository) MarkRestore(id int64, status, message string) error {
+	_, err := r.db.Exec(r.rebind(`UPDATE instance_database_backups SET restore_status = ?,
+		restore_error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`),
+		status, truncateDBError(message), id)
+	return err
 }
 
 // CountRunning returns how many backups are currently running for a database.

@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS instance_database_backups (
     filename    VARCHAR(255) NOT NULL DEFAULT '',
     size_bytes  BIGINT       NOT NULL DEFAULT 0,
     error       VARCHAR(512) NOT NULL DEFAULT '',
+    restore_status VARCHAR(16) NOT NULL DEFAULT '',
+    restore_error  VARCHAR(512) NOT NULL DEFAULT '',
     created_by  BIGINT       NOT NULL DEFAULT 0,
     created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
