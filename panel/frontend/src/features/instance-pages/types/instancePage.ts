@@ -379,4 +379,6 @@ export interface UpdateInstancePagePayload {
   sub_pages?: string;
   components?: string;
   configure?: string;
+  permissions?: string;
+  navigation?: string;
 }
