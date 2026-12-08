@@ -13,17 +13,28 @@ import (
 // survives restarts on all three engines without a new migration.
 //
 // The panel always re-fetches version.json in the background every five
-// minutes (handlers.PanelAutoCheckTick, driven once a minute from
-// cli/launch.go) — it is a cheap manifest read, so there is no toggle or
-// operator-tuned interval. Only the last result is persisted here.
+// minutes (handlers.PanelAutoCheckTick, driven by the launch ticker) — it is
+// a cheap manifest read, so there is no operator-tuned interval for it.
+//
+// On top of that, the operator can switch AUTO UPDATE on (System → Panel →
+// Update Channel). While it is on the panel re-checks the manifest every
+// 25 seconds and installs a published update by itself — no confirmation
+// dialog, no delay. The flag plus the "last auto-applied version" guard live
+// here so the toggle survives a restart and a mismatched publish can never
+// hot-loop the same version every 25 seconds.
 const (
 	PanelUpdateAutoLastCheckKey    = "panel_update_auto_last_check_at"
 	PanelUpdateAutoLastRemoteKey   = "panel_update_auto_last_remote"
 	PanelUpdateAutoLastAvailKey    = "panel_update_auto_last_available"
 	PanelUpdateAutoLastErrorKey    = "panel_update_auto_last_error"
 	PanelUpdateAutoLastLocalKey    = "panel_update_auto_last_local"
+	PanelUpdateAutoEnabledKey      = "panel_update_auto_enabled"
+	PanelUpdateAutoAppliedKey      = "panel_update_auto_applied_version"
 	PanelUpdateAutoTimeLayout      = time.RFC3339
 	DefaultPanelUpdateAutoInterval = 5 // minutes — always-on manifest recheck
+	// DefaultPanelUpdateAutoApplyInterval is the re-check cadence while
+	// AUTO UPDATE is enabled: 25 seconds.
+	DefaultPanelUpdateAutoApplyInterval = 25 // seconds — auto-update recheck
 )
 
 // PanelUpdateAutoState is the persisted auto-check status.
@@ -33,6 +44,13 @@ type PanelUpdateAutoState struct {
 	LastAvailable *bool
 	LastError     string
 	LastLocal     string
+	// Enabled mirrors PanelUpdateAutoEnabledKey. Missing row = disabled
+	// (fail-closed: the panel never self-updates unless an operator opted in).
+	Enabled bool
+	// AppliedVersion is the remote version the panel auto-installed last.
+	// A repeat of the same version is skipped so a broken publish cannot
+	// make the panel re-download the same binary every 25 seconds.
+	AppliedVersion string
 }
 
 // GetPanelUpdateAutoState loads the persisted auto-check status. Never fails
