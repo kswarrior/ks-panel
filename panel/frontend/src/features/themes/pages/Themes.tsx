@@ -253,7 +253,12 @@ const Themes: React.FC = () => {
     // to be safe).
     if (found.origin === 'global') {
       if (!canEditGlobal) return;
-      deleteGlobalTheme(id);
+      try {
+        await deleteGlobalTheme(id);
+      } catch (e: any) {
+        const data = e?.response?.data;
+        alert(typeof data === 'string' && data ? data : 'Failed to delete theme');
+      }
     } else {
       deleteTheme(id);
     }
