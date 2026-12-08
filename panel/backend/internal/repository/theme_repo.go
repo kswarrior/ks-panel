@@ -91,7 +91,7 @@ func (r *ThemeRepository) ListThemesWithOwner() ([]models.ThemeWithOwner, error)
 		return out, nil
 	}
 	rows, err := r.db.Query(`
-		SELECT t.id, t.name, t.description, t.spec, t.builtin, t.created_by, t.created_at, t.updated_at, u.username
+		SELECT t.id, t.name, t.description, t.spec, t.builtin, t.created_by, t.owner_id, t.created_at, t.updated_at, u.username
 		FROM themes t
 		LEFT JOIN users u ON u.id = t.created_by
 		ORDER BY t.updated_at DESC`)
@@ -102,16 +102,19 @@ func (r *ThemeRepository) ListThemesWithOwner() ([]models.ThemeWithOwner, error)
 	for rows.Next() {
 		var t models.Theme
 		var spec string
-		var createdBy sql.NullInt64
+		var createdBy, ownerID sql.NullInt64
 		var created, updated string
 		var owner sql.NullString
-		if err := rows.Scan(&t.ID, &t.Name, &t.Description, &spec, &t.Builtin, &createdBy, &created, &updated, &owner); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.Description, &spec, &t.Builtin, &createdBy, &ownerID, &created, &updated, &owner); err != nil {
 			return nil, err
 		}
 		t.Spec = json.RawMessage(spec)
 		if createdBy.Valid {
 			c := createdBy.Int64
 			t.CreatedBy = &c
+		}
+		if ownerID.Valid {
+			t.OwnerID = ownerID.Int64
 		}
 		t.CreatedAt, _ = parseSQLiteTime(created)
 		t.UpdatedAt, _ = parseSQLiteTime(updated)
@@ -396,6 +399,176 @@ func (r *ThemeRepository) UnassignTheme(scope string) error {
 		return fmt.Errorf("scope is required")
 	}
 	_, err := r.db.Exec(`DELETE FROM theme_assignments WHERE scope = ?`, scope)
+	return err
+}
+
+// UpdateThemeWithRevision atomically snapshots the CURRENT theme row into
+// theme_revisions and overwrites the live row. Computing the next revision
+// and applying both writes in ONE transaction removes the read-then-write
+// race the old NextRevision + CreateRevision + UpdateTheme sequence had:
+// two concurrent editors could both read rev N, both insert rev N (one
+// failing on the primary key) and one overwrite could land without a
+// snapshot. A duplicate-key conflict retries with a fresh revision number,
+// so every successful update is guaranteed to have its previous state
+// persisted.
+func (r *ThemeRepository) UpdateThemeWithRevision(id, name, description string, spec json.RawMessage, createdBy int64) (*models.Theme, error) {
+	if id == "" {
+		return nil, fmt.Errorf("theme id is required")
+	}
+	s := string(spec)
+	if s == "" {
+		s = "{}"
+	}
+	now := time.Now().UTC().Format("2006-01-02 15:04:05")
+	var lastErr error
+	for attempt := 0; attempt < 4; attempt++ {
+		tx, err := r.db.Begin()
+		if err != nil {
+			return nil, err
+		}
+		var curName, curDescription, curSpec string
+		err = tx.QueryRow(`SELECT name, description, spec FROM themes WHERE id = ?`, id).
+			Scan(&curName, &curDescription, &curSpec)
+		if err == sql.ErrNoRows {
+			_ = tx.Rollback()
+			return nil, fmt.Errorf("theme not found")
+		}
+		if err != nil {
+			_ = tx.Rollback()
+			return nil, err
+		}
+		if curSpec == "" {
+			curSpec = "{}"
+		}
+		var max sql.NullInt64
+		if err := tx.QueryRow(`SELECT MAX(rev) FROM theme_revisions WHERE theme_id = ?`, id).Scan(&max); err != nil {
+			_ = tx.Rollback()
+			return nil, err
+		}
+		next := 1
+		if max.Valid {
+			next = int(max.Int64) + 1
+		}
+		if createdBy != 0 {
+			_, err = tx.Exec(
+				`INSERT INTO theme_revisions (theme_id, rev, name, description, spec, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				id, next, curName, curDescription, curSpec, createdBy, now,
+			)
+		} else {
+			_, err = tx.Exec(
+				`INSERT INTO theme_revisions (theme_id, rev, name, description, spec, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+				id, next, curName, curDescription, curSpec, now,
+			)
+		}
+		if err != nil {
+			_ = tx.Rollback()
+			if isDupKeyErr(err) {
+				lastErr = err
+				continue
+			}
+			return nil, err
+		}
+		res, err := tx.Exec(
+			`UPDATE themes SET name = ?, description = ?, spec = ?, updated_at = ? WHERE id = ?`,
+			name, description, s, now, id,
+		)
+		if err != nil {
+			_ = tx.Rollback()
+			return nil, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			_ = tx.Rollback()
+			return nil, fmt.Errorf("theme not found")
+		}
+		if err := tx.Commit(); err != nil {
+			if isDupKeyErr(err) {
+				lastErr = err
+				continue
+			}
+			return nil, err
+		}
+		return r.GetTheme(id)
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("theme revision conflict")
+	}
+	return nil, lastErr
+}
+
+// ---- Per-user theme settings (migration 095) ----
+
+// ListUserThemeSettings returns every saved settings document for one user,
+// keyed by theme id. Values are raw JSON objects so the handler can merge
+// them into the public theme store without reshuffling.
+func (r *ThemeRepository) ListUserThemeSettings(userID int64) (map[string]json.RawMessage, error) {
+	out := map[string]json.RawMessage{}
+	if userID == 0 {
+		return out, nil
+	}
+	rows, err := r.db.Query(`SELECT theme_id, settings FROM theme_user_settings WHERE user_id = ?`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var themeID, values string
+		if err := rows.Scan(&themeID, &values); err != nil {
+			return nil, err
+		}
+		if values == "" {
+			values = "{}"
+		}
+		out[themeID] = json.RawMessage(values)
+	}
+	return out, rows.Err()
+}
+
+// UpsertUserThemeSettings stores one user's settings document for a theme.
+// UPDATE-then-INSERT keeps the statement portable across SQLite, Postgres
+// and MySQL (ON CONFLICT is not valid MySQL).
+func (r *ThemeRepository) UpsertUserThemeSettings(userID int64, themeID string, values json.RawMessage) error {
+	if userID == 0 || themeID == "" {
+		return fmt.Errorf("user_id and theme_id are required")
+	}
+	v := string(values)
+	if v == "" {
+		v = "{}"
+	}
+	now := time.Now().UTC().Format("2006-01-02 15:04:05")
+	res, err := r.db.Exec(
+		`UPDATE theme_user_settings SET settings = ?, updated_at = ? WHERE user_id = ? AND theme_id = ?`,
+		v, now, userID, themeID,
+	)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
+	}
+	_, err = r.db.Exec(
+		`INSERT INTO theme_user_settings (user_id, theme_id, settings, updated_at) VALUES (?, ?, ?, ?)`,
+		userID, themeID, v, now,
+	)
+	if err != nil {
+		if isDupKeyErr(err) {
+			_, _ = r.db.Exec(
+				`UPDATE theme_user_settings SET settings = ?, updated_at = ? WHERE user_id = ? AND theme_id = ?`,
+				v, now, userID, themeID,
+			)
+			return nil
+		}
+		return err
+	}
+	return nil
+}
+
+// DeleteUserThemeSettings removes one user's saved values for a theme,
+// reverting them to the theme-defined defaults.
+func (r *ThemeRepository) DeleteUserThemeSettings(userID int64, themeID string) error {
+	if userID == 0 || themeID == "" {
+		return fmt.Errorf("user_id and theme_id are required")
+	}
+	_, err := r.db.Exec(`DELETE FROM theme_user_settings WHERE user_id = ? AND theme_id = ?`, userID, themeID)
 	return err
 }
 
