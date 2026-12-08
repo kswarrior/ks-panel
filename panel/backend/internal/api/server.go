@@ -1097,6 +1097,13 @@ func NewRouter() http.Handler {
 		r.With(requirePermission("MANAGE_PANEL_UPDATE")).Put("/api/system/update-windows/{wid}", handlers.UpdatePanelUpdateWindowHandler)
 		r.With(requirePermission("MANAGE_PANEL_UPDATE")).Delete("/api/system/update-windows/{wid}", handlers.DeletePanelUpdateWindowHandler)
 		r.With(requirePermission("MANAGE_PANEL_UPDATE")).Put("/api/system/update-windows/toggle-all", handlers.ToggleAllPanelUpdateWindowsHandler)
+		// AUTO UPDATE toggle: when on, the panel re-checks the release
+		// manifest every 25 seconds and installs a published update by
+		// itself — no confirmation dialog, no maintenance window. Same
+		// MANAGE_PANEL_UPDATE gate as the manual apply verb; the toggle
+		// change is audit-logged.
+		r.With(requirePermission("MANAGE_PANEL_UPDATE")).Get("/api/system/update-auto", handlers.PanelUpdateAutoStateHandler)
+		r.With(requirePermission("MANAGE_PANEL_UPDATE")).Put("/api/system/update-auto", handlers.PanelUpdateAutoToggleHandler)
 
 		// Activity feed — now strictly permission-gated (permission is King).
 		// No longer open to any authenticated user; requires ACCESS_ADMIN_PANEL.

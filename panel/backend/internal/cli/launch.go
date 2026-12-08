@@ -645,16 +645,23 @@ func securityRetentionLoop(age, interval time.Duration) {
 	}
 }
 
-// panelUpdateAutoLoop drives background panel update rechecks. It ticks once
-// a minute and delegates the due-check (toggle on? interval elapsed?) plus
-// the version.json fetch to handlers.PanelAutoCheckTick, so the "update
-// available" state stays fresh even if nobody opens the System page. All
-// errors are swallowed inside the tick — this goroutine never dies.
+// panelUpdateAutoLoop drives background panel update rechecks. It ticks
+// every 25 seconds and hands the work to the handlers package:
+//
+//   - handlers.PanelAutoCheckTick() — the always-on manifest recheck; it
+//     enforces its own five-minute interval, so the tick cadence does not
+//     change how often the manifest is fetched while auto-update is off.
+//   - handlers.PanelAutoApplyTick() — the AUTO UPDATE path; it is a no-op
+//     unless the operator switched the toggle on, and then it re-checks the
+//     manifest every 25 seconds and installs a published update by itself.
+//
+// All errors are swallowed inside the ticks — this goroutine never dies.
 func panelUpdateAutoLoop() {
-	ticker := time.NewTicker(time.Minute)
+	ticker := time.NewTicker(time.Duration(repository.DefaultPanelUpdateAutoApplyInterval) * time.Second)
 	defer ticker.Stop()
 	for range ticker.C {
 		handlers.PanelAutoCheckTick()
+		handlers.PanelAutoApplyTick()
 	}
 }
 
