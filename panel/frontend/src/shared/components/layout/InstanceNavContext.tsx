@@ -76,7 +76,11 @@ export const InstanceNavProvider: React.FC<{ children: React.ReactNode }> = ({ c
 
   const nav = useMemo<ResolvedNavEntry[]>(() => {
     if (instanceId == null) return [];
-    const entries = resolveInstanceNav(spec);
+    // resolveInstanceNav applies custom page view permissions + navigation
+    // (hidden / visible_if) when access is known; builtin permission keys
+    // are filtered below. While access is null (loading) every configured
+    // page is shown to avoid an empty tab bar flash.
+    const entries = resolveInstanceNav(spec, access);
     // While access is still loading show every configured page (avoids an
     // empty tab bar flash); once it resolves hide pages the caller can't use.
     if (!access) return entries;

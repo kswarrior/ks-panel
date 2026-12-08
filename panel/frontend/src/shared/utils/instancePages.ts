@@ -126,6 +126,105 @@ function findSubPageEntry(slug: string, spec: Record<string, any> | null | undef
   return null;
 }
 
+// Access-control helpers (migration 094). A page row / sub-page may name
+// instance permission keys that the caller must hold to VIEW it; navigation
+// adds hidden + visible_if on top. Empty rule == any instance member. These
+// mirror the backend's specPageAllowed / specPageNavVisible exactly.
+export interface PageAccessContext {
+  unrestricted: boolean;
+  permissions: string[];
+}
+
+/** rawRulePresent mirrors the backend: an absent/empty stored string means
+ *  "inherit parent", while [] / {} are explicit (empty) overrides. */
+function rawRulePresent(raw: unknown): boolean {
+  if (raw == null) return false;
+  if (typeof raw === 'string') return raw.trim() !== '';
+  return true;
+}
+
+interface EffectivePageRule {
+  permissions: string[];
+  navigation: PageNavigationRule;
+}
+
+function effectivePageRule(row: any, sub?: any): EffectivePageRule {
+  const permRaw = sub && rawRulePresent(sub.permissions) ? sub.permissions : row?.permissions;
+  const navRaw = sub && rawRulePresent(sub.navigation) ? sub.navigation : row?.navigation;
+  return {
+    permissions: parsePagePermissionKeys(permRaw),
+    navigation: parsePageNavigationRule(navRaw),
+  };
+}
+
+export function pageAccessAllows(
+  access: PageAccessContext | null | undefined,
+  key: string,
+): boolean {
+  if (!access) return true;
+  return access.unrestricted || access.permissions.includes(key);
+}
+
+function ruleForSlug(
+  slug: string,
+  spec: Record<string, any> | null | undefined,
+): EffectivePageRule | null {
+  const row = findPageRow(slug, spec);
+  if (row) return effectivePageRule(row);
+  const hit = findSubPageEntry(slug, spec);
+  if (hit) return effectivePageRule(hit.parent, hit.sub);
+  return null;
+}
+
+/** pageRequiredPermissions returns the view keys a slug requires ([] == any
+ *  instance member). Useful for precise "you need …" copy. */
+export function pageRequiredPermissions(
+  slug: string,
+  spec: Record<string, any> | null | undefined,
+): string[] {
+  return ruleForSlug(slug, spec)?.permissions ?? [];
+}
+
+/** isPageViewAllowed = slug allow-list + page permission rule. A null access
+ *  (still loading) skips the permission half so the page does not flash an
+ *  error before /access resolves; the backend still enforces it. */
+export function isPageViewAllowed(
+  slug: string,
+  spec: Record<string, any> | null | undefined,
+  access: PageAccessContext | null | undefined,
+): boolean {
+  if (!isPageAllowed(slug, spec)) return false;
+  if (!access) return true;
+  const rule = ruleForSlug(slug, spec);
+  if (!rule || rule.permissions.length === 0) return true;
+  return rule.permissions.some((key) => pageAccessAllows(access, key));
+}
+
+/** isPageNavVisible = view allowed + not hidden + ALL visible_if keys held.
+ *  Hidden pages remain reachable by direct URL; only the sidebar hides them. */
+export function isPageNavVisible(
+  slug: string,
+  spec: Record<string, any> | null | undefined,
+  access: PageAccessContext | null | undefined,
+): boolean {
+  if (!isPageViewAllowed(slug, spec, access)) return false;
+  if (!access) return true;
+  const rule = ruleForSlug(slug, spec);
+  if (!rule) return true;
+  if (rule.navigation.hidden === true) return false;
+  return (rule.navigation.visible_if || []).every((key) => pageAccessAllows(access, key));
+}
+
+/** actionAllowedForAccess applies the saved action's explicit permission or
+ *  its type-derived key. Null access means "not filtered here". */
+export function actionAllowedForAccess(
+  def: import('@/features/instance-pages/types/instancePage').PageActionDef,
+  access: PageAccessContext | null | undefined,
+): boolean {
+  if (!access) return true;
+  return pageAccessAllows(access, pageActionPermission(def));
+}
+
 function labelFor(slug: string, row?: Record<string, any>): string {
   const custom = row && typeof row.label === 'string' ? row.label.trim() : '';
   if (custom !== '') return custom;
@@ -142,7 +241,10 @@ function labelFor(slug: string, row?: Record<string, any>): string {
 // Sub-pages (rows with a slash slug, or nested sub_pages) are NOT tabs: they
 // live INSIDE their parent page and stay reachable by URL only, so e.g.
 // /files/edit keeps the "Files" tab highlighted (NavLink prefix match).
-export function resolveInstanceNav(spec: Record<string, any> | null | undefined): ResolvedNavEntry[] {
+export function resolveInstanceNav(
+  spec: Record<string, any> | null | undefined,
+  access?: PageAccessContext | null,
+): ResolvedNavEntry[] {
   const pages = Array.isArray(spec?.pages) ? (spec!.pages as any[]) : [];
   const entries: ResolvedNavEntry[] = [];
   const usedSlugs = new Set<string>();
@@ -155,6 +257,8 @@ export function resolveInstanceNav(spec: Record<string, any> | null | undefined)
     // Sub-page rows (legacy flattened "files/edit" rows) belong to their
     // parent page — never render them as separate top-level tabs.
     if (slug.includes('/')) continue;
+    // Page-level view permission + sidebar navigation rule (migration 094).
+    if (!isPageNavVisible(slug, spec, access)) continue;
 
     const customIcon = typeof p.icon_svg === 'string' ? p.icon_svg.trim() : '';
     const customColor = typeof (p as any).icon_color === 'string' ? (p as any).icon_color.trim() : '';
@@ -330,7 +434,7 @@ function findPageRow(slug: string, spec: Record<string, any> | null | undefined)
 // pagePayloadFromRow builds the PageContent payload from a top-level spec row.
 // Supports components as either JSON string or inline array (React-like reusable
 // blocks that load on main page and propagate to sub-pages).
-function pagePayloadFromRow(p: any): PageContent {
+function pagePayloadFromRow(p: any, access?: PageAccessContext | null): PageContent {
   const type: PageContentType = ['html', 'markdown', 'blocks', 'react'].includes(p.content_type)
     ? p.content_type
     // No explicit content_type: infer from whichever field carries data.
@@ -338,6 +442,10 @@ function pagePayloadFromRow(p: any): PageContent {
     : p.content_blocks ? 'blocks'
     : p.bundle_js || p.source_tsx ? 'react'
     : 'markdown';
+  const allActions = parseSpecActions(p.actions);
+  const actions = access && allActions
+    ? allActions.filter((def) => actionAllowedForAccess(def, access))
+    : allActions;
   return {
     type,
     html: typeof p.content_html === 'string' ? p.content_html : undefined,
@@ -349,7 +457,7 @@ function pagePayloadFromRow(p: any): PageContent {
       ? p.bundle_js
       : typeof p.source_tsx === 'string' && p.source_tsx.trim() !== '' ? p.source_tsx : undefined,
     bundleCss: typeof p.bundle_css === 'string' ? p.bundle_css : undefined,
-    actions: parseSpecActions(p.actions),
+    actions: actions && actions.length > 0 ? actions : undefined,
     components: parseSpecComponents(p.components),
     configure: parseSpecConfigure(p.configure),
     config: parseSpecConfigValues(p.config ?? (p as any).configure_values),
@@ -389,9 +497,13 @@ function pagePayloadFromSub(s: any, parentComponents?: PageComponentDef[], paren
 // (slug "files/edit") still match directly first. Parent components propagate
 // to sub-pages so a single {{component:name}} definition works React-like on
 // both main and sub-page routes.
-export function getPageContent(slug: string, spec: Record<string, any> | null | undefined): PageContent | null {
+export function getPageContent(
+  slug: string,
+  spec: Record<string, any> | null | undefined,
+  access?: PageAccessContext | null,
+): PageContent | null {
   const p = findPageRow(slug, spec);
-  if (p) return pagePayloadFromRow(p);
+  if (p) return pagePayloadFromRow(p, access);
   const hit = findSubPageEntry(slug, spec);
   if (!hit) return null;
   // Pass parent's components/configure to sub-page payload (handles string or array).
