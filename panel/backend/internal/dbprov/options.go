@@ -3,6 +3,7 @@ package dbprov
 import (
 	"encoding/json"
 	"net"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -51,6 +52,10 @@ func publicAddress(host Host) (string, int) {
 		return host.PublicAddress, port
 	}
 	return host.Address, host.Port
+}
+
+func urlUserInfo(user, password string) string {
+	return url.UserPassword(user, password).String()
 }
 
 func publicHostPort(host Host) string {
