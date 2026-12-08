@@ -414,7 +414,7 @@ const Themes: React.FC = () => {
     }
   };
 
-  const canInstall = canCreateGlobal || canEditGlobal;
+  const canInstall = canCreateGlobal;
 
   const openInstall = () => {
     setInstallOpen(true);
@@ -636,9 +636,10 @@ const Themes: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleDownload(t, origin)}
+                    disabled={origin === 'global' && !canEditGlobal}
                     aria-label={`Download theme ${t.name}`}
-                    title="Download manifest TOML"
-                    className="ks-icon-btn rounded-lg"
+                    title={origin === 'global' && !canEditGlobal ? 'Needs EDIT_THEMES permission' : 'Download manifest TOML'}
+                    className="ks-icon-btn rounded-lg disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></svg>
                   </button>
