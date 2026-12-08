@@ -302,6 +302,12 @@ const Themes: React.FC = () => {
   const onPickUpload = (file: File) => {
     setUploadFile(file);
     setUploadError('');
+    // ZIP packages are inspected server-side (manifest discovery, traversal /
+    // symlink / size limits). There is no JSON preview to show here.
+    if (/\.zip$/i.test(file.name || '')) {
+      setUploadParsed(null);
+      return;
+    }
     file.text().then((txt) => {
       let parsed: Record<string, any> | null = null;
       try { parsed = JSON.parse(txt) as Record<string, any>; } catch { /* */ }
@@ -741,12 +747,18 @@ const Themes: React.FC = () => {
               <span className="text-xs text-gray-400">Manifest file</span>
               <input
                 type="file"
-                accept=".json,.toml,application/json,application/toml"
+                accept=".json,.toml,.zip,application/json,application/toml,application/zip"
                 onChange={(e) => { const f = e.target.files?.[0] || null; if (f) onPickUpload(f); }}
                 className="block w-full mt-1 text-sm text-gray-300 file:mr-3 file:px-3 file:py-1.5 file:rounded file:border-0 file:bg-white file:text-black file:text-sm hover:file:bg-gray-200"
               />
             </label>
 
+            {uploadFile && /\.zip$/i.test(uploadFile.name || '') && (
+              <div className="ks-form-card rounded-lg p-3">
+                <p className="text-gray-300 font-medium">{uploadFile.name}</p>
+                <p className="text-gray-500 text-xs mt-1">ZIP package — the manifest is located and validated on the server during install.</p>
+              </div>
+            )}
             {uploadParsed && (
               <GlassCard className="text-xs">
                 <p className="text-gray-300 font-medium">{uploadParsed.name || '(no name)'}</p>
