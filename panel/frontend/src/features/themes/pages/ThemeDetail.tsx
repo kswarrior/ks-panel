@@ -56,6 +56,8 @@ const ThemeDetail: React.FC = () => {
   const globalThemes = useThemeStore((s) => s.globalThemes);
   const assignments = useThemeStore((s) => s.assignments);
   const globalAssignments = useThemeStore((s) => s.globalAssignments);
+  const beginDraft = useThemeStore((s) => s.beginDraft);
+  const editDraft = useThemeStore((s) => s.editDraft);
   const canEditGlobal = useAuthStore((s) =>
     s.permissions.includes('MANAGE_THEMES') || s.permissions.includes('EDIT_THEMES'),
   );
@@ -87,6 +89,14 @@ const ThemeDetail: React.FC = () => {
   }, [id, assignments, globalAssignments]);
 
   const back = () => navigate('/themes');
+
+  const openStudio = () => {
+    if (!theme) return;
+    // Built-ins are read-only: editing one in place would shadow the shipped
+    // default, so open a detached copy. Real local/global themes edit in place.
+    if (theme.builtin) beginDraft(theme); else editDraft(theme);
+    navigate('/themes/studio');
+  };
 
   const handleDownload = async () => {
     if (!id || !theme) return;
@@ -170,7 +180,7 @@ const ThemeDetail: React.FC = () => {
             ...(isGlobal && canEditGlobal ? [{ key: 'delete', label: deleting ? 'Deleting…' : 'Delete', tone: 'danger' as const }] : []),
           ]}
           onSelect={(k) => {
-            if (k === 'studio') navigate('/themes/studio');
+            if (k === 'studio') openStudio();
             if (k === 'download') handleDownload();
             if (k === 'delete') handleDelete();
           }}
@@ -217,7 +227,7 @@ const ThemeDetail: React.FC = () => {
             <div className="flex justify-between gap-2"><span className="text-gray-400">Created</span><span className="text-white text-xs" title={formatDate(theme.created_at)}>{relativeTime(theme.created_at) || '—'}</span></div>
             <div className="flex justify-between gap-2"><span className="text-gray-400">Updated</span><span className="text-white text-xs" title={formatDate(theme.updated_at)}>{relativeTime(theme.updated_at) || '—'}</span></div>
             <div className="pt-1 flex gap-2">
-              <button onClick={() => navigate('/themes/studio')} className="flex-1 px-3 py-1.5 text-xs rounded-md bg-white text-black hover:bg-gray-200">Open in Studio</button>
+              <button onClick={openStudio} className="flex-1 px-3 py-1.5 text-xs rounded-md bg-white text-black hover:bg-gray-200">Open in Studio</button>
               <button onClick={back} className="px-3 py-1.5 text-xs rounded-md border border-white/10 bg-white/5 hover:bg-white/10 text-gray-300">Back</button>
             </div>
           </div>
