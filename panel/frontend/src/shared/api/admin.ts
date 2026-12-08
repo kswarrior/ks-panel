@@ -14,6 +14,7 @@ import type {
   UpdateApplyResponse,
   ReinstallResponse,
   ReinstallBackgroundResponse,
+  PanelUpdateAutoResponse,
 } from '@/features/system/types/system';
 import type { SecuritySnapshot, SecurityConfig } from '@/features/security/types/security';
 import type {

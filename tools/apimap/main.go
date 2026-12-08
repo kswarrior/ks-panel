@@ -801,13 +801,13 @@ func renderTSV(rep report) string {
 			r.SourceLine, r.Scope, tsvCell(r.Gate), r.Line)
 	}
 	for _, f := range rep.Findings.AuthOnly {
-		fmt.Fprintf(&b, "FINDING_AUTH_ONLY\t%s\t%s\t\t\t%s\n", tsvCell(f.Method), tsvCell(f.Path), f.Line)
+		fmt.Fprintf(&b, "FINDING_AUTH_ONLY\t%s\t%s\t%s\t0\tfinding\t\t%d\n", tsvCell(f.Method), tsvCell(f.Path), tsvCell(f.Detail), f.Line)
 	}
 	for _, f := range rep.Findings.PublicMutating {
-		fmt.Fprintf(&b, "FINDING_PUBLIC_MUTATING\t%s\t%s\t\t\t%s\n", tsvCell(f.Method), tsvCell(f.Path), f.Line)
+		fmt.Fprintf(&b, "FINDING_PUBLIC_MUTATING\t%s\t%s\t%s\t0\tfinding\t\t%d\n", tsvCell(f.Method), tsvCell(f.Path), tsvCell(f.Detail), f.Line)
 	}
 	for _, f := range rep.Findings.Duplicates {
-		fmt.Fprintf(&b, "FINDING_DUPLICATE\t%s\t%s\t\t\t%s\n", tsvCell(f.Method), tsvCell(f.Path), f.Line)
+		fmt.Fprintf(&b, "FINDING_DUPLICATE\t%s\t%s\t%s\t0\tfinding\t\t%d\n", tsvCell(f.Method), tsvCell(f.Path), tsvCell(f.Detail), f.Line)
 	}
 	return b.String()
 }

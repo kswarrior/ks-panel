@@ -226,6 +226,18 @@ export interface ReinstallBackgroundResponse {
   script_path: string;
 }
 
+// PanelUpdateAutoResponse backs the "Auto Update" toggle next to
+// "Scheduled updates" on the System → Panel → Update Channel section.
+// While `enabled` is true the panel re-checks the release manifest every
+// `interval_seconds` and installs a published update by itself — no
+// confirmation dialog and no maintenance window.
+export interface PanelUpdateAutoResponse {
+  enabled: boolean;
+  interval_seconds: number;
+  /** Remote version the panel auto-installed last ("" when never). */
+  applied_version?: string;
+}
+
 // DatabaseInfo is the response shape for the read-only Database admin page.
 // The handler runs a wal_checkpoint(TRUNCATE) before measuring, so every
 // size field here reflects the live committed state of the database rather
