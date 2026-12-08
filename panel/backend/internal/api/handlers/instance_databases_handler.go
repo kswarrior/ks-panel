@@ -660,7 +660,7 @@ func UpdateInstanceDatabaseCredentialsHandler(w http.ResponseWriter, r *http.Req
 		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "invalid username"})
 		return
 	}
-	if _, err := dbprov.ValidatePassword(req.Password); err != nil {
+	if err := dbprov.ValidatePassword(req.Password); err != nil {
 		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}

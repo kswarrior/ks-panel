@@ -46,6 +46,18 @@ func (a instanceAccess) allows(perm string) bool {
 	return false
 }
 
+// allowsAny reports whether the access grants at least one of the supplied
+// keys. It backs transitional checks where a legacy key keeps granting the
+// capability the granular key now names explicitly.
+func (a instanceAccess) allowsAny(perms ...string) bool {
+	for _, perm := range perms {
+		if a.allows(perm) {
+			return true
+		}
+	}
+	return false
+}
+
 // resolveInstanceAccess resolves one user's access to an instance row.
 func resolveInstanceAccess(con *sql.DB, inst *models.Instance, uid int64) (instanceAccess, error) {
 	if uid == 0 {
