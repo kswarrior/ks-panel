@@ -283,11 +283,13 @@ const ThemeStudio: React.FC = () => {
   const createGlobalTheme = useThemeStore((s) => s.createGlobalTheme);
   const updateGlobalTheme = useThemeStore((s) => s.updateGlobalTheme);
   const globalThemes = useThemeStore((s) => s.globalThemes);
-  const canManageGlobal = useAuthStore((s) =>
-    s.permissions.includes('MANAGE_THEMES') ||
-    s.permissions.includes('CREATE_GLOBAL_THEMES') ||
-    s.permissions.includes('EDIT_THEMES'),
+  const canCreateGlobal = useAuthStore((s) =>
+    s.permissions.includes('MANAGE_THEMES') || s.permissions.includes('CREATE_GLOBAL_THEMES'),
   );
+  const canEditGlobal = useAuthStore((s) =>
+    s.permissions.includes('MANAGE_THEMES') || s.permissions.includes('EDIT_THEMES'),
+  );
+  const canManageGlobal = canCreateGlobal || canEditGlobal;
 
   const [tab, setTab] = useState<TabKey>('theme');
   const [name, setName] = useState('');
@@ -338,7 +340,7 @@ const ThemeStudio: React.FC = () => {
     const d = useThemeStore.getState().draft;
     if (!d || !d.id) return;
     const next =
-      globalThemes.some((t) => t.id === d.id) && canManageGlobal ? 'global'
+      globalThemes.some((t) => t.id === d.id) && canEditGlobal ? 'global'
       : themes.some((t) => t.id === d.id) ? 'local'
       : null;
     // Canonical sync only — suspend right before the setter so an
@@ -348,7 +350,7 @@ const ThemeStudio: React.FC = () => {
       setSaveScope(next);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft?.id, globalThemes, themes, canManageGlobal, saveScope]);
+  }, [draft?.id, globalThemes, themes, canEditGlobal, saveScope]);
 
   if (!draft) {
     return (
@@ -369,10 +371,17 @@ const ThemeStudio: React.FC = () => {
       alert('Please give your theme a name before saving.');
       return;
     }
+    const globalSaveAllowed = editingExisting && existingGlobal ? canEditGlobal : canCreateGlobal;
+    if (saveScope === 'global' && !globalSaveAllowed) {
+      alert(existingGlobal
+        ? 'Publishing changes to an existing global theme needs EDIT_THEMES.'
+        : 'Publishing a new global theme needs CREATE_GLOBAL_THEMES.');
+      return;
+    }
     patchDraftMeta({ name: name.trim(), description: description.trim() });
     setSaving(true);
     try {
-      if (saveScope === 'global' && canManageGlobal) {
+      if (saveScope === 'global' && globalSaveAllowed) {
         const d = useThemeStore.getState().draft;
         if (!d) return;
         const id = asNew ? `theme-${Date.now().toString(36)}` : (d.id || `theme-${Date.now().toString(36)}`);
@@ -426,7 +435,7 @@ const ThemeStudio: React.FC = () => {
             style={PILL_TAB_STYLE}
           >
             <option value="local">Local</option>
-            <option value="global">Global</option>
+            <option value="global" disabled={!(existingGlobal ? canEditGlobal : canCreateGlobal)}>Global</option>
           </select>
         )}
       </PageActionsPill>
