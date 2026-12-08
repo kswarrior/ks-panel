@@ -608,7 +608,7 @@ const Mods: React.FC = () => {
     setSelected(new Set());
     await load();
     if (action !== 'delete') void refreshSlots();
-    const parts = [`${ok} ${action}d`];
+    const parts = [`${ok} ${action === 'activate' ? 'activated' : action === 'deactivate' ? 'deactivated' : 'deleted'}`];
     if (needsGrants) parts.push(`${needsGrants} need permission approval`);
     if (failed) parts.push(`${failed} failed`);
     alert(parts.join(' · '));
