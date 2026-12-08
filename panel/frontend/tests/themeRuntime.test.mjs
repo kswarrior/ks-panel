@@ -138,3 +138,78 @@ test('contrast audit flags an unreadable card', () => {
   assert.ok(checks.length > 0);
   assert.ok(checks.some((c) => !c.pass));
 });
+
+test('sparse normalisation keeps missing sections inherited from the parent', () => {
+  const parent = detached('parent', {
+    card: { ...clone(DEFAULT_THEME.card), background: '#111111' },
+    background: { ...clone(DEFAULT_THEME.background), color: '#101010' },
+  });
+  // This is exactly what loadPersisted()/loadGlobal() feed the resolver: a
+  // stored child that only overrides card.text_color. Normalising with the
+  // default theme spread used to fill card.background/background with defaults
+  // and silently replace the parent's values.
+  const child = runtime.normaliseTheme(
+    { id: 'child', name: 'child', parent_id: 'parent', card: { text_color: '#abcdef' } },
+    { sparse: true },
+  );
+  assert.equal(child.background, undefined);
+  assert.equal(child.card.background, undefined);
+  const resolved = runtime.resolveThemeInheritance(child, { local: [parent, child], global: [] });
+  assert.equal(resolved.theme.card.background, '#111111');
+  assert.equal(resolved.theme.card.text_color, '#abcdef');
+  assert.equal(resolved.theme.background.color, '#101010');
+});
+
+test('sparse child customCSS keeps the parent global CSS and merges scoped CSS', () => {
+  const parent = detached('parent', {
+    customCSS: { global: '.parent { color: red; }', scopes: { 'area:admin': '.parent-admin {}' } },
+  });
+  const child = runtime.normaliseTheme(
+    {
+      id: 'child',
+      name: 'child',
+      parent_id: 'parent',
+      customCSS: { scopes: { 'page:settings': '.child-page {}' } },
+    },
+    { sparse: true },
+  );
+  const resolved = runtime.resolveThemeInheritance(child, { local: [parent, child], global: [] });
+  assert.equal(resolved.theme.customCSS.global, '.parent { color: red; }');
+  assert.equal(resolved.theme.customCSS.scopes['area:admin'], '.parent-admin {}');
+  assert.equal(resolved.theme.customCSS.scopes['page:settings'], '.child-page {}');
+});
+
+test('inheritance depth allows 8 parent links and rejects 9', () => {
+  const makeChain = (links) => {
+    const themes = [];
+    for (let i = links; i >= 0; i--) {
+      const t = detached(`t${i}`, i === links ? {} : { parent_id: `t${i + 1}` });
+      themes.push(t);
+    }
+    return themes;
+  };
+  const okThemes = makeChain(8);
+  const ok = runtime.resolveThemeInheritance(okThemes[okThemes.length - 1], { local: okThemes, global: [] });
+  assert.equal(ok.warnings.filter((w) => w.level === 'error').length, 0);
+  assert.equal(ok.chain.length, 9);
+
+  const tooDeepThemes = makeChain(9);
+  const tooDeep = runtime.resolveThemeInheritance(tooDeepThemes[tooDeepThemes.length - 1], { local: tooDeepThemes, global: [] });
+  assert.ok(tooDeep.warnings.some((w) => w.level === 'error' && /depth/.test(w.message)));
+});
+
+test('nested scroll tokens validate and unsafe URLs are still rejected', () => {
+  const nested = detached('nested', {
+    scroll: {
+      sidebar: { background: 'rgba(0,0,0,.5)', blur: 8 },
+      page: { thumb_color: '#123456' },
+      tabs: { padding_h: 4 },
+    },
+  });
+  assert.equal(runtime.validateTheme(nested).filter((i) => i.level === 'error').length, 0);
+
+  const unsafe = detached('unsafe', {
+    background: { ...clone(DEFAULT_THEME.background), image_url: 'javascript:alert(1)' },
+  });
+  assert.ok(runtime.validateTheme(unsafe).some((i) => i.path === 'background.image_url' && i.level === 'error'));
+});
