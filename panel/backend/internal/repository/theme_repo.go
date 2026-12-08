@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/example/kspanel/internal/models"
@@ -411,6 +412,20 @@ func (r *ThemeRepository) UnassignTheme(scope string) error {
 // snapshot. A duplicate-key conflict retries with a fresh revision number,
 // so every successful update is guaranteed to have its previous state
 // persisted.
+func themeTxRetryable(err error) bool {
+	if err == nil {
+		return false
+	}
+	if isDupKeyErr(err) {
+		return true
+	}
+	low := strings.ToLower(err.Error())
+	return strings.Contains(low, "database is locked") ||
+		strings.Contains(low, "database table is locked") ||
+		strings.Contains(low, "could not serialize") ||
+		strings.Contains(low, "deadlock")
+}
+
 func (r *ThemeRepository) UpdateThemeWithRevision(id, name, description string, spec json.RawMessage, createdBy int64) (*models.Theme, error) {
 	if id == "" {
 		return nil, fmt.Errorf("theme id is required")
@@ -462,7 +477,7 @@ func (r *ThemeRepository) UpdateThemeWithRevision(id, name, description string, 
 		}
 		if err != nil {
 			_ = tx.Rollback()
-			if isDupKeyErr(err) {
+			if themeTxRetryable(err) {
 				lastErr = err
 				continue
 			}
@@ -481,7 +496,7 @@ func (r *ThemeRepository) UpdateThemeWithRevision(id, name, description string, 
 			return nil, fmt.Errorf("theme not found")
 		}
 		if err := tx.Commit(); err != nil {
-			if isDupKeyErr(err) {
+			if themeTxRetryable(err) {
 				lastErr = err
 				continue
 			}
