@@ -2320,6 +2320,18 @@ func LinkInstancePageHandler(w http.ResponseWriter, r *http.Request) {
 				pageEntry["actions"] = actionsAny
 			}
 		}
+		if page.Permissions != "" {
+			var permsAny []any
+			if jerr := json.Unmarshal([]byte(page.Permissions), &permsAny); jerr == nil && permsAny != nil {
+				pageEntry["permissions"] = permsAny
+			}
+		}
+		if page.Navigation != "" {
+			var navAny map[string]any
+			if jerr := json.Unmarshal([]byte(page.Navigation), &navAny); jerr == nil && navAny != nil {
+				pageEntry["navigation"] = navAny
+			}
+		}
 		if req.IconSVG != "" || page.IconSVG != "" {
 			// Icons render inline in the panel origin — never persist unsanitized
 			// author markup into the template spec.
