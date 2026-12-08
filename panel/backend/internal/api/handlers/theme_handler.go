@@ -146,7 +146,7 @@ func AdminListThemesHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	defer closeFn()
 
-		ts, err := repo.ListThemesWithOwner()
+	ts, err := repo.ListThemesWithOwner()
 	if err != nil {
 		log.Println("ListThemesWithOwner error:", err)
 		http.Error(w, "server error", http.StatusInternalServerError)
@@ -201,6 +201,40 @@ type themeUpsertDTO struct {
 // CreateThemeHandler publishes a global theme. MANAGE_THEMES-gated. Returns
 // 409 on a duplicate id (PRIMARY KEY clash) so the studio can prompt the admin
 // to rename rather than silently overwrite another admin's theme.
+// knownThemeSpecs snapshots every stored theme's raw spec so inheritance
+// validation can walk parent_id chains and reject cycles. The current row is
+// included deliberately: a self-parent (or a cycle back to this theme) must
+// fail instead of being silently accepted.
+func knownThemeSpecs(repo *repository.ThemeRepository) map[string]json.RawMessage {
+	out := map[string]json.RawMessage{}
+	if repo == nil {
+		return out
+	}
+	themes, err := repo.ListThemes()
+	if err != nil {
+		return out
+	}
+	for _, t := range themes {
+		out[t.ID] = t.Spec
+	}
+	return out
+}
+
+// validateStoredTheme runs the theme validator shared by the Studio, the REST
+// API, file uploads, URL installs and marketplace installs. It uses the
+// compiled panel version for compatibility checks.
+func validateStoredTheme(repo *repository.ThemeRepository, id, name string, spec json.RawMessage) *themeval.Validation {
+	return themeval.ValidateTheme(id, name, spec, version.Version, knownThemeSpecs(repo))
+}
+
+func writeThemeValidationFailure(w http.ResponseWriter, v *themeval.Validation) {
+	writeJSONStatus(w, http.StatusBadRequest, map[string]interface{}{
+		"error":    "theme validation failed",
+		"errors":   v.Errors,
+		"warnings": v.Warnings,
+	})
+}
+
 func createThemeFromJSON(w http.ResponseWriter, r *http.Request) {
 	uid, err := UserIDFromContext(r)
 	if err != nil {
@@ -227,6 +261,11 @@ func createThemeFromJSON(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer closeFn()
+
+	if v := validateStoredTheme(repo, dto.ID, dto.Name, dto.Spec); !v.Valid() {
+		writeThemeValidationFailure(w, v)
+		return
+	}
 
 	t, err := repo.CreateTheme(repository.UpsertThemeInput{
 		ID:          dto.ID,
@@ -299,21 +338,20 @@ func UpdateThemeHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if cur, cerr := repo.GetTheme(id); cerr == nil && cur != nil {
-		var editor int64
-		if uid, uerr := UserIDFromContext(r); uerr == nil {
-			editor = uid
-		}
-		if next, nerr := repo.NextRevision(id); nerr == nil {
-			if _, rerr := repo.CreateRevision(id, next, cur.Name, cur.Description, cur.Spec, editor); rerr != nil {
-				log.Println("UpdateTheme revision snapshot error:", rerr)
-			}
-		} else {
-			log.Println("UpdateTheme next-rev error:", nerr)
-		}
+	if v := validateStoredTheme(repo, id, dto.Name, dto.Spec); !v.Valid() {
+		writeThemeValidationFailure(w, v)
+		return
 	}
 
-	t, err := repo.UpdateTheme(id, dto.Name, dto.Description, dto.Spec)
+	editor, _ := UserIDFromContext(r)
+	if _, err := repo.GetTheme(id); err != nil {
+		http.Error(w, "theme not found", http.StatusNotFound)
+		return
+	}
+
+	// Atomic snapshot + overwrite (one transaction) so concurrent saves can
+	// never lose the previous revision or overwrite without an audit row.
+	t, err := repo.UpdateThemeWithRevision(id, dto.Name, dto.Description, dto.Spec, editor)
 	if err != nil {
 		log.Println("UpdateTheme error:", err)
 		http.Error(w, "theme not found", http.StatusNotFound)
