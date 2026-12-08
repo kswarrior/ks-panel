@@ -1763,6 +1763,10 @@ export function activePageThemeCss(pageSlugOrPath?: string): string {
 // the host app, where window.KSPageSDK carries the same API surface.
 const CustomPageView: React.FC<CustomPageViewProps> = ({ content, title, instanceContext, pageSlug }) => {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  // Capability token embedded in this mount's iframe document; every inbound
+  // and outbound bridge message must carry it (opaque-origin frames cannot
+  // be authenticated by origin). Stable for the lifetime of the component.
+  const bridgeChannel = useMemo(() => makeBridgeChannel(), []);
   const wsRef = useRef<Map<string, WebSocket>>(new Map());
   const wsSeq = useRef(0);
   // SPA navigation for bridged pages (sandboxed iframes cannot navigate or
@@ -1871,8 +1875,9 @@ const CustomPageView: React.FC<CustomPageViewProps> = ({ content, title, instanc
       themeCss,
       safeInlineJson(pageConfigMap),
       safeInlineJson(pageSlug ?? ''),
+      bridgeChannel,
     );
-  }, [content.type, content.html, content.components, content.configure, content.config, content.actions, instanceContextJson, location.search, activeTheme, pageSlug, pageConfigMap]);
+  }, [content.type, content.html, content.components, content.configure, content.config, content.actions, instanceContextJson, location.search, activeTheme, pageSlug, pageConfigMap, bridgeChannel]);
 
   // Bridge: parent-side handler for everything the iframe sends up.
   // Keyed on the instance ID (not the context object): InstanceDynamicPage
@@ -1886,12 +1891,18 @@ const CustomPageView: React.FC<CustomPageViewProps> = ({ content, title, instanc
       if (event.source !== iframeRef.current?.contentWindow) return;
       const data = event.data;
       if (!data || typeof data !== 'object' || !data.type) return;
+      // Opaque-origin frames cannot be authenticated by origin alone; the
+      // per-mount capability channel is the second factor. Reject foreign
+      // traffic and oversized payloads before any method dispatch.
+      if ((data as { channel?: unknown }).channel !== bridgeChannel) return;
+      if (bridgeMessageSize(data) > MAX_BRIDGE_MESSAGE_BYTES) return;
 
       switch (data.type) {
         case 'ks-sdk-call': {
           const { id, method, args } = data as { id: string; method: string; args: unknown[] };
+          if (typeof id !== 'string' || id.length === 0 || id.length > 128) break;
           const respond = (payload: Record<string, unknown>) => {
-            iframeRef.current?.contentWindow?.postMessage({ type: 'ks-sdk-response', id, ...payload }, '*');
+            iframeRef.current?.contentWindow?.postMessage({ type: 'ks-sdk-response', id, channel: bridgeChannel, ...payload }, '*');
           };
           const sdk = sdkRef.current;
           if (!sdk) { respond({ error: 'SDK not bound to an instance' }); break; }
@@ -1900,7 +1911,7 @@ const CustomPageView: React.FC<CustomPageViewProps> = ({ content, title, instanc
             break;
           }
           Promise.resolve().then(async () => {
-            const list = args as any[];
+            const list = Array.isArray(args) ? args.slice(0, 32) : [];
             switch (method) {
               case 'executeAction': return sdk.executeAction(list[0]);
               case 'runAction': return sdk.runAction(list[0], list[1]);
@@ -2046,25 +2057,25 @@ const CustomPageView: React.FC<CustomPageViewProps> = ({ content, title, instanc
           try {
             const ws = new WebSocket(url, wsProtocols);
             wsRef.current.set(wsId, ws);
-            ws.onopen = () => iframeRef.current?.contentWindow?.postMessage({ type: 'ks-ws-event', wsId, event: 'open' }, '*');
+            ws.onopen = () => iframeRef.current?.contentWindow?.postMessage({ type: 'ks-ws-event', wsId, event: 'open', channel: bridgeChannel }, '*');
             ws.onmessage = (ev) => {
               // Text frames arrive as strings, binary frames as Blobs. The
               // terminal bridge speaks text frames only — calling .text() on
               // a string throws and silently killed EVERY message to the
               // sandboxed page (terminal showed "connecting…" forever).
               const deliver = (t: string) =>
-                iframeRef.current?.contentWindow?.postMessage({ type: 'ks-ws-event', wsId, event: 'message', data: t }, '*');
+                iframeRef.current?.contentWindow?.postMessage({ type: 'ks-ws-event', wsId, event: 'message', data: t, channel: bridgeChannel }, '*');
               if (typeof ev.data === 'string') { deliver(ev.data); return; }
               if (ev.data instanceof Blob) ev.data.text().then(deliver).catch(() => {});
             };
-            ws.onerror = () => iframeRef.current?.contentWindow?.postMessage({ type: 'ks-ws-event', wsId, event: 'error' }, '*');
+            ws.onerror = () => iframeRef.current?.contentWindow?.postMessage({ type: 'ks-ws-event', wsId, event: 'error', channel: bridgeChannel }, '*');
             ws.onclose = () => {
-              iframeRef.current?.contentWindow?.postMessage({ type: 'ks-ws-event', wsId, event: 'close' }, '*');
+              iframeRef.current?.contentWindow?.postMessage({ type: 'ks-ws-event', wsId, event: 'close', channel: bridgeChannel }, '*');
               wsRef.current.delete(wsId);
             };
-            iframeRef.current.contentWindow?.postMessage({ type: 'ks-ws-opened', reqId: data.reqId, wsId }, '*');
+            iframeRef.current.contentWindow?.postMessage({ type: 'ks-ws-opened', reqId: data.reqId, wsId, channel: bridgeChannel }, '*');
           } catch (e) {
-            iframeRef.current?.contentWindow?.postMessage({ type: 'ks-ws-opened', reqId: data.reqId, error: String(e) }, '*');
+            iframeRef.current?.contentWindow?.postMessage({ type: 'ks-ws-opened', reqId: data.reqId, error: String(e), channel: bridgeChannel }, '*');
           }
           break;
         }
