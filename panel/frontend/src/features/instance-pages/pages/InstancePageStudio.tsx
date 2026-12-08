@@ -109,6 +109,8 @@ const InstancePageStudio: React.FC = () => {
     icon_svg: '',
     icon_color: '',
     actions: '',
+    permissions: '',
+    navigation: '',
   });
   // React build state (POST /:id/build result surfaced on the React tab).
   const [building, setBuilding] = useState(false);
@@ -285,6 +287,8 @@ const InstancePageStudio: React.FC = () => {
       icon_svg: page.icon_svg ?? '',
       icon_color: iconColor.toUpperCase(),
       actions: JSON.stringify(actionDefs),
+      permissions: typeof page.permissions === 'string' ? page.permissions : JSON.stringify(page.permissions ?? []),
+      navigation: typeof page.navigation === 'string' ? page.navigation : JSON.stringify(page.navigation ?? {}),
       sub_pages: subsToJSON(subs),
       components: compsToJSON(components),
       configure: configureToJSON(configure),

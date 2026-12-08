@@ -5,7 +5,7 @@
 // across section components without circular dependencies.
 
 import type { PageActionDef, InstancePageSubPage, PageComponentDef, PageConfigureVar } from '@/features/instance-pages/types/instancePage';
-import { parseSubPages, parsePageComponents, parsePageConfigure } from '@/features/instance-pages/types/instancePage';
+import { parseSubPages, parsePageComponents, parsePageConfigure, parsePagePermissionKeys, parsePageNavigationRule, serializePagePermissions, serializePageNavigation } from '@/features/instance-pages/types/instancePage';
 import { activePageThemeCss } from '@/shared/components/ui/CustomPageView';
 import { getSharedPanelComponentContent } from '@/features/instance-pages/sharedPanelComponents';
 import type { ActionRow, SubPageRow, ComponentRow, ConfigureRow } from '@/features/instance-pages/types/pageStudio';
@@ -36,7 +36,7 @@ export function getErrorMessage(e: any, fallback: string): string {
 let actionSeq = 0;
 export function blankAction(): ActionRow {
   actionSeq += 1;
-  return { id: `a${Date.now()}-${actionSeq}`, name: '', type: 'shell', command: '', path: '', content: '', args: '', open_args: false, env: '{}', timeout: '30', description: '', mode: '', names: '', dest: '' };
+  return { id: `a${Date.now()}-${actionSeq}`, name: '', type: 'shell', command: '', path: '', content: '', args: '', open_args: false, env: '{}', timeout: '30', description: '', mode: '', names: '', dest: '', permission: '' };
 }
 
 // actionsToDefs serialises editor rows into the persisted JSON shape.
@@ -70,6 +70,7 @@ export function actionsToDefs(rows: ActionRow[]): PageActionDef[] {
       mode: r.mode.trim() || undefined,
       names: r.names.trim() ? r.names.split(/\s+/).filter(Boolean) : undefined,
       dest: r.dest.trim() || undefined,
+      ...(r.permission.trim() ? { permission: r.permission.trim() } : {}),
     });
   }
   return out;
@@ -99,6 +100,7 @@ export function defsToActions(json: string | undefined): ActionRow[] {
     mode: typeof d.mode === 'string' ? d.mode : '',
     names: Array.isArray(d.names) ? d.names.join(' ') : '',
     dest: typeof d.dest === 'string' ? d.dest : '',
+    permission: typeof d.permission === 'string' ? d.permission : '',
   }));
 }
 
@@ -160,7 +162,7 @@ export function validateActionRows(rows: ActionRow[]): string {
 let subSeq = 0;
 export function blankSub(): SubPageRow {
   subSeq += 1;
-  return { id: `s${Date.now()}-${subSeq}`, path: '', name: '', content_type: 'html', content_html: '', content_markdown: '', content_blocks: '', source_tsx: '', bundle_js: '', bundle_css: '' };
+  return { id: `s${Date.now()}-${subSeq}`, path: '', name: '', content_type: 'html', content_html: '', content_markdown: '', content_blocks: '', source_tsx: '', bundle_js: '', bundle_css: '', permissions: '', visible_if: '', hidden: false };
 }
 
 export function subRowsFromJSON(json: string | undefined | null): SubPageRow[] {
@@ -180,6 +182,9 @@ export function subRowsFromJSON(json: string | undefined | null): SubPageRow[] {
     // bundle and React subs render "no built bundle".
     bundle_js: typeof (d as any).bundle_js === 'string' ? (d as any).bundle_js : '',
     bundle_css: typeof (d as any).bundle_css === 'string' ? (d as any).bundle_css : '',
+    permissions: (d as any).permissions == null ? '' : parsePagePermissionKeys((d as any).permissions).join(', '),
+    visible_if: (parsePageNavigationRule((d as any).navigation).visible_if || []).join(', '),
+    hidden: parsePageNavigationRule((d as any).navigation).hidden === true,
   }));
 }
 
@@ -202,6 +207,10 @@ export function subsToJSON(rows: SubPageRow[]): string {
       // a good build on the next plain save.
       ...(r.bundle_js ? { bundle_js: r.bundle_js } : {}),
       ...(r.bundle_css ? { bundle_css: r.bundle_css } : {}),
+      ...(r.permissions.trim() ? { permissions: serializePagePermissions(r.permissions.split(',')) } : {}),
+      ...(r.visible_if.trim() || r.hidden
+        ? { navigation: serializePageNavigation({ visible_if: r.visible_if.split(','), hidden: r.hidden }) }
+        : {}),
     }));
   if (defs.length === 0) return '';
   return JSON.stringify(defs);

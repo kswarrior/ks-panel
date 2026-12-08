@@ -11,6 +11,12 @@ import IconColorPicker from '@/shared/components/ui/IconColorPicker';
 import { TagPicker } from '@/features/templates/components/TemplateFormComponents';
 import { CATEGORY_OPTIONS, TYPE_OPTIONS } from '@/features/instance-pages/types/pageStudio';
 import type { InstancePage } from '@/shared/types/instancePage';
+import {
+  parsePageNavigationRule,
+  parsePagePermissionKeys,
+  serializePageNavigation,
+  serializePagePermissions,
+} from '@/shared/types/instancePage';
 
 export interface PageStudioSettingsSectionProps {
   page: Partial<InstancePage>;
@@ -88,6 +94,51 @@ export const PageStudioSettingsSection: React.FC<PageStudioSettingsSectionProps>
           onColorChange={(v) => onChange('icon_color' as any, v as any)}
           previewName={page.name || 'Page'}
         />
+      </div>
+
+      <div className="rounded-lg border border-white/10 bg-black/20 p-3 space-y-3">
+        <div>
+          <h4 className="text-sm font-semibold text-white">Access</h4>
+          <p className="text-xs text-gray-500">
+            Empty means every instance member can view. Keys come from the instance permission catalog
+            (e.g. <code className="font-mono">files.read</code>, <code className="font-mono">terminal.access</code>).
+            Hiding the tab is not authorization — the backend enforces these on direct URLs and actions.
+          </p>
+        </div>
+        <label className="block">
+          <span className="text-xs text-gray-400">View permission keys (comma separated, any one grants access)</span>
+          <input
+            value={parsePagePermissionKeys(page.permissions).join(', ')}
+            onChange={(e) => onChange('permissions', serializePagePermissions(e.target.value.split(',')) as any)}
+            className={`${glassFieldClass} font-mono`}
+            placeholder="files.read, terminal.access"
+          />
+        </label>
+        {(() => {
+          const nav = parsePageNavigationRule(page.navigation);
+          const setNav = (next: typeof nav) => onChange('navigation', serializePageNavigation(next) as any);
+          return (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <label className="block">
+                <span className="text-xs text-gray-400">Sidebar visible_if keys (comma separated, all required)</span>
+                <input
+                  value={(nav.visible_if || []).join(', ')}
+                  onChange={(e) => setNav({ ...nav, visible_if: e.target.value.split(',').map((v) => v.trim()).filter(Boolean) })}
+                  className={`${glassFieldClass} font-mono`}
+                  placeholder="files.read"
+                />
+              </label>
+              <label className="flex items-center gap-2 mt-5 text-sm text-gray-300">
+                <input
+                  type="checkbox"
+                  checked={nav.hidden === true}
+                  onChange={(e) => setNav({ ...nav, hidden: e.target.checked })}
+                />
+                Hide from sidebar (direct URL stays available if permission allows)
+              </label>
+            </div>
+          );
+        })()}
       </div>
 
       <div className="flex items-center gap-3 pt-1">

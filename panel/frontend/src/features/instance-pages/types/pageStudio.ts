@@ -52,6 +52,8 @@ export interface ActionRow {
   names: string;
   /** archive destination archive path / extract destination dir. */
   dest: string;
+  /** explicit instance permission key; blank == derived from action type. */
+  permission: string;
 }
 
 export interface ComponentRow {
@@ -81,6 +83,12 @@ export interface SubPageRow {
   bundle_js: string;
   /** Optional React sub-page CSS. */
   bundle_css: string;
+  /** view permission keys, comma separated in the editor ('' == inherit parent). */
+  permissions: string;
+  /** sidebar visible_if keys, comma separated ('' == inherit parent). */
+  visible_if: string;
+  /** hide this sub-page from navigation (direct URL still works). */
+  hidden: boolean;
 }
 
 export interface ConfigureRow {
