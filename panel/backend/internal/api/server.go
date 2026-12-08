@@ -504,6 +504,20 @@ func NewRouter() http.Handler {
 			r.With(requireUmbrellaOrAction(apikeysG, permissions.ActionDelete)).Delete("/{id}", handlers.AdminDeleteApiKeyHandler)
 		})
 
+		// Admin: database host manager. Only ACCESS_ADMIN_PANEL holders may
+		// see or edit hosts because the records carry encrypted administrative
+		// credentials for the managed database servers.
+		r.Route("/api/database-hosts", func(r chi.Router) {
+			gate := requirePermission("ACCESS_ADMIN_PANEL")
+			r.With(gate).Get("/", handlers.ListDatabaseHostsHandler)
+			r.With(gate).Post("/", handlers.CreateDatabaseHostHandler)
+			r.With(gate).Get("/engines", handlers.DatabaseHostCapabilitiesHandler)
+			r.With(gate).Put("/{host_id}", handlers.UpdateDatabaseHostHandler)
+			r.With(gate).Delete("/{host_id}", handlers.DeleteDatabaseHostHandler)
+			r.With(gate).Post("/{host_id}/test", handlers.TestDatabaseHostHandler)
+			r.With(gate).Get("/{host_id}/allocations", handlers.ListDatabaseHostAllocationsHandler)
+		})
+
 		// Admin: node (edge) management. MANAGE_NODES (umbrella) implies every
 		// action; NODES_* narrow each route. Operational sub-actions (rotate
 		// token, setup/purge local, probes, heartbeats) are gated at the
@@ -954,7 +968,21 @@ func NewRouter() http.Handler {
 			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseCreate)).Post("/", handlers.CreateInstanceDatabaseHandler)
 			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseRead)).Post("/{db_id}/reveal", handlers.RevealInstanceDatabaseHandler)
 			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseUpdate)).Post("/{db_id}/rotate", handlers.RotateInstanceDatabasePasswordHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseUpdate)).Put("/{db_id}", handlers.UpdateInstanceDatabaseCredentialsHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseTest)).Post("/{db_id}/test", handlers.TestInstanceDatabaseHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseRead)).Get("/{db_id}/export", handlers.ExportInstanceDatabaseHandler)
 			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseDelete)).Delete("/{db_id}", handlers.DeleteInstanceDatabaseHandler)
+			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseCreate)).Post("/{db_id}/retry", handlers.RetryInstanceDatabaseProvisioningHandler)
+
+			r.Route("/{db_id}/backups", func(r chi.Router) {
+				backupGate := handlers.RequireInstanceAnyPermission(handlers.InstPermDatabaseBackup, handlers.InstPermDatabaseUpdate)
+				r.With(backupGate).Get("/", handlers.ListInstanceDatabaseBackupsHandler)
+				r.With(backupGate).Post("/", handlers.CreateInstanceDatabaseBackupHandler)
+				r.With(backupGate).Get("/{backup_id}/download", handlers.DownloadInstanceDatabaseBackupHandler)
+				r.With(backupGate).Post("/{backup_id}/restore", handlers.RestoreInstanceDatabaseBackupHandler)
+				r.With(backupGate).Post("/{backup_id}/cancel", handlers.CancelInstanceDatabaseBackupHandler)
+				r.With(backupGate).Delete("/{backup_id}", handlers.DeleteInstanceDatabaseBackupHandler)
+			})
 		})
 
 		// Automation jobs + runs. Trigger is the manual "Run now" hit.
