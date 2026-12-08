@@ -202,3 +202,61 @@ func TestExternalDatabaseImmutableAfterManaged(t *testing.T) {
 		t.Fatalf("managed connection update err = %v", err)
 	}
 }
+
+func TestDatabaseBackupMetadataLifecycle(t *testing.T) {
+	con := newDatabaseProvisioningTestDB(t)
+	alloc, err := NewInstanceDatabaseRepository(con).Create(10, InstanceDatabaseInput{
+		Name: "game_data", Engine: "postgres", Host: "db.example.com", Port: 5432,
+		Username: "ks10_game_data", Password: "db-secret-pass",
+	})
+	if err != nil {
+		t.Fatalf("create allocation: %v", err)
+	}
+	repo := NewInstanceDatabaseBackupRepository(con)
+	row, err := repo.Create(alloc.ID, "postgres", 7)
+	if err != nil {
+		t.Fatalf("create backup: %v", err)
+	}
+	if row.Status != DBBackupPending || row.CreatedBy != 7 {
+		t.Fatalf("backup = %+v", row)
+	}
+	if n, err := repo.CountRunning(alloc.ID); err != nil || n != 1 {
+		t.Fatalf("running count = (%d,%v)", n, err)
+	}
+	if err := repo.MarkStatus(row.ID, DBBackupRunning, "", 0, ""); err != nil {
+		t.Fatalf("mark running: %v", err)
+	}
+	if err := repo.MarkStatus(row.ID, DBBackupCompleted, "backup_1.sql", 1024, ""); err != nil {
+		t.Fatalf("mark completed: %v", err)
+	}
+	if err := repo.MarkRestore(row.ID, "RUNNING", ""); err != nil {
+		t.Fatalf("mark restore: %v", err)
+	}
+	if err := repo.MarkRestore(row.ID, "COMPLETED", ""); err != nil {
+		t.Fatalf("complete restore: %v", err)
+	}
+	rows, err := repo.List(alloc.ID)
+	if err != nil || len(rows) != 1 || rows[0].Filename != "backup_1.sql" || rows[0].SizeBytes != 1024 || rows[0].RestoreStatus != "COMPLETED" {
+		t.Fatalf("list = (%+v,%v)", rows, err)
+	}
+	if _, err := repo.Get(alloc.ID, 99999); !errors.Is(err, ErrDatabaseBackupNotFound) {
+		t.Fatalf("missing backup err = %v", err)
+	}
+	if _, err := repo.Get(11, row.ID); !errors.Is(err, ErrDatabaseBackupNotFound) {
+		t.Fatalf("cross-instance backup lookup err = %v", err)
+	}
+	if _, err := con.Exec(`UPDATE instance_database_backups SET status = 'RUNNING', updated_at = '2000-01-01 00:00:00' WHERE id = ?`, row.ID); err != nil {
+		t.Fatalf("age backup: %v", err)
+	}
+	if err := repo.FailStale(alloc.ID, 2); err != nil {
+		t.Fatalf("fail stale: %v", err)
+	}
+	row, _ = repo.Get(alloc.ID, row.ID)
+	if row.Status != DBBackupFailed {
+		t.Fatalf("stale backup status = %q", row.Status)
+	}
+	name, err := repo.Delete(alloc.ID, row.ID)
+	if err != nil || name != "backup_1.sql" {
+		t.Fatalf("delete backup = (%q,%v)", name, err)
+	}
+}
