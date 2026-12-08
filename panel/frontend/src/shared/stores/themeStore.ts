@@ -41,6 +41,61 @@ import type { ThemeSettingValue } from '@/features/themes/types/theme';
 // helpers below.
 const STORAGE_KEY = 'kspanel.themes';
 const ACTIVE_KEY = 'kspanel.themes.active';
+const LOCAL_SETTINGS_KEY = 'kspanel.theme.settings.local';
+const SAFE_MODE_KEY = 'kspanel.theme.safeMode';
+
+// Per-user theme setting values for LOCAL themes (global themes persist
+// server-side via /api/themes/{id}/settings; the same map is mirrored here so
+// the first paint is correct even before the API responds).
+let localThemeSettings: Record<string, Record<string, ThemeSettingValue>> = {};
+const settingAttrKeys = new Set<string>();
+
+function readLocalThemeSettings(): Record<string, Record<string, ThemeSettingValue>> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(LOCAL_SETTINGS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalThemeSettings(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LOCAL_SETTINGS_KEY, JSON.stringify(localThemeSettings));
+  } catch {
+    // Storage disabled — settings stay session-only.
+  }
+}
+
+localThemeSettings = readLocalThemeSettings();
+
+export function isSafeThemeMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(SAFE_MODE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setSafeModeFlag(on: boolean, reason?: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (on) {
+      window.localStorage.setItem(SAFE_MODE_KEY, '1');
+      if (reason) window.localStorage.setItem(`${SAFE_MODE_KEY}.reason`, reason.slice(0, 300));
+    } else {
+      window.localStorage.removeItem(SAFE_MODE_KEY);
+      window.localStorage.removeItem(`${SAFE_MODE_KEY}.reason`);
+    }
+  } catch {
+    // ignore
+  }
+}
 
 // An assignment scope is either an area id (e.g. 'admin') or a page id
 // (e.g. 'admin.users'). The key encodes which so the resolver only needs a
@@ -607,6 +662,12 @@ function makeDropdownMedia(d: any | undefined): string {
 export interface ApplyOpts {
   preview?: boolean;
   pathname?: string;
+  /** User light/dark preference override (used by the Studio preview). */
+  scheme?: SchemePreference;
+  /** Active theme's per-user setting values (CSS vars / data attributes). */
+  settings?: Record<string, ThemeSettingValue>;
+  /** Internal: resolved scheme key, part of the buildVars cache key. */
+  schemeKey?: string;
 }
 
 // matchingScopeCss walks the SAME page→area precedence as the theme-id
@@ -624,7 +685,7 @@ function matchingScopeCss(scopes: Record<string, string> | undefined, pathname: 
     if (seen.has(scope)) return;
     const css = scopes[scope];
     if (css) {
-      out.push(`/* Custom CSS — ${scope}${suffix} */\n${css}`);
+      out.push(`/* Custom CSS — ${scope}${suffix} */\n${sanitizeCustomCSS(css)}`);
       seen.add(scope);
     }
   };
@@ -670,7 +731,7 @@ function matchingScopeCss(scopes: Record<string, string> | undefined, pathname: 
   const area = areaFor(pathname);
   if (area) {
     const css = scopes[scopeForArea(area)];
-    if (css) out.push(`/* Custom CSS — area:${area} */\n${css}`);
+    if (css) out.push(`/* Custom CSS — area:${area} */\n${sanitizeCustomCSS(css)}`);
   }
   return out.join('\n\n');
 }
@@ -686,12 +747,14 @@ function matchingScopeCss(scopes: Record<string, string> | undefined, pathname: 
 function buildCustomCSSBlock(customCSS: ThemeCustomCSS | undefined, opts?: ApplyOpts): string {
   if (!customCSS) return '';
   const parts: string[] = [];
-  const global = typeof customCSS.global === 'string' ? customCSS.global : '';
+  const global = typeof customCSS.global === 'string' ? sanitizeCustomCSS(customCSS.global) : '';
   if (global.trim()) {
     parts.push(`/* Custom CSS — global (Theme Studio) */\n${global}`);
   }
   const scopes = customCSS.scopes || {};
-  const scopeEntries = Object.entries(scopes).filter(([, css]) => typeof css === 'string' && css.trim());
+  const scopeEntries = Object.entries(scopes)
+    .filter(([, css]) => typeof css === 'string' && css.trim())
+    .map(([scope, css]) => [scope, sanitizeCustomCSS(css)] as const);
   if (scopeEntries.length) {
     let emitted: string[] = [];
     if (opts?.preview) {
@@ -797,7 +860,7 @@ function buildVars(theme: Theme, opts?: ApplyOpts): string {
   // can never serve a stale stylesheet, and preview builds (the studio's
   // live draft) bypass the cache entirely — every slider tick must repaint.
   const preview = !!opts?.preview;
-  const cacheKey = `${theme.id}|${theme.updated_at || ''}|${opts?.pathname || ''}`;
+  const cacheKey = `${theme.id}|${theme.updated_at || ''}|${opts?.pathname || ''}|${opts?.schemeKey || ''}`;
   if (!preview) {
     const cached = buildVarsCache.get(cacheKey);
     if (cached) return cached;
