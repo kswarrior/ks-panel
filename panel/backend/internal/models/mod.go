@@ -196,6 +196,21 @@ type HookDefinition struct {
 	Handler string `json:"handler"` // exported JS function name
 }
 
+// ModScheduleDefinition is one cron-driven timer a v2 mod declares in its
+// manifest (`schedules: [...]`). The panel scheduler evaluates the expression
+// in Timezone (empty = panel local zone) and invokes the exported backendScript
+// function named by Handler while the mod is active. Schedules are in-memory
+// and die with the runtime; timers are not persisted across deactivation.
+//
+// Name is a stable identifier unique within the manifest, used for the admin
+// introspection endpoint and diagnostics.
+type ModScheduleDefinition struct {
+	Name     string `json:"name"`
+	Cron     string `json:"cron"`
+	Handler  string `json:"handler"`
+	Timezone string `json:"timezone,omitempty"`
+}
+
 // CustomPermission is one mod-scoped RBAC key the mod declares. These are
 // persisted as mod_permissions rows alongside the host capabilities,
 // namespaced under the mod (`<slug>:<key>`) so two mods can't collide on
@@ -463,6 +478,7 @@ type ModManifestV2 struct {
 	UIBundleSource      string                 `json:"uiBundleSource"`
 	Slots               []SlotDefinition       `json:"slots"`
 	Hooks               []HookDefinition       `json:"hooks"`
+	Schedules           []ModScheduleDefinition `json:"schedules,omitempty"`
 	PermissionsDeclared []CustomPermission     `json:"permissionsDeclared"`
 	Settings            []ModSettingDefinition `json:"settings"`
 	// Requires declares mod-to-mod dependencies plus the panel/engine/SDK

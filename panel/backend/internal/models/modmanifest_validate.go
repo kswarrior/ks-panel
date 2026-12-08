@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/example/kspanel/internal/cron"
 )
 
 // Manifest schema versions. v1/v2 are the historical static/Goja manifests;
@@ -28,6 +30,7 @@ const (
 	MaxModConflicts    = 64
 	MaxManifestSlots   = 64
 	MaxManifestHooks   = 64
+	MaxManifestSchedules = 16
 	MaxScreenshots     = 8
 	MaxModTags         = 16
 )
@@ -234,6 +237,7 @@ func ValidatePermissionRequests(perms []PermissionReqV2) error {
 // modDeclaredPermRE mirrors the repository contract for the key part of a
 // custom permission after the "<slug>:" namespace.
 var modDeclaredPermRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,63}$`)
+var modScheduleNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // MaxCustomPermissions bounds the custom-permission checklist.
 const MaxCustomPermissions = 16
@@ -296,6 +300,31 @@ func validateSlotsAndHooks(m ModManifestV2) error {
 		}
 		if len(h.Event) > 128 || len(h.Handler) > 128 {
 			return fmt.Errorf("hook #%d: event/handler too long (max 128 chars)", i+1)
+		}
+	}
+	if len(m.Schedules) > 0 && m.EngineVersion < 2 {
+		return fmt.Errorf("schedules require engineVersion 2 or newer")
+	}
+	if len(m.Schedules) > MaxManifestSchedules {
+		return fmt.Errorf("too many schedules declared (%d; max %d)", len(m.Schedules), MaxManifestSchedules)
+	}
+	seenSchedules := map[string]struct{}{}
+	for i, s := range m.Schedules {
+		if !modScheduleNameRE.MatchString(s.Name) {
+			return fmt.Errorf("schedule #%d: invalid name %q (use [a-z0-9_-], max 64 chars)", i+1, s.Name)
+		}
+		if _, ok := seenSchedules[s.Name]; ok {
+			return fmt.Errorf("duplicate schedule name %q", s.Name)
+		}
+		seenSchedules[s.Name] = struct{}{}
+		if _, err := cron.Parse(s.Cron); err != nil {
+			return fmt.Errorf("schedule %q: invalid cron: %w", s.Name, err)
+		}
+		if _, err := cron.ResolveLocation(s.Timezone); err != nil {
+			return fmt.Errorf("schedule %q: %w", s.Name, err)
+		}
+		if strings.TrimSpace(s.Handler) == "" || len(s.Handler) > 128 {
+			return fmt.Errorf("schedule %q: handler is required (max 128 chars)", s.Name)
 		}
 	}
 	return nil
