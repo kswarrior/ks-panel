@@ -1102,6 +1102,108 @@ func normalizePageSource(s string) string {
 	}
 }
 
+// instancePagePermission mirrors one entry of the persisted permissions JSON:
+// a plain key string or an object {key, label?, description?}.
+type instancePagePermission struct {
+	Key        string `json:"key"`
+	Label      string `json:"label,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+// normalizePagePermissions canonicalizes the stored permissions JSON: a JSON
+// array of instance-scoped permission keys (plain strings or
+// {key,label?,description?} objects). Empty == any instance member.
+func normalizePagePermissions(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", nil
+	}
+	if len(s) > maxInstancePageActionsBytes {
+		return "", newErrString("permissions too large (max 64KB of JSON)")
+	}
+	var raw []json.RawMessage
+	if err := json.Unmarshal([]byte(s), &raw); err != nil {
+		return "", newErrString("permissions must be a JSON array")
+	}
+	out := make([]instancePagePermission, 0, len(raw))
+	seen := make(map[string]bool, len(raw))
+	for _, r := range raw {
+		if key, ok := unwrapJSONString(r); ok {
+			key = strings.TrimSpace(key)
+			if key == "" {
+				return "", newErrString("permission key must not be empty")
+			}
+			if seen[key] {
+				return "", newErrString("duplicate permission key: " + key)
+			}
+			seen[key] = true
+			out = append(out, instancePagePermission{Key: key})
+			continue
+		}
+		var p instancePagePermission
+		if err := json.Unmarshal(r, &p); err != nil {
+			return "", newErrString("each permission must be a string or {key,label?,description?} object")
+		}
+		p.Key = strings.TrimSpace(p.Key)
+		if p.Key == "" {
+			return "", newErrString("permission object requires a non-empty key")
+		}
+		if seen[p.Key] {
+			return "", newErrString("duplicate permission key: " + p.Key)
+		}
+		seen[p.Key] = true
+		p.Label = strings.TrimSpace(p.Label)
+		p.Description = strings.TrimSpace(p.Description)
+		out = append(out, p)
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return "", newErrString("permissions: " + err.Error())
+	}
+	return string(b), nil
+}
+
+// instancePageNavigation controls sidebar visibility of a page.
+type instancePageNavigation struct {
+	VisibleIf []string `json:"visible_if"`
+	Hidden    bool     `json:"hidden"`
+}
+
+// normalizePageNavigation canonicalizes the stored navigation JSON:
+// {visible_if: string[], hidden: bool}. Empty == visible to every caller.
+func normalizePageNavigation(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", nil
+	}
+	if len(s) > maxInstancePageActionsBytes {
+		return "", newErrString("navigation too large (max 64KB of JSON)")
+	}
+	var n instancePageNavigation
+	if err := json.Unmarshal([]byte(s), &n); err != nil {
+		return "", newErrString("navigation must be a JSON object {visible_if: string[], hidden: bool}")
+	}
+	for _, v := range n.VisibleIf {
+		if strings.TrimSpace(v) == "" {
+			return "", newErrString("navigation visible_if entries must not be empty")
+		}
+	}
+	b, err := json.Marshal(n)
+	if err != nil {
+		return "", newErrString("navigation: " + err.Error())
+	}
+	return string(b), nil
+}
+
+// unwrapJSONString reports whether r is a JSON string and returns its value.
+func unwrapJSONString(r json.RawMessage) (string, bool) {
+	var key string
+	if err := json.Unmarshal(r, &key); err != nil {
+		return "", false
+	}
+	return key, true
+}
+
 // maxInstancePageActionsBytes caps the persisted actions JSON so a single
 // page definition can't balloon the DB row or the template spec.
 const maxInstancePageActionsBytes = 64 * 1024
