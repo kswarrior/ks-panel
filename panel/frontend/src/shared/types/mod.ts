@@ -49,6 +49,77 @@ export interface Mod {
   updated_at: string;
 }
 
+// Derived lifecycle states from GET /api/mods/{id}/status. Keep in sync with
+// the ModLifecycle* constants in internal/api/handlers/mod_status_handler.go.
+export type ModLifecycleState =
+  | 'installed'
+  | 'pending'
+  | 'ready'
+  | 'running'
+  | 'error'
+  | 'updating'
+  | 'incompatible'
+  | 'blocked';
+
+// Tone + label for the lifecycle chip rendered on cards / detail headers.
+export interface ModLifecycleMeta {
+  key: ModLifecycleState;
+  label: string;
+  badge: string;
+  dot: string;
+}
+
+export const MOD_LIFECYCLES: ModLifecycleMeta[] = [
+  { key: 'running',      label: 'Running',      badge: 'bg-emerald-900/40 text-emerald-200 border-emerald-700/50', dot: 'bg-emerald-400' },
+  { key: 'ready',        label: 'Ready',        badge: 'bg-sky-900/40 text-sky-200 border-sky-700/50',             dot: 'bg-sky-400' },
+  { key: 'pending',      label: 'Pending',      badge: 'bg-amber-900/40 text-amber-200 border-amber-700/50',       dot: 'bg-amber-400' },
+  { key: 'blocked',      label: 'Blocked',      badge: 'bg-orange-900/40 text-orange-200 border-orange-700/50',    dot: 'bg-orange-400' },
+  { key: 'incompatible', label: 'Incompatible', badge: 'bg-red-900/40 text-red-200 border-red-700/50',             dot: 'bg-red-400' },
+  { key: 'error',        label: 'Error',        badge: 'bg-red-900/40 text-red-200 border-red-700/50',             dot: 'bg-red-400' },
+  { key: 'updating',     label: 'Updating',     badge: 'bg-violet-900/40 text-violet-200 border-violet-700/50',    dot: 'bg-violet-400' },
+  { key: 'installed',    label: 'Installed',    badge: 'bg-neutral-800 text-gray-300 border-neutral-700',          dot: 'bg-gray-400' },
+];
+
+export const modLifecycleMeta = (key: string | undefined): ModLifecycleMeta | undefined =>
+  MOD_LIFECYCLES.find((s) => s.key === key);
+
+// Shape of GET /api/mods/{id}/status — the derived state plus the evidence
+// that produced it (pending grants, dependency/conflict issues, runtime row).
+export interface ModStatusResponse {
+  id: number;
+  slug: string;
+  state: ModLifecycleState;
+  reason?: string;
+  active: boolean;
+  engine_mode: string;
+  engine_enabled: boolean;
+  grants_pending: number;
+  dependencies?: ModDependencyIssue[];
+  conflicts?: string[];
+  incompatible?: { requirement?: string; required?: string; current?: string; message?: string };
+  runtime?: ModRuntimeStatus;
+  last_history?: ModHistoryEntry;
+  checked_at: string;
+}
+
+// One install/upgrade/rollback audit row (GET /api/mods/{id}/history).
+// Mirrors repository.ModUpgradeRecord.
+export interface ModHistoryEntry {
+  id: number;
+  mod_id: number;
+  slug: string;
+  from_version: string;
+  to_version: string;
+  from_engine_version: number;
+  to_engine_version: number;
+  previous_sha256?: string;
+  package_sha256: string;
+  status: string;
+  message?: string;
+  created_by: number;
+  created_at: string;
+}
+
 // Install provenance tags the backend stamps on every mod row. Keep in sync
 // with models.ModSource* constants in internal/models/mod.go. "sample" marks
 // mods installed from the panel's built-in sample catalog.
@@ -255,6 +326,9 @@ export interface ModManifestV2 {
   slots?: SlotDefinition[];
   // Event listeners (pre/post) the backendScript subscribes to.
   hooks?: HookDefinition[];
+  // Cron schedules the engine runs while the mod is active (M12). Runtime
+  // only — re-registered on each activation from this manifest block.
+  schedules?: ModScheduleDefinition[];
   // Custom mod-scoped RBAC keys surfaced next to the host capabilities.
   permissionsDeclared?: CustomPermission[];
   // Typed settings the admin configures on the mod's detail page; the mod
@@ -315,6 +389,16 @@ export interface HookDefinition {
   phase: 'pre' | 'post';
   // Exported JS function name the backendScript provides for this hook.
   handler: string;
+}
+
+// One manifest-declared cron schedule. `handler` names an exported function
+// in the backendScript; the panel scheduler invokes it once a minute when due.
+// Keep the validation limits in sync with models.ModScheduleDefinition.
+export interface ModScheduleDefinition {
+  name: string;
+  cron: string;
+  handler: string;
+  timezone?: string;
 }
 
 // A mod-scoped custom RBAC key. The backend namespaces the code under
@@ -413,12 +497,25 @@ export interface ModRuntimeStatus {
   updated_at: string;
 }
 
+// One active runtime schedule surfaced by GET /api/mods/engine (M12).
+// `next_run` is absent when the expression can never fire.
+export interface ModRuntimeSchedule {
+  mod: string;
+  mod_id: number;
+  name: string;
+  cron: string;
+  handler: string;
+  timezone?: string;
+  next_run?: string;
+}
+
 // Shape of GET /api/mods/engine — runtime mode, kill-switch state and the
 // per-mod status table.
 export interface ModEngineDiagnostics {
   mode: ModEngineMode;
   enabled: boolean;
   mods: ModRuntimeStatus[];
+  schedules?: ModRuntimeSchedule[];
 }
 
 // Shape of PUT /api/mods/engine's response.

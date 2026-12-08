@@ -9,6 +9,8 @@ import type {
   ModSample,
   ModLogEntry,
   ModSettingsResponse,
+  ModStatusResponse,
+  ModHistoryEntry,
 } from '@/shared/types/mod';
 
 // Admin Mods API — operates on the /api/mods collection, gated by
@@ -62,6 +64,22 @@ export async function listMods(): Promise<Mod[]> {
 
 export async function getMod(id: number): Promise<Mod> {
   const res = await client.get<Mod>(`/api/mods/${id}`);
+  return res.data;
+}
+
+// Derived lifecycle state (M-lifecycle): running / ready / pending / blocked /
+// incompatible / error, plus the evidence behind it. Fetched on demand so the
+// list endpoint stays cheap.
+export async function getModStatus(id: number): Promise<ModStatusResponse> {
+  const res = await client.get<ModStatusResponse>(`/api/mods/${id}/status`);
+  return res.data;
+}
+
+// Install / upgrade / rollback audit trail, newest first.
+export async function getModHistory(id: number, limit = 50): Promise<ModHistoryEntry[]> {
+  const res = await client.get<ModHistoryEntry[]>(`/api/mods/${id}/history`, {
+    params: { limit },
+  });
   return res.data;
 }
 
