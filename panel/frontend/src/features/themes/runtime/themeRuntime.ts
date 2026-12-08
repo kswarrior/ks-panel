@@ -287,7 +287,7 @@ export function resolveThemeInheritance(raw: Theme, pools: ThemePools): Resolved
   };
 
   const theme = resolveOne(raw, 0);
-  return { theme, chain: chain.reverse(), warnings };
+  return { theme, chain, warnings };
 }
 
 /**
@@ -773,7 +773,9 @@ export function validateTheme(theme: Theme, opts: ValidateThemeOptions = {}): Th
     issues.push({ level: 'error', path: 'card.bg_video', message: 'Card background video URL is not allowed' });
   }
 
-  issues.push(...validateCustomCSS(theme.customCSS?.global));
+  for (const issue of validateCustomCSS(theme.customCSS?.global)) {
+    issues.push({ ...issue, path: 'customCSS.global' });
+  }
   for (const [scope, css] of Object.entries(theme.customCSS?.scopes || {})) {
     for (const issue of validateCustomCSS(css)) issues.push({ ...issue, path: `customCSS.scopes.${scope}` });
   }

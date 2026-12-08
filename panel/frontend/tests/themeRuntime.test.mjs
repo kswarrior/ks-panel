@@ -48,7 +48,7 @@ test('child themes inherit parent tokens and override only their own', () => {
   const child = {
     ...detached('child'),
     parent_id: 'parent',
-    card: { ...clone(DEFAULT_THEME.card), text_color: '#abcdef' },
+    card: { text_color: '#abcdef' },
   };
   const resolved = runtime.resolveThemeInheritance(child, { local: [parent, child], global: [] });
   assert.deepEqual(resolved.chain, ['parent', 'child']);
@@ -102,8 +102,8 @@ test('settings are clamped, filtered and applied to CSS vars + attributes', () =
       { key: 'glow', label: 'Glow', type: 'number', default: 4, min: 0, max: 10, step: 1, css_var: '--ks-glow' },
       { key: 'density', label: 'Density', type: 'select', default: 'cozy', options: [
         { label: 'Cozy', value: 'cozy' }, { label: 'Compact', value: 'compact' },
-      ], data_attr: 'data-ks-density' },
-      { key: 'sharp', label: 'Sharp', type: 'boolean', default: false, data_attr: 'data-ks-sharp' },
+      ], data_attr: 'density' },
+      { key: 'sharp', label: 'Sharp', type: 'boolean', default: false, data_attr: 'sharp' },
     ],
   });
   const { values } = runtime.sanitizeThemeSettings(theme, { glow: 99, density: 'compact', sharp: true, stale: 1 });
@@ -113,8 +113,8 @@ test('settings are clamped, filtered and applied to CSS vars + attributes', () =
   assert.equal(values.stale, undefined);
   const effect = runtime.settingDOMEffect(theme, values);
   assert.equal(effect.vars['--ks-glow'], '10');
-  assert.equal(effect.attrs['data-ks-density'], 'compact');
-  assert.equal(effect.attrs['data-ks-sharp'], 'true');
+  assert.equal(effect.attrs['data-ks-setting-density'], 'compact');
+  assert.equal(effect.attrs['data-ks-setting-sharp'], 'true');
 });
 
 test('validation catches unsafe CSS and id problems', () => {
@@ -136,5 +136,5 @@ test('contrast audit flags an unreadable card', () => {
   });
   const checks = runtime.auditThemeContrast(theme);
   assert.ok(checks.length > 0);
-  assert.ok(checks.some((c) => c.level === 'error' || c.level === 'warning'));
+  assert.ok(checks.some((c) => !c.pass));
 });
