@@ -497,39 +497,7 @@ const PanelTab: React.FC<PanelTabProps> = ({ snap, info, infoErr, infoLoading, r
 
         {check && !check.error && (
           <div className={`ks-card ks-form-card rounded-lg ${check.available ? 'border-emerald-400/30' : ''}`}>
-        {/* Auto Update line — panel installs a published update by itself */}
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <label className="flex items-center gap-3">
-            <span className="text-sm font-medium text-white">Auto Update</span>
-            <button
-              type="button"
-              onClick={() => toggleAutoUpdate(!autoUpdateEnabled)}
-              disabled={autoToggleLoading || autoUpdateLoading}
-              className={`relative inline-flex h-7 w-14 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors ${
-                autoUpdateEnabled
-                  ? 'bg-emerald-500 border-emerald-500'
-                  : 'bg-gray-600 border-gray-600'
-              } disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-400 focus:ring-offset-2 focus:ring-offset-gray-900`}
-              role="switch"
-              aria-checked={autoUpdateEnabled}
-              aria-label={autoUpdateEnabled ? 'Disable auto update' : 'Enable auto update'}
-            >
-              <span
-                aria-hidden="true"
-                className={`inline-block h-6 w-6 transform rounded-full bg-white transition-transform ${
-                  autoUpdateEnabled ? 'translate-x-7' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </label>
-          <span className="text-[11px] text-gray-500">
-            {autoUpdateEnabled
-              ? `Installing updates automatically — checked every ${autoUpdateInterval}s`
-              : 'Install updates automatically without confirmation'}
-          </span>
-        </div>
-        {autoToggleErr && <p className="text-red-400 text-sm">{autoToggleErr}</p>}
-        <div className="flex items-center gap-2 mb-2">
+            <div className="flex items-center gap-2 mb-2">
               <span className={`w-2.5 h-2.5 rounded-full ${check.available ? 'bg-emerald-400' : 'bg-sky-400'}`} />
               <span className="text-sm font-medium text-white">
                 {check.available ? 'Update available' : 'You are on the latest version'}
