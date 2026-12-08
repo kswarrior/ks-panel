@@ -84,7 +84,7 @@ Panels + latest checked: `KS` (this repo, Mod Engine v2, master @ Oct 2026) vs `
 |  | KS | Ptero v1 (+Blueprint) | Ptero v2 | Pelican | Puffer |
 |---|---|---|---|---|---|
 | Authoring | Mod Studio: 9 tabs (Meta, Permissions, Slots, Hooks, Backend script, Frontend bundle, Custom perms, Spec, Raw JSON) + presets (`modStudioPresets.ts`); file-based example at `panel/backend/mod_samples/hello-slot/` | write patches | docs + SDK packages | `p:plugin:make` scaffold, structure mirrors Laravel/Filament | — |
-| Diagnostics | engine status (mode, enabled), per-slug bounded log ring, `GET /{id}/logs`, kill switch UI | none | admin extension list | plugin status/incompatibility flags, load order | — |
+| Diagnostics | engine status (mode, enabled, registered cron schedules), derived per-mod lifecycle (`GET /{id}/status`: running/ready/pending/blocked/incompatible/error + evidence), per-slug bounded log ring, `GET /{id}/logs`, kill switch UI | none | admin extension list | plugin status/incompatibility flags, load order | — |
 | Honest minus | no scaffold command, no dev hot-reload, no unit-test harness for mods, docs limited to the AI skill page + mod_samples example | — | beta docs | — | — |
 
 ## 11. Verdict vs (honest)
@@ -109,7 +109,7 @@ Panels + latest checked: `KS` (this repo, Mod Engine v2, master @ Oct 2026) vs `
 | 8 | UI injection | 87 | 55 | 88 | 90 | 30 |
 | 9 | Ecosystem / distribution | 25 | 20 | 82 | 88 | 5 |
 | 10 | Developer tooling | 82 | 25 | 80 | 85 | 5 |
-| 11 | Diagnostics / kill switch | 90 | 30 | 75 | 70 | 5 |
+| 11 | Diagnostics / kill switch | 92 | 30 | 75 | 70 | 5 |
 | 12 | Governance / ownership | 90 | 30 | 72 | 70 | 5 |
 | 13 | Multi-DB | 95 | 60 | 60 | 80 | 20 |
 
@@ -117,7 +117,7 @@ Panels + latest checked: `KS` (this repo, Mod Engine v2, master @ Oct 2026) vs `
 
 | Rank | Panel | Sum | Final `/100` |
 |------|-------|-----|--------------|
-| **1** | **KS** | **1,090 / 1,300** | **84** |
+| **1** | **KS** | **1,092 / 1,300** | **84** |
 | 2 | Pelican | 972 / 1,300 | 75 |
 | 3 | Pterodactyl v2 (beta) | 967 / 1,300 | 74 |
 | 4 | Pterodactyl v1 (+Blueprint) | 435 / 1,300 | 33 |

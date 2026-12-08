@@ -44,7 +44,7 @@ Rules for every item (from the repo: read `loop.md` + `map.md` first, scope disc
 | M9 | Scoped mod DB tables/migrations (governed) | ☐ pending (assess) |
 | M10 | Dev tooling (scaffold CLI, test harness, docs, optional hot reload) | ☐ pending |
 | M11 | Vendored JS deps in `.kspm` (require loader) | ☐ pending |
-| M12 | Background/scheduled work (timers) | ☐ pending |
+| M12 | Background/scheduled work (timers) | ☑ done (manifest cron schedules) |
 | M13 | Panel endpoint registration (mod HTTP routes) | ☐ pending |
 | M14 | Custom/inter-mod events (+ optional shared KV) | ☐ pending (stretch) |
 | M15 | Admin screens + sidebar nav (slot-based) | ☑ done (v1.0.267) |
@@ -53,7 +53,7 @@ Excluded by decision (recorded in `docs/vs/mod.md`): marketplace/repo, signing/r
 Excluded by design: full-trust powers (core patching, PHP, unrestricted DB, free UI replacement).
 
 > Status note (2026-10-26): the master roadmap in `mod.md` supersedes this plan's
-> status column where they disagree. M6/M7/M8/M15 are shipped; M9-M14 remain.
+> status column where they disagree. M6/M7/M8/M12/M15 are shipped; M9-M11 and M13-M14 remain.
 > The next free migration is 083.
 
 ---
