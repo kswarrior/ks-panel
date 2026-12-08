@@ -96,14 +96,22 @@ type InstancePage struct {
 	// linking a page copies them into spec.pages so the runtime can
 	// substitute the tokens when rendering. Empty string == no components.
 	Components string `json:"components"`
-	// Configure is a JSON array of page-level EnvVariable-style definitions
-	// ({name,label,description,default,user_viewable,user_editable,required,
-	// rule,display,options,append,prepend,append_value}) authored in the
-	// Studio's Configure tab (like the template editor's Env Variables).
-	// Stored with the page so linking copies definitions into spec.pages
-	// for the template editor's per-page Configure values.
-	Configure string `json:"configure"`
-	IconSVG   string `json:"icon_svg"`
+  // Configure is a JSON array of page-level EnvVariable-style definitions
+  // ({name,label,description,default,user_viewable,user_editable,required,
+  // rule,display,options,append,prepend,append_value}) authored in the
+  // Studio's Configure tab (like the template editor's Env Variables).
+  // Stored with the page so linking copies definitions into spec.pages
+  // for the template editor's per-page Configure values.
+  Configure string `json:"configure"`
+  // Permissions is a JSON array of instance-scoped permission keys that may
+  // view this page (objects {key,label?,description?} or plain strings).
+  // Empty == any instance member. Migration 094.
+  Permissions string `json:"permissions"`
+  // Navigation is a JSON object {visible_if: string[], hidden: bool} controlling
+  // sidebar visibility. Empty == visible to every caller who may view the page.
+  // Migration 094.
+  Navigation string `json:"navigation"`
+  IconSVG    string `json:"icon_svg"`
 	// IconColor is an optional #rrggbb accent tinting the icon_svg tile on
 	// library cards. Empty = theme default. Migration 060.
 	IconColor string `json:"icon_color,omitempty"`
