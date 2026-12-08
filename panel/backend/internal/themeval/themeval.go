@@ -37,7 +37,7 @@ const (
 	// hostile upload bloat the DB or every page-load payload.
 	MaxSpecBytes      = 1 << 20
 	MaxCustomCSSBytes = 200_000
-	MaxSettings       = 64
+	MaxSettings       = 40
 	MaxExtendsDepth   = 8
 	MaxPackageBytes   = 8 << 20
 	MaxPackageFiles   = 64
