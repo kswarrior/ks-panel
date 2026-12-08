@@ -51,8 +51,11 @@ type modResponse struct {
 	PackageSize int64               `json:"package_size"`
 	Permissions []modPermissionView `json:"permissions"`
 	Pending     int                 `json:"pending"` // count of caps not yet approved
-	CreatedAt   string              `json:"created_at"`
-	UpdatedAt   string              `json:"updated_at"`
+	// Status is the derived lifecycle state (see mod_status_handler.go). The
+	// list fills it per row; other responses may leave it empty.
+	Status    string `json:"status,omitempty"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 type modPermissionView struct {
@@ -178,11 +181,17 @@ func ListModsHandler(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	installed := make([]*models.Mod, len(mods))
+	for i := range mods {
+		installed[i] = &mods[i]
+	}
 	for i := range mods {
 		if scopeOwn != nil && scopeOwn[i] {
 			continue
 		}
-		out = append(out, toModResponse(repo, &mods[i]))
+		resp := toModResponse(repo, &mods[i])
+		resp.Status = evaluateModStatus(&mods[i], resp.Pending, installed).State
+		out = append(out, resp)
 	}
 	writeJSON(w, out)
 }
