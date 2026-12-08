@@ -966,13 +966,13 @@ func NewRouter() http.Handler {
 		r.Route("/api/instances/{id}/databases", func(r chi.Router) {
 			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseRead)).Get("/", handlers.ListInstanceDatabasesHandler)
 			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseCreate)).Post("/", handlers.CreateInstanceDatabaseHandler)
-			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseRead)).Post("/{db_id}/reveal", handlers.RevealInstanceDatabaseHandler)
-			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseUpdate)).Post("/{db_id}/rotate", handlers.RotateInstanceDatabasePasswordHandler)
+			r.With(handlers.RequireInstanceAnyPermission(handlers.InstPermDatabaseViewPassword, handlers.InstPermDatabaseRead)).Post("/{db_id}/reveal", handlers.RevealInstanceDatabaseHandler)
+			r.With(handlers.RequireInstanceAnyPermission(handlers.InstPermDatabaseRotatePassword, handlers.InstPermDatabaseUpdate)).Post("/{db_id}/rotate", handlers.RotateInstanceDatabasePasswordHandler)
 			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseUpdate)).Put("/{db_id}", handlers.UpdateInstanceDatabaseCredentialsHandler)
-			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseTest)).Post("/{db_id}/test", handlers.TestInstanceDatabaseHandler)
-			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseExport)).Post("/{db_id}/export", handlers.ExportInstanceDatabaseHandler)
+			r.With(handlers.RequireInstanceAnyPermission(handlers.InstPermDatabaseTest, handlers.InstPermDatabaseRead)).Post("/{db_id}/test", handlers.TestInstanceDatabaseHandler)
+			r.With(handlers.RequireInstanceAnyPermission(handlers.InstPermDatabaseExport, handlers.InstPermDatabaseRead)).Post("/{db_id}/export", handlers.ExportInstanceDatabaseHandler)
 			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseDelete)).Delete("/{db_id}", handlers.DeleteInstanceDatabaseHandler)
-			r.With(handlers.RequireInstancePermission(handlers.InstPermDatabaseCreate)).Post("/{db_id}/retry", handlers.RetryInstanceDatabaseProvisioningHandler)
+			r.With(handlers.RequireInstanceAnyPermission(handlers.InstPermDatabaseUpdate, handlers.InstPermDatabaseCreate)).Post("/{db_id}/retry", handlers.RetryInstanceDatabaseProvisioningHandler)
 
 			r.Route("/{db_id}/backups", func(r chi.Router) {
 				backupGate := handlers.RequireInstanceAnyPermission(handlers.InstPermDatabaseBackup, handlers.InstPermDatabaseUpdate)
