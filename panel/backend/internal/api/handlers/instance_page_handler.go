@@ -1439,6 +1439,43 @@ func validateSubPages(raw string) error {
 	return nil
 }
 
+// normalizeSubPagesAccess canonicalizes each sub-page's permissions /
+// navigation strings (the validator above only checks them). Called after
+// validateSubPages so the persisted JSON always carries canonical rules,
+// exactly like top-level page permissions/navigation.
+func normalizeSubPagesAccess(raw string) (string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return raw, nil
+	}
+	var arr []instancePageSubPage
+	if err := json.Unmarshal([]byte(raw), &arr); err != nil {
+		return "", newErrString("sub_pages must be a JSON array of page definitions")
+	}
+	changed := false
+	for i := range arr {
+		perm, err := normalizePagePermissions(arr[i].Permissions)
+		if err != nil {
+			return "", newErrString(fmt.Sprintf("sub-page %q: permissions: %s", arr[i].Path, err.Error()))
+		}
+		nav, err := normalizePageNavigation(arr[i].Navigation)
+		if err != nil {
+			return "", newErrString(fmt.Sprintf("sub-page %q: navigation: %s", arr[i].Path, err.Error()))
+		}
+		if perm != arr[i].Permissions || nav != arr[i].Navigation {
+			changed = true
+		}
+		arr[i].Permissions, arr[i].Navigation = perm, nav
+	}
+	if !changed {
+		return raw, nil
+	}
+	b, err := json.Marshal(arr)
+	if err != nil {
+		return "", newErrString("sub_pages: " + err.Error())
+	}
+	return string(b), nil
+}
+
 // instancePageComponent mirrors one entry of the persisted components JSON.
 // Shared refs (type "shared") store only {name, shared} — no source copy —
 // and the panel frontend injects the registry HTML at render time.
@@ -1686,6 +1723,10 @@ func validateInstancePage(req instancePageDTO) (instancePageDTO, error) {
 	}
 	if err := validateSubPages(req.SubPages); err != nil {
 		return req, err
+	}
+	var subErr error
+	if req.SubPages, subErr = normalizeSubPagesAccess(req.SubPages); subErr != nil {
+		return req, subErr
 	}
 	if err := validateComponentsJSON(req.Components); err != nil {
 		return req, err
