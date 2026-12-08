@@ -15,20 +15,9 @@ const (
 	maxPageRuleJSONLen       = 8192
 )
 
-type pagePermissionEntry struct {
-	Key         string `json:"key"`
-	Label       string `json:"label,omitempty"`
-	Description string `json:"description,omitempty"`
-}
-
-type pageNavigationRule struct {
-	VisibleIf []string `json:"visible_if"`
-	Hidden    bool     `json:"hidden"`
-}
-
 type pageAccessRule struct {
 	Permissions []string
-	Navigation  pageNavigationRule
+	Navigation  instancePageNavigation
 }
 
 func unwrapJSONText(raw string) string {
