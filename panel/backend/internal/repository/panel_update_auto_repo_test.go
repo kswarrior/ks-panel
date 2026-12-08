@@ -3,10 +3,16 @@ package repository
 import (
 	"database/sql"
 	"testing"
+	"time"
 
 	kdb "github.com/example/kspanel/internal/db"
 	_ "modernc.org/sqlite"
 )
+
+// testNow returns a fixed timestamp for the check-result assertions.
+func testNow() time.Time {
+	return time.Date(2026, 12, 8, 6, 0, 0, 0, time.UTC)
+}
 
 // newPanelUpdateAutoTestDB opens a temp sqlite DB with the migrated schema
 // (the settings KV table ships in migration 002).
