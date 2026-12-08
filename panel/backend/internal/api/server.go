@@ -324,6 +324,9 @@ func NewRouter() http.Handler {
 		// API Keys (managed by every authenticated user for themselves).
 		// We use /api/me/api-keys so admins inherit this without an extra
 		// permission gate – it's their own key, exposed in /account area.
+		r.Get("/api/me/theme-settings", handlers.GetMyThemeSettingsHandler)
+		r.Put("/api/me/theme-settings/{themeId}", handlers.PutMyThemeSettingsHandler)
+		r.Delete("/api/me/theme-settings/{themeId}", handlers.DeleteMyThemeSettingsHandler)
 		r.Get("/api/me/api-keys", handlers.ListApiKeysHandler)
 		r.Post("/api/me/api-keys", handlers.CreateApiKeyHandler)
 		r.Put("/api/me/api-keys/{id}", handlers.UpdateApiKeyHandler)
@@ -467,6 +470,7 @@ func NewRouter() http.Handler {
 		// Static literals, so they never collide with the {id} routes below.
 		r.With(requireAnyPermission(themesG.Umbrella, permissions.CreateGlobalThemesKey, permissions.EditThemesKey, permissions.UseGlobalThemesKey, permissions.AssignThemesKey)).Get("/api/themes/market", handlers.GetThemeMarketHandler)
 		r.With(requireAnyPermission(themesG.Umbrella, permissions.CreateGlobalThemesKey, permissions.EditThemesKey)).Post("/api/themes/market/install", handlers.InstallThemeFromMarketHandler)
+		r.With(requireAnyPermission(themesG.Umbrella, permissions.EditThemesKey)).Post("/api/themes/validate", handlers.ValidateThemeHandler)
 		r.With(requireAnyPermission(themesG.Umbrella, permissions.EditThemesKey)).Put("/api/themes/{id}", handlers.UpdateThemeHandler)
 		r.With(requireAnyPermission(themesG.Umbrella, permissions.EditThemesKey)).Delete("/api/themes/{id}", handlers.DeleteThemeHandler)
 		r.With(requireAnyPermission(themesG.Umbrella, permissions.EditThemesKey)).Get("/api/themes/{id}/download", handlers.DownloadThemeHandler)

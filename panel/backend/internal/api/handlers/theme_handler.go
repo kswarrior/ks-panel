@@ -844,7 +844,8 @@ func fetchThemeManifestFromURL(ctx context.Context, raw string) ([]byte, error) 
 	ct := resp.Header.Get("Content-Type")
 	if ct != "" && !strings.HasPrefix(ct, "application/json") &&
 		!strings.HasPrefix(ct, "application/toml") &&
-		!strings.HasPrefix(ct, "text/") && !strings.HasPrefix(ct, "application/octet-stream") {
+		!strings.HasPrefix(ct, "text/") && !strings.HasPrefix(ct, "application/octet-stream") &&
+		!strings.HasPrefix(ct, "application/zip") && !strings.HasPrefix(ct, "application/x-zip") {
 		return nil, &themeAllowedURLError{
 			http.StatusUnsupportedMediaType,
 			fmt.Sprintf("origin returned unsupported content type %q", ct),
@@ -1184,6 +1185,14 @@ func InstallThemeFromMarketHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if themeval.IsZip(raw) {
+		unpacked, perr := themeval.ParsePackage(raw)
+		if perr != nil {
+			http.Error(w, "package: "+perr.Error(), http.StatusBadRequest)
+			return
+		}
+		raw = unpacked
+	}
 	id, name, description, spec, verr := parseThemeManifest(raw)
 	if verr != nil {
 		http.Error(w, verr.Error(), http.StatusBadRequest)
