@@ -20,7 +20,6 @@ struct Import {
     name: String,
     spec: String,
     lazy: bool,
-    line: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -61,23 +60,23 @@ fn main() -> ExitCode {
 fn run() -> Result<(), String> {
     let opts = parse_args()?;
     let root = discover_root(opts.root.as_deref())?;
+    let canonical_root = root.canonicalize().unwrap_or(root);
     let router = match opts.router {
         Some(p) => {
             if p.is_absolute() {
                 p
             } else {
-                root.join(p)
+                canonical_root.join(p)
             }
         }
-        None => root.join("panel/frontend/src/app/router.tsx"),
+        None => canonical_root.join("panel/frontend/src/app/router.tsx"),
     };
-    let canonical_root = root.canonicalize().unwrap_or(root);
     let src_dir = canonical_root.join("panel/frontend/src");
 
     let text = fs::read_to_string(&router)
         .map_err(|e| format!("cannot read {}: {e}", router.display()))?;
     let imports = parse_imports(&text);
-    let routes = parse_routes(&text, &src_dir, &canonical_root);
+    let routes = parse_routes(&text, &imports, &src_dir, &canonical_root);
 
     let mut referenced: HashSet<String> = HashSet::new();
     for r in &routes {
@@ -101,7 +100,6 @@ fn run() -> Result<(), String> {
             .map_err(|e| format!("cannot write {}: {e}", path.display()))?,
         None => print!("{output}"),
     }
-    let _ = imports;
     Ok(())
 }
 
@@ -191,7 +189,6 @@ fn parse_imports(text: &str) -> Vec<Import> {
                     name,
                     spec,
                     lazy: false,
-                    line: idx + 1,
                 });
             }
             continue;
@@ -225,7 +222,6 @@ fn parse_imports(text: &str) -> Vec<Import> {
                 name,
                 spec,
                 lazy: true,
-                line: idx + 1,
             });
         }
     }
@@ -289,7 +285,12 @@ fn dynamic_import_spec(line: &str) -> Option<String> {
 // Routes
 // ---------------------------------------------------------------------------
 
-fn parse_routes(text: &str, src_dir: &Path, root: &Path) -> Vec<PageRoute> {
+fn parse_routes(
+    text: &str,
+    imports: &[Import],
+    src_dir: &Path,
+    root: &Path,
+) -> Vec<PageRoute> {
     let bytes = text.as_bytes();
     let mut routes = Vec::new();
     let mut stack: Vec<Option<String>> = Vec::new();
@@ -330,7 +331,7 @@ fn parse_routes(text: &str, src_dir: &Path, root: &Path) -> Vec<PageRoute> {
         let full = compose_path(&stack, path_attr.as_deref(), is_index);
         if let Some(full) = full.clone() {
             if !component.is_empty() {
-                let imp = imports_lookup(text, &component);
+                let imp = imports.iter().find(|im| im.name == component);
                 let source = match imp {
                     Some(imp) => resolve_spec(src_dir, root, &imp.spec),
                     None => display_path(&root.join("panel/frontend/src/app/router.tsx")),
