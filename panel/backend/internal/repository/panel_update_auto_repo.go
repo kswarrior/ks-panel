@@ -81,7 +81,43 @@ func GetPanelUpdateAutoState(con *sql.DB, d db.Dialect) PanelUpdateAutoState {
 	if v, err := settingsGet(con, d, PanelUpdateAutoLastLocalKey); err == nil {
 		st.LastLocal = strings.TrimSpace(v)
 	}
+	if v, err := settingsGet(con, d, PanelUpdateAutoEnabledKey); err == nil {
+		t := strings.TrimSpace(v)
+		st.Enabled = t == "1" || strings.EqualFold(t, "true")
+	}
+	if v, err := settingsGet(con, d, PanelUpdateAutoAppliedKey); err == nil {
+		st.AppliedVersion = strings.TrimSpace(v)
+	}
 	return st
+}
+
+// GetPanelUpdateAutoEnabled reports whether AUTO UPDATE is switched on.
+// A missing/corrupt row reads as disabled — the panel never self-updates
+// unless an operator explicitly opted in.
+func GetPanelUpdateAutoEnabled(con *sql.DB, d db.Dialect) bool {
+	return GetPanelUpdateAutoState(con, d).Enabled
+}
+
+// SetPanelUpdateAutoEnabled persists the AUTO UPDATE toggle.
+func SetPanelUpdateAutoEnabled(con *sql.DB, d db.Dialect, enabled bool) error {
+	v := "0"
+	if enabled {
+		v = "1"
+	}
+	return settingsSet(con, d, PanelUpdateAutoEnabledKey, v)
+}
+
+// GetPanelUpdateAutoAppliedVersion returns the remote version the panel
+// auto-installed last ("" when it never auto-installed one).
+func GetPanelUpdateAutoAppliedVersion(con *sql.DB, d db.Dialect) string {
+	return GetPanelUpdateAutoState(con, d).AppliedVersion
+}
+
+// SetPanelUpdateAutoAppliedVersion records the remote version the panel just
+// auto-installed. The next tick skips a manifest that still advertises this
+// exact version.
+func SetPanelUpdateAutoAppliedVersion(con *sql.DB, d db.Dialect, version string) error {
+	return settingsSet(con, d, PanelUpdateAutoAppliedKey, strings.TrimSpace(version))
 }
 
 // SetPanelUpdateAutoResult persists one background (or manual) check result.
