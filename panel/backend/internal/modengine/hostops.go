@@ -221,6 +221,65 @@ var sqlDeniedSubstrings = []string{
 	"SLEEP(", "BENCHMARK(", "PG_SLEEP(",
 }
 
+// sqlSensitiveTables are panel tables mods must never reach through ks.db,
+// even with db.read_only granted: auth/session material, panel secrets,
+// API keys, node/edge credentials, user content and other mods' storage.
+// Mods keep their own data in namespaced mod_storage (via ks.storage).
+var sqlSensitiveTables = map[string]bool{
+	"users": true, "sessions": true, "roles": true, "permissions": true,
+	"role_permissions": true, "api_keys": true, "api_key_requests": true,
+	"recovery_codes": true, "password_history": true,
+	"email_verification_codes": true, "security_requests": true,
+	"device_registrations": true, "settings": true,
+	"instance_secrets": true, "instance_sftp": true,
+	"instance_databases": true, "instance_database_provisioning": true,
+	"instance_database_backups": true, "database_hosts": true,
+	"nodes": true, "node_wss_channels": true, "node_heartbeats": true,
+	"mod_storage": true, "mod_settings": true, "mod_settings_scoped": true,
+	"ai_chat_threads": true, "ai_chat_messages": true,
+	"tickets": true, "ticket_comments": true, "ticket_attachments": true,
+	"activity_logs": true, "instance_audit": true,
+	"sqlite_master": true, "sqlite_schema": true, "sqlite_temp_master": true,
+	"sqlite_sequence": true, "information_schema": true, "pg_catalog": true,
+	"performance_schema": true,
+}
+
+// sqlTableClauseEnds are tokens after which a FROM/JOIN/INTO/UPDATE table list
+// has ended, so identifiers beyond them are columns/expressions, not tables.
+var sqlTableClauseEnds = map[string]bool{
+	"WHERE": true, "GROUP": true, "ORDER": true, "LIMIT": true,
+	"HAVING": true, "SET": true, "VALUES": true, "SELECT": true,
+	"ON": true, "USING": true, "RETURNING": true, "UNION": true,
+	"EXCEPT": true, "INTERSECT": true, "WINDOW": true, "OFFSET": true,
+	"FETCH": true, "FOR": true,
+}
+
+// rejectSensitiveTables walks the token stream and rejects any table named
+// after FROM/JOIN/INTO/UPDATE (including comma-separated lists and
+// schema-qualified names). It deliberately ignores quoted/backticked
+// identifiers' quoting because the word scanner sees the inner name; string
+// literals in that position are already invalid SQL for a table and are
+// rejected conservatively.
+func rejectSensitiveTables(words []string) error {
+	inTableList := false
+	for _, w := range words {
+		up := strings.ToUpper(w)
+		switch up {
+		case "FROM", "JOIN", "INTO", "UPDATE":
+			inTableList = true
+			continue
+		}
+		if inTableList && sqlTableClauseEnds[up] {
+			inTableList = false
+			continue
+		}
+		if inTableList && sqlSensitiveTables[strings.ToLower(w)] {
+			return fmt.Errorf("%w: table %q is not accessible to mods", ErrModSQLRejected, w)
+		}
+	}
+	return nil
+}
+
 // ValidateModSQL is the single-statement policy gate for ks.db.query /
 // ks.db.exec. readOnly=true requires the statement to begin with SELECT or
 // WITH; false requires INSERT/UPDATE/DELETE. Comments, semicolons (statement
@@ -276,6 +335,9 @@ func ValidateModSQL(sql string, readOnly bool) error {
 		if readOnly && sqlDeniedRead[up] {
 			return fmt.Errorf("%w: keyword %s is not allowed in read-only queries", ErrModSQLRejected, up)
 		}
+	}
+	if err := rejectSensitiveTables(words); err != nil {
+		return err
 	}
 	return nil
 }
