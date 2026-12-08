@@ -14,21 +14,21 @@ The implementation is production-oriented, but it has **not been exercised
 against live database servers in this environment** and has no scheduled
 backup or retention policy yet.
 
-**Weighted score: 84 / 100 (B+).**
+**Weighted score: 86 / 100 (B+).**
 
 | Area | Weight | Score | Notes |
 |---|---:|---:|---|
 | Architecture and separation of concerns | 15 | 14 | Engine adapters isolated in `internal/dbprov`; lifecycle sidecar / repositories; handlers only orchestrate. |
 | Credential security | 20 | 18 | AES-GCM vault for allocation and host admin passwords; no list/response leaks; audited reveal/export; passwords never in argv. External reveal still inherits legacy `databases.read` fallback for pre-upgrade roles. |
-| Provisioning reliability | 15 | 13 | Transactional host reservation, deterministic remote names, idempotent engine DDL, operation state machine, retry and stale-operation recovery. No distributed lock across multiple panel replicas beyond DB row state. |
+| Provisioning reliability | 15 | 14 | Transactional host reservation, deterministic remote names, idempotent engine DDL, operation state machine, retry and stale-operation recovery, health-priority host placement, ambiguous-rotation verification and delete-failure isolation. No distributed lock across multiple panel replicas beyond DB row state. |
 | Authorization / multi-tenancy | 15 | 13 | Instance permission catalog extended with five granular keys; route + handler checks; host allow-lists and name prefixes. Legacy umbrella fallbacks retained for compatibility. |
 | Multi-engine support | 10 | 9 | Four engines with real provisioning/rotation/drop/test paths. Redis isolation is prefix-scoped ACL, not per-logical-database. Mongo/Redis have no panel-managed logical backups. |
-| Backups and recovery | 10 | 7 | MySQL/MariaDB + PostgreSQL logical dumps/restores with streaming, size cap, timeouts, cancellation, 0600 storage, safe filenames and async job tracking. Manual only; no schedule/retention/pre-restore snapshot. |
+| Backups and recovery | 10 | 8 | MySQL/MariaDB + PostgreSQL logical dumps/restores with streaming, size cap, timeouts, cancellation, stale-job recovery, 0600 storage, safe filenames and async job tracking. Manual only; no schedule/retention/pre-restore snapshot. |
 | UX and operability | 5 | 4 | Managed vs external flows, state badges, one-time passwords, host health, credential editor, export, backup/restore modals, admin host page. Real servers were not visually exercised. |
-| Tests and documentation | 5 | 4 | Unit tests for password/name/address policy, URI escaping, command construction and no-password-in-argv; SQLite repository lifecycle, capacity and lifecycle tests. Adapter network paths are compile-tested, not integration-tested. |
+| Tests and documentation | 5 | 4 | Unit tests for password/name/address policy, URI escaping, command construction and no-password-in-argv; SQLite repository host, provisioning and backup-metadata lifecycle tests. Adapter network paths are compile-tested, not integration-tested. |
 | Compatibility and migration safety | 5 | 2 | Additive migration 092 runs on SQLite/MySQL/PostgreSQL and re-runs safely; legacy external mode defaults unchanged. MySQL/Postgres SQL was reviewed but not executed here. |
 
-Total: **84 / 100**.
+Total: **86 / 100**.
 
 ## What changed
 
@@ -94,7 +94,12 @@ the sidecar foreign keys (INTEGER) compatible.
 - Remote deletion requires both `delete_database=true` and an exact
   `confirm_name`; external allocations can never drop the remote database.
 - Rotation changes the remote credential first, then the vault; on local
-  failure it attempts rollback, otherwise marks `RECOVERY_REQUIRED`.
+  failure it attempts rollback, otherwise marks `RECOVERY_REQUIRED`. If the
+  remote call reports an error, the panel verifies which credential actually
+  works before returning: old credential -> restored, new credential -> saved
+  and marked active, neither -> `RECOVERY_REQUIRED`.
+- Delete failures move to `DELETE_FAILED`, keeping remote names for a retry
+  without letting a provisioning retry recreate a database being deleted.
 
 ## Reliability model
 
@@ -103,9 +108,14 @@ the sidecar foreign keys (INTEGER) compatible.
   `(host_id, remote_name)`.
 - Provisioning/rotation/deletion use conditional state transitions, so a
   second concurrent operation receives 409 rather than racing.
-- Provisioning runs detached from the request context so a dropped client
-  connection does not strand the row; stale `PROVISIONING` rows return to
-  `FAILED`, stale `ROTATING`/`DELETING` rows to `RECOVERY_REQUIRED`.
+- Provisioning, rotation and deletion run detached from the request context so
+  a dropped client connection does not strand or half-apply an operation; stale
+  `PROVISIONING` rows return to `FAILED`, stale `DELETING` rows to
+  `DELETE_FAILED`, other stale in-flight rows to `RECOVERY_REQUIRED`.
+- Host selection prefers healthy hosts, then priority; at-capacity or failed
+  hosts are skipped during automatic placement.
+- Interrupted backup/restore rows older than two hours are marked failed before
+  new work, so a panel restart cannot permanently block a database.
 - Adapters are idempotent where engines allow (`CREATE ... IF NOT EXISTS`,
   user create/alter, marker collection) so retry converges.
 
@@ -136,9 +146,10 @@ the sidecar foreign keys (INTEGER) compatible.
 - `go build ./...` and `go test ./...` in `panel/backend` — pass.
 - Added unit tests: credential policy, address validation, bounded/stable
   remote identifiers, URI escaping, dump/restore commands (no password in
-  argv), host repository lifecycle, managed lifecycle/capacity and managed
-  immutability.
+  argv), host repository lifecycle, managed lifecycle/capacity, managed
+  immutability and backup metadata/restore/stale-job lifecycle.
 - `npm run build`, `npm run typecheck`, `npm run lint` in `panel/frontend` —
   pass after dependency install.
 - Migration 092 applied during SQLite-backed repository tests.
-- `bash rebuild.sh` is the remaining final gate (see repository instructions).
+- `bash rebuild.sh` — passes, including frontend build, backend binaries and
+  checksum/version stamping.
