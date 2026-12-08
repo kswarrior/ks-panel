@@ -87,15 +87,21 @@ const Themes: React.FC = () => {
     if (!g || g === 'frosted') return '';
     return g === 'solid' ? 'ks-card-glass-solid' : 'ks-card-glass-strong';
   });
-  // canManageGlobal admits the umbrella (MANAGE_THEMES) OR any of the
-  // authoring verbs (CREATE_GLOBAL_THEMES / EDIT_THEMES), so a moderator
-  // narrowed to "just publish" or "just edit" still sees the authoring
-  // affordances. Mirrors the backend theme route gates.
-  const canManageGlobal = useAuthStore((s) =>
-    s.permissions.includes('MANAGE_THEMES') ||
-    s.permissions.includes('CREATE_GLOBAL_THEMES') ||
-    s.permissions.includes('EDIT_THEMES'),
+  // The server has distinct gates per verb, so mirror them exactly:
+  //   POST /api/themes, /api/themes/url  -> CREATE_GLOBAL_THEMES
+  //   PUT/DELETE /api/themes/{id}        -> EDIT_THEMES
+  //   PUT /api/themes/assignments        -> ASSIGN_THEMES
+  // A moderator with only one verb must not see actions the API will 403.
+  const canCreateGlobal = useAuthStore((s) =>
+    s.permissions.includes('MANAGE_THEMES') || s.permissions.includes('CREATE_GLOBAL_THEMES'),
   );
+  const canEditGlobal = useAuthStore((s) =>
+    s.permissions.includes('MANAGE_THEMES') || s.permissions.includes('EDIT_THEMES'),
+  );
+  const canAssignGlobal = useAuthStore((s) =>
+    s.permissions.includes('MANAGE_THEMES') || s.permissions.includes('ASSIGN_THEMES'),
+  );
+  const canManageGlobal = canEditGlobal;
 
   // The merged grid list — built-in 'default' always first, then every LOCAL
   // theme (this user's browser) and every GLOBAL theme (server, every user).
@@ -247,7 +253,7 @@ const Themes: React.FC = () => {
     // MANAGE_THEMES (the page itself is already gated, but we double-check
     // to be safe).
     if (found.origin === 'global') {
-      if (!canManageGlobal) return;
+      if (!canEditGlobal) return;
       deleteGlobalTheme(id);
     } else {
       deleteTheme(id);
@@ -408,6 +414,8 @@ const Themes: React.FC = () => {
     }
   };
 
+  const canInstall = canCreateGlobal || canEditGlobal;
+
   const openInstall = () => {
     setInstallOpen(true);
     setInstallTab('file');
@@ -515,6 +523,7 @@ const Themes: React.FC = () => {
           >
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
           </Link>
+          {canInstall && (
           <button
             onClick={openInstall}
             aria-label="Install Theme"
@@ -524,6 +533,7 @@ const Themes: React.FC = () => {
           >
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /> </svg>
           </button>
+          )}
       </PageActionsPill>
 
       <ThemeSettingsPanel />
@@ -541,7 +551,7 @@ const Themes: React.FC = () => {
 
 <div className="ks-card-grid grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4" id="ks-themes-grid">
         {visible.map(({ theme: t, origin }) => {
-          const canAssign = origin !== 'global' || canManageGlobal;
+          const canAssign = origin !== 'global' || canAssignGlobal;
 
           return (
             <article key={t.id} id={`ks-theme-${t.id}`} className={`ks-card ks-list-card group relative glass-card rounded-xl flex flex-col gap-3 transition-colors ${glassModifier}`}>
@@ -590,7 +600,7 @@ const Themes: React.FC = () => {
                   {(() => {
                     const why =
                       t.builtin ? 'Built-in theme is read-only'
-                      : origin === 'global' && !canManageGlobal ? 'Needs manage-themes permission'
+                      : origin === 'global' && !canEditGlobal ? 'Needs EDIT_THEMES permission'
                       : '';
                     return (
                       <button
@@ -608,7 +618,7 @@ const Themes: React.FC = () => {
                   {(() => {
                     const why =
                       t.builtin ? 'Built-in theme cannot be deleted'
-                      : origin === 'global' && !canManageGlobal ? 'Needs manage-themes permission'
+                      : origin === 'global' && !canEditGlobal ? 'Needs EDIT_THEMES permission'
                       : '';
                     return (
                       <button
