@@ -3270,6 +3270,12 @@ func ExecuteModulePageActionHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	uid, _ := UserIDFromContext(r)
+	access, aerr := resolveInstanceAccess(con, instance, uid)
+	if aerr != nil || !access.Allowed {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
 	if suspended, until, _ := instanceRepo.IsInstanceSuspended(req.InstanceID); suspended {
 		msg := "instance is suspended indefinitely"
 		if until != nil {
@@ -3334,6 +3340,13 @@ func ExecuteModulePageActionHandler(w http.ResponseWriter, r *http.Request) {
 	execType, execCommand, execPath, execContent, execArgs, execEnv, execMode, execNames, execDest, defTimeout, ok := savedActionExecFields(matched)
 	if !ok {
 		http.Error(w, "saved action definition is invalid", http.StatusForbidden)
+		return
+	}
+	actionPerm := instancePermissionForActionType(execType)
+	if p, ok := matched["permission"].(string); ok && strings.TrimSpace(p) != "" {
+		actionPerm = strings.TrimSpace(p)
+	}
+	if !requireInstanceAccessFor(w, access, actionPerm) {
 		return
 	}
 	// Argument policy: expand open_args actions from the request (validated,
