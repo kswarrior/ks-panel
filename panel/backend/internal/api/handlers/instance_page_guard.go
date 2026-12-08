@@ -376,11 +376,19 @@ func instancePageSpecEnabled(specJSON, pageSlug string) bool {
 
 // specPageRow mirrors one entry of the instance config's spec.pages array
 // with the loose typing raw JSON decoding produces.
+type specSubPage struct {
+	Path        string
+	Permissions string
+	Navigation  string
+}
+
 type specPageRow struct {
 	slug         string
 	originalSlug string
 	enabled      bool
-	subPages     []string
+	permissions  string
+	navigation   string
+	subPages     []specSubPage
 	actions      []map[string]any
 }
 
