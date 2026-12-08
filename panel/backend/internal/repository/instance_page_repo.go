@@ -157,9 +157,13 @@ type InstancePageInput struct {
 	// Components is a JSON array of reusable UI blocks ("" == none). The
 	// caller (handler) validates shape; see validateInstancePage.
 	Components string
-	// Configure is a JSON array of page-level env-style var definitions
-	// ("" == none). The caller validates shape; see validateInstancePage.
-	Configure string
+  // Configure is a JSON array of page-level env-style var definitions
+  // ("" == none). The caller validates shape; see validateInstancePage.
+  Configure string
+  // Permissions / Navigation are the page-level access-control JSON payloads
+  // (migration 094). "" == no page-level restriction beyond instance membership.
+  Permissions string
+  Navigation  string
 	// SourceTSX is the author React JS source for content_type == "react"
 	// ("" == non-React page). Migration 075.
 	SourceTSX string
