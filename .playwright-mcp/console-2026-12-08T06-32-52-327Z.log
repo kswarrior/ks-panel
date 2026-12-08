@@ -1072,3 +1072,18 @@
 [ 2520439ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system/update-check:1
 [ 2526239ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:8099/api/notifications/stream' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/assets/index-DBnymh4Q.js:1783
 [ 2526240ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/notifications/unread-count:1
+[ 2535437ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system:1
+[ 2535440ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system/update-windows:1
+[ 2535440ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system/update-auto:1
+[ 2535440ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system/update-check:1
+[ 2536245ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:8099/api/notifications/stream' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/assets/index-DBnymh4Q.js:1783
+[ 2536246ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/notifications/unread-count:1
+[ 2539509ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/notifications/unread-count:1
+[ 2546261ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:8099/api/notifications/stream' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/assets/index-DBnymh4Q.js:1783
+[ 2546262ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/notifications/unread-count:1
+[ 2550439ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system:1
+[ 2550439ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system/update-windows:1
+[ 2550440ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system/update-auto:1
+[ 2550440ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/system/update-check:1
+[ 2556292ms] [ERROR] WebSocket connection to 'ws://127.0.0.1:8099/api/notifications/stream' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/assets/index-DBnymh4Q.js:1783
+[ 2556294ms] [ERROR] Failed to load resource: net::ERR_CONNECTION_REFUSED @ http://127.0.0.1:8099/api/notifications/unread-count:1
