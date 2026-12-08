@@ -21,6 +21,8 @@ import (
 	"github.com/example/kspanel/internal/permissions"
 	"github.com/example/kspanel/internal/repository"
 	"github.com/example/kspanel/internal/themelib"
+	"github.com/example/kspanel/internal/themeval"
+	"github.com/example/kspanel/internal/version"
 	"github.com/go-chi/chi/v5"
 )
 
