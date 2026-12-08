@@ -26,6 +26,9 @@ func TestValidateModSQL(t *testing.T) {
 		{"update with subquery", "UPDATE mod_reports SET body = (SELECT 'x') WHERE id = ?", false},
 		{"delete", "DELETE FROM mod_reports WHERE created_at < ?", false},
 		{"insert select", "INSERT INTO mod_archive (id) SELECT id FROM mod_reports", false},
+		{"users column is fine", "SELECT users FROM mod_reports", true},
+		{"users literal in where is fine", "SELECT id FROM mod_reports WHERE label = 'users'", true},
+		{"sensitive-looking prefix", "SELECT id FROM mods WHERE slug = 'users'", true},
 	}
 	for _, tc := range allowed {
 		if err := ValidateModSQL(tc.sql, tc.read); err != nil {
@@ -60,6 +63,19 @@ func TestValidateModSQL(t *testing.T) {
 		{"sleep", "SELECT SLEEP(10)", true},
 		{"nul byte", "SELECT 1\x00", true},
 		{"unknown verb", "EXPLAIN SELECT * FROM mods", true},
+		{"sensitive users", "SELECT id, password_hash FROM users", true},
+		{"sensitive sessions", "SELECT * FROM sessions WHERE user_id = ?", true},
+		{"sensitive api keys", "SELECT * FROM api_keys", true},
+		{"sensitive subquery", "WITH u AS (SELECT * FROM sessions) SELECT * FROM u", true},
+		{"sensitive join", "SELECT m.id FROM mods m JOIN users u ON u.id = m.uploaded_by", true},
+		{"sensitive update", "UPDATE users SET password_hash = ? WHERE id = ?", false},
+		{"sensitive delete", "DELETE FROM api_keys WHERE id = ?", false},
+		{"sensitive insert", "INSERT INTO settings (k, v) VALUES (?, ?)", false},
+		{"cross-mod storage", "SELECT * FROM mod_storage", true},
+		{"scoped mod settings", "SELECT * FROM mod_settings_scoped", true},
+		{"quoted users", "SELECT * FROM `users`", true},
+		{"schema users", "SELECT * FROM public.users", true},
+		{"schema introspection", "SELECT * FROM information_schema.tables", true},
 	}
 	for _, tc := range rejected {
 		err := ValidateModSQL(tc.sql, tc.read)
