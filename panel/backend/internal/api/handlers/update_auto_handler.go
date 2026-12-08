@@ -40,6 +40,16 @@ import (
 // update may run at a time.
 var panelAutoApplyInFlight atomic.Bool
 
+// panelAutoFailureAuditAt throttles the audit row written for a failed
+// auto-install. The retry cadence is 25 seconds, so an unfixable failure
+// (unwritable binary dir, broken publish) would otherwise write one activity
+// row every 25 seconds. The panel log still gets every attempt.
+var panelAutoFailureAuditAt atomic.Int64
+
+// panelAutoFailureAuditInterval is the minimum gap between two failure
+// audit rows for the automatic update path.
+const panelAutoFailureAuditInterval = 5 * time.Minute
+
 // panelUpdateAutoResponse is the GET/PUT /api/system/update-auto payload.
 type panelUpdateAutoResponse struct {
 	// Enabled mirrors the AUTO UPDATE toggle.
