@@ -18,6 +18,27 @@ func newInstanceNativeTestDB(t *testing.T) *sql.DB {
 	stmts := []string{
 		`CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL, email TEXT NOT NULL)`,
 		`CREATE TABLE instances (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, owner_id INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE TABLE database_hosts (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name VARCHAR(64) NOT NULL,
+			engine VARCHAR(32) NOT NULL,
+			health VARCHAR(16) NOT NULL DEFAULT 'unknown')`,
+		`CREATE TABLE instance_database_provisioning (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			database_id INTEGER NOT NULL UNIQUE,
+			host_id INTEGER NOT NULL,
+			remote_name VARCHAR(128) NOT NULL,
+			remote_username VARCHAR(128) NOT NULL,
+			state VARCHAR(24) NOT NULL DEFAULT 'PENDING',
+			provisioned INTEGER NOT NULL DEFAULT 0,
+			last_error VARCHAR(512) NOT NULL DEFAULT '',
+			engine_version VARCHAR(128) NOT NULL DEFAULT '',
+			last_rotated_at DATETIME NULL,
+			operation_started_at DATETIME NULL,
+			retry_count INTEGER NOT NULL DEFAULT 0,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE (host_id, remote_name))`,
 		`CREATE TABLE instance_users (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			instance_id INTEGER NOT NULL,

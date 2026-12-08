@@ -224,7 +224,7 @@ func createExternalInstanceDatabase(
 		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": "username may contain only letters, digits and underscores (max 64)"})
 		return
 	}
-	password, err := instanceDBPassword(req.Password, adapter)
+	password, err := instanceDBPassword(req.Password)
 	if err != nil {
 		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
@@ -255,7 +255,7 @@ func createManagedInstanceDatabase(
 	adapter dbprov.Engine,
 	req instanceDBCreateRequest,
 ) {
-	password, err := instanceDBPassword(req.Password, adapter)
+	password, err := instanceDBPassword(req.Password)
 	if err != nil {
 		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
@@ -485,7 +485,7 @@ func RetryInstanceDatabaseProvisioningHandler(w http.ResponseWriter, r *http.Req
 		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"error": "failed to load credentials"})
 		return
 	}
-	if err := runManagedProvision(r.Context(), con, id, op.host, op.hostPassword, password, op.engine); err != nil {
+	if err := runManagedProvision(context.WithoutCancel(r.Context()), con, id, op.host, op.hostPassword, password, op.engine); err != nil {
 		auditInst(r, inst.ID, "databases.retry_failed", fmt.Sprintf("retry failed for database #%d: %v", id, err))
 		writeJSONStatus(w, http.StatusBadGateway, map[string]any{"error": "provisioning failed: " + err.Error()})
 		return
@@ -563,7 +563,7 @@ func RotateInstanceDatabasePasswordHandler(w http.ResponseWriter, r *http.Reques
 		})
 		return
 	}
-	newPassword, err := instanceDBPassword(req.Password, op.engine)
+	newPassword, err := instanceDBPassword(req.Password)
 	if err != nil {
 		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
@@ -1002,12 +1002,12 @@ func parseInstanceDatabaseID(w http.ResponseWriter, r *http.Request) (int64, boo
 }
 
 // instanceDBPassword validates a supplied password or generates a strong one
-// using the engine adapter's policy.
-func instanceDBPassword(supplied string, adapter dbprov.Engine) (string, error) {
+// using the shared credential policy.
+func instanceDBPassword(supplied string) (string, error) {
 	if supplied == "" {
-		return adapter.GeneratePassword()
+		return dbprov.GeneratePassword()
 	}
-	if err := adapter.ValidatePassword(supplied); err != nil {
+	if err := dbprov.ValidatePassword(supplied); err != nil {
 		return "", err
 	}
 	return supplied, nil
