@@ -448,6 +448,9 @@ func fetchManifestFromURL(ctx context.Context, raw string) ([]byte, error) {
 	if u.Host == "" {
 		return nil, &allowedURLError{http.StatusBadRequest, "URL is missing a host"}
 	}
+	if u.User != nil {
+		return nil, &allowedURLError{http.StatusBadRequest, "URL must not contain credentials"}
+	}
 	// Resolve the host up-front so we can validate every IP it points at
 	// (and dial the IPs directly) — closing the DNS-rebinding gap.
 	host := u.Hostname()
@@ -485,7 +488,9 @@ func fetchManifestFromURL(ctx context.Context, raw string) ([]byte, error) {
 
 	port := portFromHost(u.Host, u.Scheme)
 	transport := &http.Transport{
-		Proxy:                 http.ProxyFromEnvironment,
+		// Never use an environment proxy: it would dial on our behalf and
+		// bypass the IP pinning / public-range validation above.
+		Proxy:                 nil,
 		ResponseHeaderTimeout: modURLFetchTimeout,
 		TLSHandshakeTimeout:   modURLFetchTimeout,
 		IdleConnTimeout:       modURLFetchTimeout,
@@ -504,7 +509,11 @@ func fetchManifestFromURL(ctx context.Context, raw string) ([]byte, error) {
 	}
 	defer transport.CloseIdleConnections()
 
-	client := &http.Client{Transport: transport, Timeout: modURLFetchTimeout}
+	client := &http.Client{
+		Transport:     transport,
+		Timeout:       modURLFetchTimeout,
+		CheckRedirect: modRedirectPolicy(host, port),
+	}
 	req, err := http.NewRequestWithContext(dialCtx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, &allowedURLError{http.StatusBadRequest, "invalid URL: " + err.Error()}
@@ -563,7 +572,67 @@ func isPublicIP(ip net.IP) bool {
 	if ip.IsPrivate() {
 		return false
 	}
+	for _, cidr := range nonPublicCIDRs {
+		if cidr.Contains(ip) {
+			return false
+		}
+	}
 	return true
+}
+
+// nonPublicCIDRs covers reserved / special-use IPv4 and IPv6 ranges that
+// net.IP helpers do not classify as private, but which must never be reachable
+// through the URL install path (CGNAT, benchmarking, documentation, reserved,
+// NAT64/6to4 embeddings, broadcast).
+var nonPublicCIDRs = mustParseCIDRs(
+	"0.0.0.0/8",
+	"100.64.0.0/10",
+	"192.0.0.0/24",
+	"192.0.2.0/24",
+	"198.18.0.0/15",
+	"198.51.100.0/24",
+	"203.0.113.0/24",
+	"240.0.0.0/4",
+	"255.255.255.255/32",
+	"64:ff9b::/96",
+	"2001:db8::/32",
+	"2002::/16",
+)
+
+func mustParseCIDRs(cidrs ...string) []*net.IPNet {
+	out := make([]*net.IPNet, 0, len(cidrs))
+	for _, c := range cidrs {
+		_, n, err := net.ParseCIDR(c)
+		if err != nil {
+			panic("invalid built-in CIDR " + c + ": " + err.Error())
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+// modRedirectPolicy allows at most three redirects, only within the original
+// scheme/host/port. Same-host redirects reuse the pinned DialContext, so a
+// second DNS answer cannot redirect the request to an internal address.
+func modRedirectPolicy(host, port string) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 3 {
+			return errors.New("stopped after 3 redirects")
+		}
+		if req.URL == nil || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
+			return errors.New("redirect must use http or https")
+		}
+		if req.URL.User != nil {
+			return errors.New("redirect must not contain credentials")
+		}
+		if !strings.EqualFold(req.URL.Hostname(), host) {
+			return fmt.Errorf("redirect to a different host (%s) is not allowed", req.URL.Hostname())
+		}
+		if portFromHost(req.URL.Host, req.URL.Scheme) != port {
+			return errors.New("redirect to a different port is not allowed")
+		}
+		return nil
+	}
 }
 
 // portFromHost extracts the port from a host:port string, defaulting to 443
