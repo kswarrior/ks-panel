@@ -88,7 +88,7 @@ func (r *InstancePageRepository) Get(id int64) (*models.InstancePage, error) {
 		COALESCE(p.market_id, ''),
 		COALESCE(p.market_version, '')
 		FROM instance_pages p WHERE p.id = ?`, id).Scan(
-		&pid, &name, &slug, &kind, &category, &pageType, &desc, &contentType, &contentHTML, &contentMarkdown, &contentBlocks, &iconSVG, &iconColor, &actions, &subPages, &components, &configure, &sourceTSX, &bundleJS, &bundleCSS, &buildStatus, &buildLog, &created, &updated, &ownerID, &ownerName, &source, &marketID, &marketVersion)
+		&pid, &name, &slug, &kind, &category, &pageType, &desc, &contentType, &contentHTML, &contentMarkdown, &contentBlocks, &iconSVG, &iconColor, &actions, &subPages, &components, &configure, &permissions, &navigation, &sourceTSX, &bundleJS, &bundleCSS, &buildStatus, &buildLog, &created, &updated, &ownerID, &ownerName, &source, &marketID, &marketVersion)
 	if err == sql.ErrNoRows || (err == nil && !pid.Valid) {
 		return nil, fmt.Errorf("instance page not found")
 	}
