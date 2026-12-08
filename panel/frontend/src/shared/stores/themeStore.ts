@@ -56,27 +56,38 @@ const settingAttrKeys = new Set<string>();
 // newer value, and only apply the response that matches the latest sequence.
 const settingSaveSeq = new Map<string, number>();
 const settingSaveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const settingSaveInFlight = new Map<string, Promise<void>>();
 
 function queueSettingSave(themeId: string, values: Record<string, ThemeSettingValue>): void {
   const seq = (settingSaveSeq.get(themeId) || 0) + 1;
   settingSaveSeq.set(themeId, seq);
-  const prev = settingSaveTimers.get(themeId);
-  if (prev) clearTimeout(prev);
+  const prevTimer = settingSaveTimers.get(themeId);
+  if (prevTimer) clearTimeout(prevTimer);
   settingSaveTimers.set(
     themeId,
-    setTimeout(async () => {
+    setTimeout(() => {
       settingSaveTimers.delete(themeId);
-      try {
-        const saved = await saveThemeSettings(themeId, values);
+      // Chain writes per theme so an older request can never land after a
+      // newer one on the server; resetThemeSettings waits for this chain.
+      const previous = settingSaveInFlight.get(themeId) || Promise.resolve();
+      const task = previous.then(async () => {
         if (settingSaveSeq.get(themeId) !== seq) return;
-        const cur = useThemeStore.getState();
-        useThemeStore.setState({
-          themeSettings: { ...cur.themeSettings, [themeId]: saved.settings },
-        });
-        if (typeof window !== 'undefined') cur.applyForRoute(window.location.pathname);
-      } catch {
-        // Keep the optimistic value; a later edit retries with fresh state.
-      }
+        try {
+          const saved = await saveThemeSettings(themeId, values);
+          if (settingSaveSeq.get(themeId) !== seq) return;
+          const cur = useThemeStore.getState();
+          useThemeStore.setState({
+            themeSettings: { ...cur.themeSettings, [themeId]: saved.settings },
+          });
+          if (typeof window !== 'undefined') cur.applyForRoute(window.location.pathname);
+        } catch {
+          // Keep the optimistic value; a later edit retries with fresh state.
+        }
+      });
+      settingSaveInFlight.set(themeId, task);
+      void task.finally(() => {
+        if (settingSaveInFlight.get(themeId) === task) settingSaveInFlight.delete(themeId);
+      });
     }, 250),
   );
 }
@@ -3483,6 +3494,10 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   resetThemeSettings: async (themeId) => {
     const s = get();
     cancelSettingSave(themeId);
+    // Let an already-started save finish before deleting, otherwise a late
+    // save response can resurrect the settings the user just reset.
+    const inFlight = settingSaveInFlight.get(themeId);
+    if (inFlight) await inFlight;
     delete localThemeSettings[themeId];
     writeLocalThemeSettings();
     const next = { ...s.themeSettings };
