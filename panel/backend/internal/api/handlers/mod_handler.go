@@ -230,6 +230,188 @@ func GetModHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, toModResponse(repo, mod))
 }
 
+// ModHistoryHandler returns the install/upgrade/rollback audit trail for one
+// mod, newest first. View-gated with the same ownership scoping as GetMod.
+func ModHistoryHandler(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+	repo, closeFn := openModRepo()
+	if repo == nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	defer closeFn()
+	mod, err := repo.GetMod(id)
+	if err != nil {
+		if errors.Is(err, repository.ErrModNotFound) {
+			http.Error(w, "mod not found", http.StatusNotFound)
+			return
+		}
+		log.Println("ModHistory GetMod error:", err)
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	if uid, _ := UserIDFromContext(r); uid != 0 && mod.OwnerID != uid {
+		if con, perr := repository.OpenDB(); perr == nil {
+			chk := permissions.NewChecker(con)
+			hasOwn, hasAll, _ := chk.HasScope(uid, permissions.ModsOwnKey, permissions.ModsAllKey, permissions.ManageModsKey)
+			con.Close()
+			if !hasAll && hasOwn {
+				http.Error(w, "forbidden: own-scope may only read mods you uploaded", http.StatusForbidden)
+				return
+			}
+		}
+	}
+	limit := 50
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if n, perr := strconv.Atoi(raw); perr == nil && n > 0 {
+			limit = n
+		}
+	}
+	rows, err := repo.ListModHistory(id, limit)
+	if err != nil {
+		log.Println("ModHistory list error:", err)
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	if rows == nil {
+		rows = []repository.ModUpgradeRecord{}
+	}
+	writeJSON(w, rows)
+}
+
+// RollbackModHandler restores the one-step snapshot saved by the last upgrade:
+// the previous manifest/fields and the previous .kspm bytes. The mod must be
+// inactive. The DB update and package swap are ordered so a failure restores
+// the current package instead of leaving a mixed state.
+func RollbackModHandler(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+	repo, closeFn := openModRepo()
+	if repo == nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	defer closeFn()
+	existing, err := repo.GetMod(id)
+	if err != nil {
+		if errors.Is(err, repository.ErrModNotFound) {
+			http.Error(w, "mod not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	if uid, _ := UserIDFromContext(r); uid != 0 && existing.OwnerID != uid {
+		if con, perr := repository.OpenDB(); perr == nil {
+			chk := permissions.NewChecker(con)
+			hasOwn, hasAll, _ := chk.HasScope(uid, permissions.ModsOwnKey, permissions.ModsAllKey, permissions.ManageModsKey)
+			con.Close()
+			if !hasAll && hasOwn {
+				http.Error(w, "forbidden: own-scope may only roll back mods you uploaded", http.StatusForbidden)
+				return
+			}
+		}
+	}
+	if existing.Active {
+		http.Error(w, repository.ErrModActive.Error(), http.StatusConflict)
+		return
+	}
+	snap, snapPkg, serr := modengine.LoadPackageSnapshot(existing.Slug)
+	if serr != nil {
+		if errors.Is(serr, os.ErrNotExist) {
+			writeJSONStatus(w, http.StatusConflict, map[string]any{
+				"error":   "no rollback snapshot",
+				"message": "There is no previous package snapshot for this mod. Snapshots are created by upgrades.",
+			})
+			return
+		}
+		log.Printf("RollbackMod: load snapshot for %q: %v", existing.Slug, serr)
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	currentPkg, curErr := modengine.LoadPackage(existing.Slug)
+	currentPresent := curErr == nil
+	if curErr != nil && !errors.Is(curErr, os.ErrNotExist) {
+		log.Printf("RollbackMod: read current package for %q: %v", existing.Slug, curErr)
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	currentHash := ""
+	if currentPresent {
+		currentHash = modengine.SHA256Bytes(currentPkg)
+	}
+
+	// Swap bytes first, then the row; on row failure put the current bytes
+	// back so the installed state is unchanged.
+	if snap.PackagePresent {
+		if err := modengine.SavePackage(existing.Slug, snapPkg); err != nil {
+			log.Printf("RollbackMod: save snapshot package for %q: %v", existing.Slug, err)
+			http.Error(w, "server error", http.StatusInternalServerError)
+			return
+		}
+	} else if err := modengine.RemovePackage(existing.Slug); err != nil {
+		log.Printf("RollbackMod: remove current package for %q: %v", existing.Slug, err)
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	mod, rerr := repo.UpgradeMod(id, repository.UpgradeModInput{
+		Name:        snap.Name,
+		Version:     snap.Version,
+		Description: snap.Description,
+		Manifest:    snap.Manifest,
+		Spec:        snap.Spec,
+		PackageSize: int64(len(snapPkg)),
+	})
+	if rerr != nil {
+		if currentPresent {
+			if err := modengine.SavePackage(existing.Slug, currentPkg); err != nil {
+				log.Printf("RollbackMod: restore current package for %q: %v", existing.Slug, err)
+			}
+		} else if err := modengine.RemovePackage(existing.Slug); err != nil {
+			log.Printf("RollbackMod: remove snapshot package after failed rollback for %q: %v", existing.Slug, err)
+		}
+		if errors.Is(rerr, repository.ErrModActive) || errors.Is(rerr, repository.ErrModNotFound) {
+			http.Error(w, rerr.Error(), http.StatusConflict)
+			return
+		}
+		http.Error(w, rerr.Error(), http.StatusBadRequest)
+		return
+	}
+	if uid, uerr := UserIDFromContext(r); uerr == nil {
+		if herr := repo.RecordModHistory(repository.ModUpgradeRecord{
+			ModID:             mod.ID,
+			Slug:              mod.Slug,
+			FromVersion:       existing.Version,
+			ToVersion:         mod.Version,
+			FromEngineVersion: existing.EngineVersion,
+			ToEngineVersion:   mod.EngineVersion,
+			PreviousSHA256:    currentHash,
+			PackageSHA256:     modengine.SHA256Bytes(snapPkg),
+			Status:            "rolled_back",
+			Message:           "restored previous package snapshot",
+			CreatedBy:         uid,
+		}); herr != nil {
+			log.Printf("RollbackMod: record history for %q: %v", mod.Slug, herr)
+		}
+	}
+	_ = modengine.RemovePackageSnapshot(existing.Slug)
+	RecordActivity(r, repository.ActivityInput{
+		Category:    models.ActivityCategoryMod,
+		Action:      "rollback",
+		TargetID:    &id,
+		TargetLabel: mod.Name,
+		Message:     fmt.Sprintf("rolled back mod %q to v%s", mod.Name, mod.Version),
+	})
+	writeJSON(w, toModResponse(repo, mod))
+}
+
 // modUpsertDTO is the JSON body the frontend sends when it creates/updates a
 // mod through the form (as opposed to uploading a .ksmod file). It mirrors the
 // manifest shape directly so the admin can hand-author a mod without a file.
