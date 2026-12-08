@@ -32,7 +32,10 @@ import {
   ModEngineDiagnostics,
   ModSample,
   ModLogEntry,
+  ModLifecycleState,
+  MOD_LIFECYCLES,
   modCapabilityMeta,
+  modLifecycleMeta,
   modSourceMeta,
 } from '@/shared/types/mod';
 import { useConfirm } from '@/shared/stores/confirmStore';
@@ -47,6 +50,30 @@ import { useThemeStore } from '@/shared/stores/themeStore';
 // unknown one (which the backend rejects at upload, but be defensive).
 const capLabel = (capability: string): string =>
   modCapabilityMeta(capability)?.label || capability;
+
+// The list endpoint fills `status` for every row; fall back to the coarse
+// active/pending flags for older backends or a failed derivation so the UI
+// always has a chip to render.
+const lifecycleOf = (m: Mod): ModLifecycleState =>
+  m.status ?? (m.active ? 'running' : m.pending > 0 ? 'pending' : 'installed');
+
+// Status sort order mirrors urgency: problems first, then running/ready,
+// then states needing admin action, then inert installs.
+const LIFECYCLE_RANK: Record<ModLifecycleState, number> = {
+  error: 0,
+  incompatible: 1,
+  blocked: 2,
+  updating: 3,
+  pending: 4,
+  running: 5,
+  ready: 6,
+  installed: 7,
+};
+
+const createdMs = (m: Mod): number => {
+  const t = Date.parse(m.created_at);
+  return Number.isFinite(t) ? t : 0;
+};
 
 // small chip dot for the inline icon
 const CapDot: React.FC<{ capability: string }> = ({ capability }) => {
@@ -82,6 +109,11 @@ const Mods: React.FC = () => {
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [lifecycleFilter, setLifecycleFilter] = useState<'all' | ModLifecycleState>('all');
+  const [sort, setSort] = useState<'name-asc' | 'name-desc' | 'newest' | 'oldest' | 'status'>('name-asc');
+  // Bulk selection keyed by mod id. Cleared after every bulk action.
+  const [selected, setSelected] = useState<Set<number>>(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   // Cards per page — same localStorage pattern as Templates so the grid
   // stays paginated. Tuned from the count badge's icon toggle.
@@ -472,16 +504,115 @@ const Mods: React.FC = () => {
       );
     }
     if (activeFilter !== 'all') out = out.filter((m) => (activeFilter === 'active' ? m.active : !m.active));
-    return out;
-  }, [mods, search, activeFilter]);
+    if (lifecycleFilter !== 'all') out = out.filter((m) => lifecycleOf(m) === lifecycleFilter);
+    const byName = (a: Mod, b: Mod) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.slug.localeCompare(b.slug);
+    switch (sort) {
+      case 'name-desc':
+        return [...out].sort((a, b) => byName(b, a));
+      case 'newest':
+        return [...out].sort((a, b) => createdMs(b) - createdMs(a));
+      case 'oldest':
+        return [...out].sort((a, b) => createdMs(a) - createdMs(b));
+      case 'status':
+        return [...out].sort(
+          (a, b) => LIFECYCLE_RANK[lifecycleOf(a)] - LIFECYCLE_RANK[lifecycleOf(b)] || byName(a, b),
+        );
+      default:
+        return [...out].sort(byName);
+    }
+  }, [mods, search, activeFilter, lifecycleFilter, sort]);
 
   const visible = useMemo(() => filtered.slice(0, pageSize), [filtered, pageSize]);
 
   const stats = useMemo(() => {
     const active = mods.filter((m) => m.active).length;
     const pending = mods.filter((m) => m.pending > 0).length;
-    return { total: mods.length, active, inactive: mods.length - active, pending };
+    const byState: Partial<Record<ModLifecycleState, number>> = {};
+    for (const m of mods) {
+      const s = lifecycleOf(m);
+      byState[s] = (byState[s] || 0) + 1;
+    }
+    return {
+      total: mods.length,
+      active,
+      inactive: mods.length - active,
+      pending,
+      running: byState.running || 0,
+      ready: byState.ready || 0,
+      blocked: (byState.blocked || 0) + (byState.incompatible || 0),
+      failed: byState.error || 0,
+    };
   }, [mods]);
+
+  const selectedMods = useMemo(() => mods.filter((m) => selected.has(m.id)), [mods, selected]);
+
+  const toggleSelected = (id: number) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllVisible = () => {
+    setSelected((prev) => {
+      const allVisible = visible.length > 0 && visible.every((m) => prev.has(m.id));
+      const next = new Set(prev);
+      for (const m of visible) {
+        if (allVisible) next.delete(m.id);
+        else next.add(m.id);
+      }
+      return next;
+    });
+  };
+
+  const runBulk = async (action: 'activate' | 'deactivate' | 'delete') => {
+    const targets = selectedMods;
+    if (targets.length === 0) return;
+    if (action === 'delete') {
+      if (!(await confirm({
+        title: 'Delete selected mods',
+        message: `Delete ${targets.length} selected mod${targets.length === 1 ? '' : 's'}? Active mods are deactivated first. This cannot be undone.`,
+        tone: 'danger',
+        confirmLabel: 'Delete',
+      }))) return;
+    }
+    setBulkBusy(true);
+    let ok = 0;
+    let failed = 0;
+    let needsGrants = 0;
+    for (const m of targets) {
+      try {
+        if (action === 'activate') {
+          if (m.active) { ok++; continue; }
+          if (m.pending > 0) { needsGrants++; continue; }
+          const result = await activateMod(m.id) as ModActivateConflict | void;
+          if (result && (result as ModActivateConflict).error) needsGrants++;
+          else ok++;
+        } else if (action === 'deactivate') {
+          if (!m.active) { ok++; continue; }
+          await deactivateMod(m.id);
+          ok++;
+        } else {
+          if (m.active) await deactivateMod(m.id).catch(() => undefined);
+          await deleteMod(m.id);
+          ok++;
+        }
+      } catch {
+        failed++;
+      }
+    }
+    setBulkBusy(false);
+    setSelected(new Set());
+    await load();
+    if (action !== 'delete') void refreshSlots();
+    const parts = [`${ok} ${action}d`];
+    if (needsGrants) parts.push(`${needsGrants} need permission approval`);
+    if (failed) parts.push(`${failed} failed`);
+    alert(parts.join(' · '));
+  };
 
 return (
     <div>
