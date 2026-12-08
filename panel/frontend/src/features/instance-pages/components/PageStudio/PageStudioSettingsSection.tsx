@@ -5,7 +5,7 @@
 // built-ins are read-only elsewhere. Category/Type reuse the tag-picker UX
 // from the template editor.
 
-import React from 'react';
+import React, { useState } from 'react';
 import { glassFieldClass } from '@/shared/components/ui/Field';
 import IconColorPicker from '@/shared/components/ui/IconColorPicker';
 import { TagPicker } from '@/features/templates/components/TemplateFormComponents';
@@ -17,6 +17,30 @@ import {
   serializePageNavigation,
   serializePagePermissions,
 } from '@/shared/types/instancePage';
+
+// KeyListInput keeps the raw comma-separated text while the operator types
+// (a controlled JSON round-trip per keystroke would swallow the separator and
+// merge two keys). It commits parsed keys up on every change; the parent
+// stores canonical JSON. Remount it with a page-scoped `key` after loads.
+const KeyListInput: React.FC<{
+  initial: string[];
+  onCommit: (keys: string[]) => void;
+  className?: string;
+  placeholder?: string;
+}> = ({ initial, onCommit, className, placeholder }) => {
+  const [text, setText] = useState(() => initial.join(', '));
+  return (
+    <input
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        onCommit(e.target.value.split(','));
+      }}
+      className={className}
+      placeholder={placeholder}
+    />
+  );
+};
 
 export interface PageStudioSettingsSectionProps {
   page: Partial<InstancePage>;
@@ -107,9 +131,10 @@ export const PageStudioSettingsSection: React.FC<PageStudioSettingsSectionProps>
         </div>
         <label className="block">
           <span className="text-xs text-gray-400">View permission keys (comma separated, any one grants access)</span>
-          <input
-            value={parsePagePermissionKeys(page.permissions).join(', ')}
-            onChange={(e) => onChange('permissions', serializePagePermissions(e.target.value.split(',')) as any)}
+          <KeyListInput
+            key={`perm-${page.id ?? 'new'}`}
+            initial={parsePagePermissionKeys(page.permissions)}
+            onCommit={(keys) => onChange('permissions', serializePagePermissions(keys) as any)}
             className={`${glassFieldClass} font-mono`}
             placeholder="files.read, terminal.access"
           />
@@ -121,9 +146,10 @@ export const PageStudioSettingsSection: React.FC<PageStudioSettingsSectionProps>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <label className="block">
                 <span className="text-xs text-gray-400">Sidebar visible_if keys (comma separated, all required)</span>
-                <input
-                  value={(nav.visible_if || []).join(', ')}
-                  onChange={(e) => setNav({ ...nav, visible_if: e.target.value.split(',').map((v) => v.trim()).filter(Boolean) })}
+                <KeyListInput
+                  key={`nav-${page.id ?? 'new'}`}
+                  initial={nav.visible_if || []}
+                  onCommit={(keys) => setNav({ ...nav, visible_if: keys.map((v) => v.trim()).filter(Boolean) })}
                   className={`${glassFieldClass} font-mono`}
                   placeholder="files.read"
                 />
