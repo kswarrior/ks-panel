@@ -976,12 +976,50 @@ func UpgradeModHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		packageBytes = b
 	}
+	// Snapshot the current package+fields for one-step rollback. Read the old
+	// bytes before anything is overwritten; a read failure other than "no
+	// package" is fatal because a rollback snapshot is part of the upgrade
+	// contract.
+	oldPkg, oldPkgErr := modengine.LoadPackage(existing.Slug)
+	oldPkgPresent := oldPkgErr == nil
+	if oldPkgErr != nil && !errors.Is(oldPkgErr, os.ErrNotExist) {
+		log.Printf("UpgradeMod: read previous package for %q: %v", existing.Slug, oldPkgErr)
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	oldHash := ""
+	if oldPkgPresent {
+		oldHash = modengine.SHA256Bytes(oldPkg)
+	}
+	if err := modengine.SavePackageSnapshot(existing.Slug, existing, oldPkg); err != nil {
+		log.Printf("UpgradeMod: snapshot for %q: %v", existing.Slug, err)
+		http.Error(w, "could not snapshot the current package for rollback", http.StatusInternalServerError)
+		return
+	}
+	// Commit the new package BEFORE the DB row so a successful DB update never
+	// points at bytes that were never written. If the DB transaction then
+	// fails, restore the previous package (or remove the new one) and drop the
+	// snapshot so the installed state stays byte-identical.
+	if err := modengine.SavePackage(in.Slug, packageBytes); err != nil {
+		_ = modengine.RemovePackageSnapshot(existing.Slug)
+		log.Printf("UpgradeMod: save .kspm for %q: %v", in.Slug, err)
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
 	mod, err := repo.UpgradeMod(id, repository.UpgradeModInput{
 		Name: in.Name, Version: in.Version, Description: in.Description,
 		Manifest: rawManifest, Spec: in.Spec, Source: source,
 		PackageSize: int64(len(packageBytes)),
 	})
 	if err != nil {
+		if oldPkgPresent {
+			if rerr := modengine.SavePackage(existing.Slug, oldPkg); rerr != nil {
+				log.Printf("UpgradeMod: restore previous package for %q: %v", existing.Slug, rerr)
+			}
+		} else if rerr := modengine.RemovePackage(existing.Slug); rerr != nil {
+			log.Printf("UpgradeMod: remove failed package for %q: %v", existing.Slug, rerr)
+		}
+		_ = modengine.RemovePackageSnapshot(existing.Slug)
 		var incompat *models.IncompatibilityError
 		if errors.As(err, &incompat) {
 			http.Error(w, incompat.Error(), http.StatusConflict)
@@ -998,8 +1036,21 @@ func UpgradeModHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := modengine.SavePackage(in.Slug, packageBytes); err != nil {
-		log.Printf("UpgradeMod: save .kspm for %q: %v", in.Slug, err)
+	if uid, uerr := UserIDFromContext(r); uerr == nil {
+		if herr := repo.RecordModHistory(repository.ModUpgradeRecord{
+			ModID:             mod.ID,
+			Slug:              mod.Slug,
+			FromVersion:       existing.Version,
+			ToVersion:         mod.Version,
+			FromEngineVersion: existing.EngineVersion,
+			ToEngineVersion:   mod.EngineVersion,
+			PreviousSHA256:    oldHash,
+			PackageSHA256:     modengine.SHA256Bytes(packageBytes),
+			Status:            "applied",
+			CreatedBy:         uid,
+		}); herr != nil {
+			log.Printf("UpgradeMod: record history for %q: %v", mod.Slug, herr)
+		}
 	}
 	RecordActivity(r, repository.ActivityInput{
 		Category:    models.ActivityCategoryMod,
@@ -1205,6 +1256,45 @@ func ActivateModHandler(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	// Integrity gate: if history recorded the hash of the live package,
+	// require the on-disk bytes to match before executing them. A tampered or
+	// truncated .kspm is refused instead of being run.
+	pkgMod, merr := repo.GetMod(id)
+	if merr != nil {
+		if errors.Is(merr, repository.ErrModNotFound) {
+			http.Error(w, "mod not found", http.StatusNotFound)
+			return
+		}
+		log.Println("ActivateMod GetMod error:", merr)
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	wantHash, herr := repo.LatestPackageSHA256(id)
+	if herr != nil {
+		log.Println("ActivateMod history hash error:", herr)
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	if wantHash != "" {
+		gotHash, gerr := modengine.PackageSHA256(pkgMod.Slug)
+		if gerr != nil {
+			writeJSONStatus(w, http.StatusConflict, map[string]any{
+				"error":   "package missing",
+				"message": "The installed .kspm package is missing, so activation was refused. Re-install or upgrade the mod.",
+			})
+			return
+		}
+		if gotHash != wantHash {
+			writeJSONStatus(w, http.StatusConflict, map[string]any{
+				"error":    "package integrity check failed",
+				"message":  "The on-disk .kspm no longer matches the package recorded at install/upgrade. Refusing to execute it.",
+				"expected": wantHash,
+				"actual":   gotHash,
+			})
+			return
+		}
+	}
+
 	if err := repo.Activate(id); err != nil {
 		var depErr *models.DependencyError
 		if errors.As(err, &depErr) {
