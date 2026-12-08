@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"path/filepath"
 	"strconv"
@@ -67,6 +68,31 @@ func openModRepo() (*repository.ModRepository, func()) {
 		return nil, func() {}
 	}
 	return repository.NewModRepository(con), func() { _ = con.Close() }
+}
+
+// recordModInstallHistory writes the initial history row after a package is
+// persisted. History is audit-only: a failure is logged, never returned, so a
+// disk/permission hiccup cannot strand an otherwise valid install.
+func recordModInstallHistory(repo *repository.ModRepository, mod *models.Mod, pkg []byte, uid int64, status, message string) {
+	if repo == nil || mod == nil {
+		return
+	}
+	if status == "" {
+		status = "installed"
+	}
+	err := repo.RecordModHistory(repository.ModUpgradeRecord{
+		ModID:           mod.ID,
+		Slug:            mod.Slug,
+		ToVersion:       mod.Version,
+		ToEngineVersion: mod.EngineVersion,
+		PackageSHA256:   modengine.SHA256Bytes(pkg),
+		Status:          status,
+		Message:         message,
+		CreatedBy:       uid,
+	})
+	if err != nil {
+		log.Printf("mod history: record install for %q: %v", mod.Slug, err)
+	}
 }
 
 func toModResponse(repo *repository.ModRepository, mod *models.Mod) modResponse {
@@ -381,6 +407,8 @@ func CreateModHandler(w http.ResponseWriter, r *http.Request) {
 	// doesn't strand the (already-inserted) mod the admin just uploaded.
 	if err := modengine.SavePackage(in.Slug, packageBytes); err != nil {
 		log.Printf("CreateMod: save .kspm for %q: %v", in.Slug, err)
+	} else {
+		recordModInstallHistory(repo, mod, packageBytes, uid, "installed", "initial install")
 	}
 
 	RecordActivity(r, repository.ActivityInput{
@@ -758,6 +786,8 @@ func InstallModFromURLHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := modengine.SavePackage(in.Slug, packageBytes); err != nil {
 		log.Printf("InstallModFromURL: save .kspm for %q: %v", in.Slug, err)
+	} else {
+		recordModInstallHistory(repo, mod, packageBytes, uid, "installed", "installed from URL")
 	}
 	RecordActivity(r, repository.ActivityInput{
 		Category:    models.ActivityCategoryMod,

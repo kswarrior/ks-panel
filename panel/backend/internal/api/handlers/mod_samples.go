@@ -337,6 +337,8 @@ func InstallSampleModHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := modengine.SavePackage(in.Slug, packageBytes); err != nil {
 		log.Printf("InstallSample: save .kspm for %q: %v", in.Slug, err)
+	} else {
+		recordModInstallHistory(repo, mod, packageBytes, uid, "installed", "installed built-in sample")
 	}
 	RecordActivity(r, repository.ActivityInput{
 		Category:    models.ActivityCategoryMod,
