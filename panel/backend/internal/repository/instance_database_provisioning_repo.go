@@ -186,6 +186,17 @@ func (r *InstanceDatabaseProvisioningRepository) Get(instanceID, databaseID int6
 	return p, err
 }
 
+// RemoteIdentifiers returns the remote object names for an allocation. It is
+// used by the orchestration path that already owns the database row.
+func (r *InstanceDatabaseProvisioningRepository) RemoteIdentifiers(databaseID int64) (string, string, error) {
+	var name, username string
+	err := r.db.QueryRow(r.rebind(`SELECT remote_name, remote_username FROM instance_database_provisioning WHERE database_id = ?`), databaseID).Scan(&name, &username)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", ErrProvisioningNotFound
+	}
+	return name, username, err
+}
+
 // ListByHost lists managed allocations on one host, joined with instance and
 // logical allocation names for the admin host view.
 func (r *InstanceDatabaseProvisioningRepository) ListByHost(hostID int64) ([]map[string]any, error) {
