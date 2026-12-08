@@ -29,6 +29,10 @@ export interface Mod {
   // event-driven Goja engine. Mirrors modResponse.engine_version; defaults to
   // 1 when absent (legacy rows / pre-020 DBs).
   engine_version?: 1 | 2;
+  // Derived lifecycle state filled by the list endpoint (see
+  // evaluateModStatus in the backend). Optional because older rows / failed
+  // derivations omit it; the UI falls back to active/pending heuristics.
+  status?: ModLifecycleState;
   owner_name?: string;
   // Install provenance: where the manifest came from. "file" = uploaded
   // .ksmod, "url" = fetched from a URL via the install-from-URL button,
