@@ -16,6 +16,7 @@ const (
 	DBStateFailed           = "FAILED"
 	DBStateRotating         = "ROTATING"
 	DBStateDeleting         = "DELETING"
+	DBStateDeleteFailed     = "DELETE_FAILED"
 	DBStateRecoveryRequired = "RECOVERY_REQUIRED"
 )
 
@@ -288,6 +289,17 @@ func (r *InstanceDatabaseProvisioningRepository) MarkFailed(databaseID int64, me
 	return err
 }
 
+// MarkDeleteFailed records a failed remote drop while keeping the allocation
+// (and its remote names) available for a delete retry. It is deliberately
+// distinct from FAILED so a provisioning retry cannot recreate a database the
+// operator was trying to delete.
+func (r *InstanceDatabaseProvisioningRepository) MarkDeleteFailed(databaseID int64, message string) error {
+	_, err := r.db.Exec(r.rebind(`UPDATE instance_database_provisioning SET
+		state = 'DELETE_FAILED', last_error = ?, operation_started_at = NULL,
+		updated_at = CURRENT_TIMESTAMP WHERE database_id = ?`), truncateDBError(message), databaseID)
+	return err
+}
+
 // MarkRecoveryRequired flags a credential state that the panel could not make
 // consistent (e.g. remote password changed but local vault write failed and
 // the rollback failed too). Operators see the error and must re-rotate.
@@ -314,7 +326,9 @@ func (r *InstanceDatabaseProvisioningRepository) RestoreActive(databaseID int64,
 func (r *InstanceDatabaseProvisioningRepository) RecoverStaleOperations(databaseID int64, olderThan time.Duration) (int64, error) {
 	threshold := time.Now().Add(-olderThan).Format("2006-01-02 15:04:05")
 	res, err := r.db.Exec(r.rebind(`UPDATE instance_database_provisioning SET
-		state = CASE WHEN state = 'PROVISIONING' THEN 'FAILED' ELSE 'RECOVERY_REQUIRED' END,
+		state = CASE WHEN state = 'PROVISIONING' THEN 'FAILED'
+		             WHEN state = 'DELETING' THEN 'DELETE_FAILED'
+		             ELSE 'RECOVERY_REQUIRED' END,
 		last_error = 'operation was interrupted; review and retry',
 		operation_started_at = NULL, updated_at = CURRENT_TIMESTAMP
 		WHERE database_id = ? AND state IN ('PROVISIONING', 'ROTATING', 'DELETING')

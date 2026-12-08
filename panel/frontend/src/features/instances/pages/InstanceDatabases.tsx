@@ -107,6 +107,7 @@ const STATE_STYLE: Record<string, string> = {
   ROTATING: 'ks-badge uppercase text-amber-300 border-amber-500/30',
   DELETING: 'ks-badge uppercase text-amber-300 border-amber-500/30',
   FAILED: 'ks-badge uppercase text-red-300 border-red-500/30',
+  DELETE_FAILED: 'ks-badge uppercase text-red-300 border-red-500/30',
   RECOVERY_REQUIRED: 'ks-badge uppercase text-red-300 border-red-500/30',
 };
 

@@ -908,7 +908,8 @@ func DeleteInstanceDatabaseHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	provRepo := repository.NewInstanceDatabaseProvisioningRepository(con)
 	owned, err := provRepo.StartOperation(id,
-		[]string{repository.DBStateActive, repository.DBStateFailed, repository.DBStateRecoveryRequired},
+		[]string{repository.DBStateActive, repository.DBStateFailed,
+			repository.DBStateDeleteFailed, repository.DBStateRecoveryRequired},
 		repository.DBStateDeleting)
 	if err != nil {
 		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"error": "failed to start deletion"})
@@ -921,7 +922,7 @@ func DeleteInstanceDatabaseHandler(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 60*time.Second)
 	defer cancel()
 	if err := op.engine.Drop(ctx, op.hostConnection(), op.resource("")); err != nil {
-		_ = provRepo.MarkFailed(id, "delete failed: "+err.Error())
+		_ = provRepo.MarkDeleteFailed(id, "delete failed: "+err.Error())
 		auditInst(r, inst.ID, "databases.delete_failed", fmt.Sprintf("database deletion failed for #%d: %v", id, err))
 		writeJSONStatus(w, http.StatusBadGateway, map[string]any{"error": "remote database deletion failed: " + err.Error()})
 		return
