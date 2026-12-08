@@ -265,7 +265,7 @@ func (s *scanner) walkBlock(block *ast.BlockStmt, ctx *routeCtx) {
 				continue
 			}
 			for i, lhs := range st.Lhs {
-				if id, ok := lhs.(*ast.Ident); ok {
+				if id, ok := lhs.(*ast.Ident); ok && isGateExpr(st.Rhs[i]) {
 					ctx.vars[id.Name] = st.Rhs[i]
 				}
 			}
@@ -280,7 +280,7 @@ func (s *scanner) walkBlock(block *ast.BlockStmt, ctx *routeCtx) {
 					continue
 				}
 				for i, name := range vs.Names {
-					if i < len(vs.Values) {
+					if i < len(vs.Values) && isGateExpr(vs.Values[i]) {
 						ctx.vars[name.Name] = vs.Values[i]
 					}
 				}
@@ -342,7 +342,7 @@ func (s *scanner) walkCall(expr ast.Expr, ctx *routeCtx) {
 			}
 		}
 	case "Get", "Post", "Put", "Delete", "Patch", "Head", "Options", "Trace", "Connect":
-		s.recordRoute(method, call, base, withArgs, ctx, line)
+		s.recordRoute(strings.ToUpper(method), call, base, withArgs, ctx, line)
 	case "Handle", "HandleFunc", "Mount":
 		s.recordRoute("ANY", call, base, withArgs, ctx, line)
 	case "Method":
@@ -377,12 +377,18 @@ func (s *scanner) recordRoute(method string, call *ast.CallExpr, base ast.Expr, 
 	gate := strings.Join(gates, " + ")
 
 	ref := describeHandler(handler)
+	handlerName := ref.String()
 	source, sourceLine := s.resolveHandler(ref, line)
+	if source == "" {
+		handlerName = "inline"
+		source = s.relPath(s.router)
+		sourceLine = line
+	}
 
 	s.routes = append(s.routes, route{
 		Method:     method,
 		Path:       full,
-		Handler:    ref.String(),
+		Handler:    handlerName,
 		Source:     source,
 		SourceLine: sourceLine,
 		Scope:      scopeName(ctx.auth),
@@ -421,6 +427,18 @@ func unwrapWith(expr ast.Expr) (ast.Expr, []ast.Expr) {
 		args = append(append([]ast.Expr{}, call.Args...), args...)
 		expr = sel.X
 	}
+}
+
+func isGateExpr(expr ast.Expr) bool {
+	switch e := expr.(type) {
+	case *ast.CallExpr:
+		return true
+	case *ast.ParenExpr:
+		return isGateExpr(e.X)
+	case *ast.Ident:
+		return true
+	}
+	return false
 }
 
 func isAuthMiddleware(expr ast.Expr) bool {
@@ -654,7 +672,15 @@ func gateCallName(expr ast.Expr) string {
 
 func buildReport(s *scanner) report {
 	sort.SliceStable(s.routes, func(i, j int) bool { return s.routes[i].Line < s.routes[j].Line })
-	rep := report{Routes: s.routes, RouteCount: len(s.routes)}
+	rep := report{
+		Routes:     s.routes,
+		RouteCount: len(s.routes),
+		Findings: findings{
+			AuthOnly:       []finding{},
+			PublicMutating: []finding{},
+			Duplicates:     []finding{},
+		},
+	}
 	for i, r := range s.routes {
 		if r.Scope == "auth" {
 			rep.Auth++

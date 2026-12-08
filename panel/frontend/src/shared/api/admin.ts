@@ -1541,6 +1541,21 @@ export async function toggleAllFleetUpdateWindows(enabled: boolean): Promise<{ e
   return res.data;
 }
 
+// ---- AUTO UPDATE toggle (System → Panel → Update Channel) ----------------
+// While the toggle is on the panel re-checks the release manifest every
+// interval_seconds (25s) and installs a published update by itself — no
+// confirmation dialog, no maintenance window. MANAGE_PANEL_UPDATE gated
+// server-side; every change is audit-logged.
+export async function getPanelUpdateAuto(): Promise<PanelUpdateAutoResponse> {
+  const res = await client.get<PanelUpdateAutoResponse>('/api/system/update-auto');
+  return res.data;
+}
+
+export async function setPanelUpdateAuto(enabled: boolean): Promise<PanelUpdateAutoResponse> {
+  const res = await client.put<PanelUpdateAutoResponse>('/api/system/update-auto', { enabled });
+  return res.data;
+}
+
 // Fleet surface (MANAGE_NODES view/edit): cron schedules that run the
 // rolling update over every node inside a maintenance window.
 export async function listFleetUpdateWindows(): Promise<UpdateWindow[]> {
