@@ -14,7 +14,7 @@ repo/
 ├── instance_pages/       # Instance-page library, authored as YAML — Part 4
 ├── themes_market/        # Theme marketplace library (JSON)
 ├── docs/                 # Deep docs (threat model, build security, futures, application)
-├── tools/                # Build helpers (e.g. version manifest stamper)
+├── tools/                # Build helpers + pagemap (frontend route/page mapper)
 ├── deploy/               # Deploy artifacts
 ├── release/              # Build output (kspanel, ksedge, version.json) — never edit by hand
 ├── rebuild.sh            # Final verification gate: frontend build + pagelib/themelib sync + Go builds
@@ -156,7 +156,7 @@ Content types: `html` (sandboxed iframe, full control, needs theme `<style>` hea
 * `loop.md` — Agent workflow (plan → edit minimal → CHECKLIST V → rebuild). Map-first, scoped navigation, zero assumptions, twice-check.
 * `docs/` — `THREAT_MODEL.md`, `BUILD_SECURITY.md`, `futures.md`, `application.md` (Applications system deep-dive), `vs/` comparisons.
 * `dash/` — Sample external stack app for testing stack pairing.
-* `tools/` — Release helpers.
+* `tools/` — Release helpers + `pagemap/` (Rust CLI: `tools/pagemap/run.sh` lists every frontend route, page component/source, permission gate and unrouted page file).
 
 ## 7. How to navigate (for AI)
 
