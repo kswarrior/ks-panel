@@ -3320,12 +3320,11 @@ function loadBootstrapTheme(): void {
   const boot = (window as unknown as { __KSPANEL_BOOTSTRAP__?: KsPanelBootstrap }).__KSPANEL_BOOTSTRAP__;
   if (!boot || !boot.theme) return;
   const themes: Theme[] = (boot.theme.themes || []).map((s) =>
-    // Backfill EVERY section from DEFAULT so old global themes saved before
-    // newer sections existed still resolve safely — same defence we run in
-    // loadGlobal() for the fetched copy. Without this a partial
-    // spec.dropdowns (with only background set, for example) would
-    // wholesale REPLACE DEFAULT_THEME.dropdowns and the admin would
-    // suddenly see no dropdown backdrop / no border / etc.
+    // Sparse children stay sparse (their parent supplies missing sections at
+    // resolve time). Full global themes are backfilled from DEFAULT so old
+    // rows saved before a section existed still resolve safely. A sparse
+    // child must NOT get DEFAULT values baked in, or it would stop
+    // inheriting later parent edits.
     (s.spec?.parent_id
       ? normaliseTheme({
           ...s.spec,
@@ -3568,13 +3567,10 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     try {
       const store = await fetchThemesStore();
       const globalThemes: Theme[] = (store.themes || []).map((s: StoredTheme) =>
-        // Backfill EVERY section from DEFAULT_THEME first so old global
-        // themes saved before a section was added still resolve safely.
-        // This MUST mirror loadBootstrapTheme()'s merge — previously
-        // loadGlobal only re-backfilled card, so a refresh that re-fetched
-        // /api/themes would overwrite the bootstrapped (fully-backfilled)
-        // theme with a copy missing newer sections and applyForRoute()
-        // would read e.g. theme.loading as undefined.
+        // Mirror loadBootstrapTheme(): sparse children stay sparse so they
+        // inherit their parent, while full global themes are backfilled from
+        // DEFAULT_THEME for rows that predate newer sections. Baking DEFAULT
+        // into a sparse child would stop it inheriting later parent edits.
         (s.spec?.parent_id
           ? normaliseTheme({
               ...s.spec,
