@@ -277,6 +277,9 @@ func validateSlotsAndHooks(m ModManifestV2) error {
 		if len(s.Name) > 128 || len(s.Component) > 128 {
 			return fmt.Errorf("slot #%d: name/component too long (max 128 chars)", i+1)
 		}
+		if s.Order < -1_000_000 || s.Order > 1_000_000 {
+			return fmt.Errorf("slot #%d: order out of range (-1000000..1000000)", i+1)
+		}
 		if len(s.Props) > 64<<10 {
 			return fmt.Errorf("slot %q: props too large (max 64 KiB)", s.Name)
 		}

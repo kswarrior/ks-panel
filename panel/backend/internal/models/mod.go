@@ -173,9 +173,14 @@ func AllowedCapabilties() []string {
 // Mods may declare any of these; the host renders whatever is registered for
 // the slot name, each in its own ErrorBoundary. Keep this list in sync with
 // frontend `shared/types/mod.ts` and `aiskills/mods.md`.
+//
+// Order is the cross-mod render priority (lower first). Ties are broken by
+// mod slug and slot name so the registry snapshot is deterministic even
+// though the engine stores mods in a map. The zero value sorts first.
 type SlotDefinition struct {
 	Name      string          `json:"name"`
 	Component string          `json:"component"`
+	Order     int             `json:"order,omitempty"`
 	Props     json.RawMessage `json:"props,omitempty"`
 }
 
