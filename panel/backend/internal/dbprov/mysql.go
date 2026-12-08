@@ -48,7 +48,7 @@ func (*mysqlEngine) ValidatePassword(password string) error { return ValidatePas
 func (*mysqlEngine) GeneratePassword() (string, error) { return GeneratePassword() }
 
 func (e *mysqlEngine) Test(ctx context.Context, host Host) (string, error) {
-	db, err := sql.Open("mysql", e.dsn(host.AdminUsername, host.AdminPassword, ""))
+	db, err := sql.Open("mysql", e.buildDSN(host, host.AdminUsername, host.AdminPassword, ""))
 	if err != nil {
 		return "", fmt.Errorf("connect: %w", err)
 	}
@@ -77,7 +77,7 @@ func (e *mysqlEngine) Provision(ctx context.Context, host Host, res Resource) er
 	if err != nil {
 		return err
 	}
-	db, err := sql.Open("mysql", e.dsn(host.AdminUsername, host.AdminPassword, ""))
+	db, err := sql.Open("mysql", e.buildDSN(host, host.AdminUsername, host.AdminPassword, ""))
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
@@ -106,7 +106,7 @@ func (e *mysqlEngine) RotatePassword(ctx context.Context, host Host, res Resourc
 	if err != nil {
 		return err
 	}
-	db, err := sql.Open("mysql", e.dsn(host.AdminUsername, host.AdminPassword, ""))
+	db, err := sql.Open("mysql", e.buildDSN(host, host.AdminUsername, host.AdminPassword, ""))
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
@@ -124,7 +124,7 @@ func (e *mysqlEngine) Drop(ctx context.Context, host Host, res Resource) error {
 	if err := e.ValidateUsername(res.Username); err != nil {
 		return err
 	}
-	db, err := sql.Open("mysql", e.dsn(host.AdminUsername, host.AdminPassword, ""))
+	db, err := sql.Open("mysql", e.buildDSN(host, host.AdminUsername, host.AdminPassword, ""))
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
@@ -139,7 +139,7 @@ func (e *mysqlEngine) Drop(ctx context.Context, host Host, res Resource) error {
 }
 
 func (e *mysqlEngine) TestCredentials(ctx context.Context, host Host, res Resource) error {
-	db, err := sql.Open("mysql", e.dsn(res.Username, res.Password, res.Name))
+	db, err := sql.Open("mysql", e.buildDSN(host, res.Username, res.Password, res.Name))
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
@@ -157,22 +157,9 @@ func (e *mysqlEngine) TestCredentials(ctx context.Context, host Host, res Resour
 }
 
 func (e *mysqlEngine) ConnectionURI(host Host, res Resource) string {
-	return fmt.Sprintf("mysql://%s:%s@%s/%s",
-		urlEscape(res.Username), urlEscape(res.Password), publicHostPort(host), res.Name)
+	return fmt.Sprintf("mysql://%s@%s/%s", urlUserInfo(res.Username, res.Password), publicHostPort(host), res.Name)
 }
 
-func (e *mysqlEngine) dsn(user, password, database string) string {
-	cfg := mysqlDriver.NewConfig()
-	cfg.User = user
-	cfg.Passwd = password
-	cfg.Net = "tcp"
-	cfg.Addr = adminAddress(hostForDSN(user, password))
-	_ = cfg
-	return ""
-}
-
-// dsn is kept as a small helper with the Host parameter; the odd placeholder
-// above is replaced by the real implementation below.
 func (e *mysqlEngine) buildDSN(host Host, user, password, database string) string {
 	cfg := mysqlDriver.NewConfig()
 	cfg.User = user
