@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { confirmDialog } from '@/shared/stores/confirmStore';
+import { resolvePanelApiPath } from '@/shared/lib/panelApiPath';
 
 export interface InstanceContext {
   id: number;
@@ -986,23 +987,11 @@ export function createCustomPageSDK(
     // A page can never use the SDK to reach another instance's data or any
     // admin surface (users, nodes, settings, …). '' targets the instance
     // root itself (needed by saveEnv, which PUTs the instance config).
-    const prefix = `/api/instances/${instanceContext.id}`;
-    if (typeof path !== 'string' || path.length > 2048) {
-      throw new Error('fetchPanel: invalid path');
-    }
-    if (path === '') return fetchJSON<T>(prefix, init);
-    if (!path.startsWith('/')) {
-      throw new Error('fetchPanel: invalid path');
-    }
-    // Relative paths ("/processes", "/metrics?…") are auto-bound to this
-    // instance's API base so pages don't have to hardcode the instance id.
-    let full = path;
-    if (!path.startsWith(prefix)) {
-      if (path.startsWith('//')) throw new Error('fetchPanel: invalid path');
-      full = prefix + path;
-    }
-    if (full.length > prefix.length && full[prefix.length] !== '/' && full[prefix.length] !== '?') {
-      throw new Error(`fetchPanel: only ${prefix}/… paths are allowed`);
+    // resolvePanelApiPath URL-normalises the candidate BEFORE the prefix
+    // test, so '..' / '%2e%2e' / backslash traversal cannot cross instances.
+    const full = resolvePanelApiPath(instanceContext.id, path);
+    if (full == null) {
+      throw new Error(`fetchPanel: only /api/instances/${instanceContext.id}/… paths are allowed`);
     }
     return fetchJSON<T>(full, init);
   }

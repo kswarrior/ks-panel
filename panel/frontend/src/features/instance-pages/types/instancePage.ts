@@ -26,7 +26,123 @@ export interface PageActionDef {
   names?: string[];
   /** archive destination archive path / extract destination dir. */
   dest?: string;
+  /** Optional instance permission required to run this action. Empty ==
+   *  derive from the action type (read_file/list_files → files.read,
+   *  write_file → files.update, everything else → terminal.access). */
+  permission?: string;
 }
+
+/** One persisted page-view permission entry (migration 094). The DB stores
+ *  canonical JSON objects; plain key strings are accepted on input. */
+export interface PagePermissionEntry {
+  key: string;
+  label?: string;
+  description?: string;
+}
+
+/** Sidebar visibility rule (migration 094). Hidden pages stay reachable by
+ *  direct URL; visible_if requires EVERY listed permission key. */
+export interface PageNavigationRule {
+  visible_if?: string[];
+  hidden?: boolean;
+}
+
+function parsePermissionList(raw: unknown): unknown[] {
+  if (raw == null) return [];
+  if (typeof raw === 'string') {
+    if (!raw.trim()) return [];
+    try {
+      let parsed: unknown = JSON.parse(raw);
+      if (typeof parsed === 'string') parsed = JSON.parse(parsed);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(raw) ? raw : [];
+}
+
+/** parsePagePermissionKeys decodes permissions from the persisted canonical
+ *  JSON, a plain string array, or an array of {key} objects. */
+export function parsePagePermissionKeys(raw: unknown): string[] {
+  const out = new Set<string>();
+  for (const entry of parsePermissionList(raw)) {
+    const key = typeof entry === 'string'
+      ? entry
+      : entry && typeof entry === 'object' && typeof (entry as any).key === 'string'
+        ? (entry as any).key
+        : '';
+    const trimmed = key.trim();
+    if (trimmed) out.add(trimmed);
+  }
+  return [...out];
+}
+
+/** serializePagePermissions emits the canonical JSON the backend stores. */
+export function serializePagePermissions(keys: string[]): string {
+  const seen = new Set<string>();
+  const entries: PagePermissionEntry[] = [];
+  for (const key of keys) {
+    const trimmed = key.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    entries.push({ key: trimmed });
+  }
+  return entries.length ? JSON.stringify(entries) : '';
+}
+
+/** parsePageNavigationRule decodes {visible_if, hidden} from stored JSON. */
+export function parsePageNavigationRule(raw: unknown): PageNavigationRule {
+  let obj: unknown = raw;
+  if (typeof raw === 'string') {
+    if (!raw.trim()) return {};
+    try {
+      obj = JSON.parse(raw);
+      if (typeof obj === 'string') obj = JSON.parse(obj);
+    } catch {
+      return {};
+    }
+  }
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+  const source = obj as Record<string, unknown>;
+  const visible = Array.isArray(source.visible_if)
+    ? source.visible_if.filter((v): v is string => typeof v === 'string' && v.trim() !== '').map((v) => v.trim())
+    : [];
+  return {
+    visible_if: [...new Set(visible)],
+    hidden: source.hidden === true,
+  };
+}
+
+/** serializePageNavigation emits canonical JSON; '' == no navigation rule. */
+export function serializePageNavigation(rule: PageNavigationRule): string {
+  const visible = [...new Set((rule.visible_if || []).map((v) => v.trim()).filter(Boolean))];
+  const hidden = rule.hidden === true;
+  if (!hidden && visible.length === 0) return '';
+  return JSON.stringify({ visible_if: visible, hidden });
+}
+
+/** instancePermissionForActionType mirrors the backend allow-list: an action
+ *  without an explicit `permission` requires the instance key its type maps
+ *  to. Unknown/new types stay on the conservative console key. */
+export function instancePermissionForActionType(type: string): string {
+  switch (type) {
+    case 'read_file':
+    case 'list_files':
+      return 'files.read';
+    case 'write_file':
+      return 'files.update';
+    default:
+      return 'terminal.access';
+  }
+}
+
+/** pageActionPermission returns the effective permission for a saved action. */
+export function pageActionPermission(def: Pick<PageActionDef, 'type' | 'permission'>): string {
+  const explicit = typeof def.permission === 'string' ? def.permission.trim() : '';
+  return explicit || instancePermissionForActionType(def.type);
+}
+
 
 export interface PageConfigureVar {
   name: string;
@@ -81,6 +197,12 @@ export interface InstancePage {
   /** JSON-encoded array of PageConfigureVar (page-level env-style vars).
    *  Empty string == none. Authored in Studio Configure tab like template env. */
   configure: string;
+  /** Canonical JSON array of instance permission keys allowed to VIEW this
+   *  page (migration 094). "" == any instance member. */
+  permissions?: string;
+  /** JSON object {visible_if: string[], hidden: boolean} for sidebar
+   *  visibility (migration 094). "" == always visible to viewers. */
+  navigation?: string;
   /** Provenance for the library badges: "studio" (own), "market" (fresh
    *  marketplace import), "edited" (market import later modified).
    *  "" / missing from old rows == "studio". */
@@ -143,6 +265,11 @@ export interface InstancePageSubPage {
   bundle_js?: string;
   /** Optional React sub-page CSS. */
   bundle_css?: string;
+  /** Canonical JSON array of permission keys (migration 094). Empty ==
+   *  inherit the parent page's rule. */
+  permissions?: string | PagePermissionEntry[];
+  /** Sidebar visibility JSON (migration 094). Empty == inherit parent. */
+  navigation?: string | PageNavigationRule;
 }
 
 // parseSubPages decodes the persisted sub_pages JSON into typed entries.
@@ -229,6 +356,8 @@ export interface CreateInstancePagePayload {
   sub_pages?: string;
   components?: string;
   configure?: string;
+  permissions?: string;
+  navigation?: string;
 }
 
 export interface UpdateInstancePagePayload {
