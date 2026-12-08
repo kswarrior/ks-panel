@@ -3728,7 +3728,21 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
       builtin: stored.builtin,
       spec: stored,
     });
-    const t: Theme = { ...theme, id: saved.id, name: saved.name, description: saved.description, builtin: saved.builtin };
+    // Keep the CANONICAL server spec (sparse for children), not the full
+    // resolved draft: otherwise the in-memory copy would stop inheriting
+    // parent edits until the next page reload.
+    const t: Theme = normaliseTheme(
+      {
+        ...(saved.spec || stored),
+        id: saved.id,
+        name: saved.name,
+        description: saved.description,
+        builtin: saved.builtin,
+        created_at: saved.created_at,
+        updated_at: saved.updated_at,
+      },
+      { sparse: !!(saved.spec || stored).parent_id },
+    );
     set({ globalThemes: [...get().globalThemes.filter((x) => x.id !== t.id), t] });
     if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
     return t;
@@ -3746,7 +3760,19 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
       builtin: stored.builtin,
       spec: stored,
     });
-    const t: Theme = { ...merged, id: saved.id, name: saved.name, description: saved.description, builtin: saved.builtin, updated_at: saved.updated_at };
+    const canonical = saved.spec || stored;
+    const t: Theme = normaliseTheme(
+      {
+        ...canonical,
+        id: saved.id,
+        name: saved.name,
+        description: saved.description,
+        builtin: saved.builtin,
+        created_at: saved.created_at,
+        updated_at: saved.updated_at,
+      },
+      { sparse: !!canonical.parent_id },
+    );
     set({ globalThemes: get().globalThemes.map((x) => (x.id === id ? t : x)) });
     if (typeof window !== 'undefined') get().applyForRoute(window.location.pathname);
     return t;
