@@ -475,12 +475,12 @@ type ModManifestV2 struct {
 	// travels inside the manifest and the asset handler serves it at the
 	// UIBundle path; it wins over a file with the same name. Capped at
 	// MaxUIBundleSourceBytes (1 MiB) at upload.
-	UIBundleSource      string                 `json:"uiBundleSource"`
-	Slots               []SlotDefinition       `json:"slots"`
-	Hooks               []HookDefinition       `json:"hooks"`
+	UIBundleSource      string                  `json:"uiBundleSource"`
+	Slots               []SlotDefinition        `json:"slots"`
+	Hooks               []HookDefinition        `json:"hooks"`
 	Schedules           []ModScheduleDefinition `json:"schedules,omitempty"`
-	PermissionsDeclared []CustomPermission     `json:"permissionsDeclared"`
-	Settings            []ModSettingDefinition `json:"settings"`
+	PermissionsDeclared []CustomPermission      `json:"permissionsDeclared"`
+	Settings            []ModSettingDefinition  `json:"settings"`
 	// Requires declares mod-to-mod dependencies plus the panel/engine/SDK
 	// compatibility matrix. Both the legacy flat form
 	// {"other-mod": ">=1.2.3"} and the object form

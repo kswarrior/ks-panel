@@ -67,13 +67,13 @@ type ModEngine struct {
 // modEntry is one active mod's runtime + its enrolled hooks/slots so a clean
 // Deactivate can unwind every registration atomically.
 type modEntry struct {
-	slug     string
-	modID    int64
-	manifest models.ModManifestV2
-	rt       JSRuntime
-	preToks  []hookRef
-	postToks []hookRef
-	slots    []RegisteredSlot
+	slug      string
+	modID     int64
+	manifest  models.ModManifestV2
+	rt        JSRuntime
+	preToks   []hookRef
+	postToks  []hookRef
+	slots     []RegisteredSlot
 	schedules []*scheduleState
 }
 
@@ -394,6 +394,11 @@ func (e *ModEngine) activate(ctx context.Context, mod *models.Mod, man models.Mo
 		})
 	}
 
+	// Compile the manifest's cron schedules against the just-started runtime.
+	// A schedule whose handler the script never exported stays registered (so
+	// the admin UI can show it) but does not dispatch.
+	entry.schedules = e.buildSchedules(mod, man, rt)
+
 	// Commit under the lock. Stop any concurrently-started duplicate first.
 	// The kill switch is re-checked INSIDE the commit critical section so a
 	// disable that races a long rt.Start can't leave a runtime behind: if the
@@ -435,6 +440,7 @@ func (e *ModEngine) cleanupPartial(entry *modEntry, rt JSRuntime) {
 		entry.preToks = nil
 		entry.postToks = nil
 		entry.slots = nil
+		entry.schedules = nil
 	}
 	if rt != nil {
 		func() {
@@ -491,6 +497,7 @@ func (e *ModEngine) stopLocked(entry *modEntry) error {
 	entry.preToks = nil
 	entry.postToks = nil
 	entry.slots = nil
+	entry.schedules = nil
 	return nil
 }
 

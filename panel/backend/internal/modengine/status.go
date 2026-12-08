@@ -67,9 +67,10 @@ type ModRuntimeStatus struct {
 
 // EngineDiagnostics is the snapshot served by GET /api/mods/engine.
 type EngineDiagnostics struct {
-	Mode    string             `json:"mode"` // "noop" | "goja"
-	Enabled bool               `json:"enabled"`
-	Mods    []ModRuntimeStatus `json:"mods"`
+	Mode      string               `json:"mode"` // "noop" | "goja"
+	Enabled   bool                 `json:"enabled"`
+	Mods      []ModRuntimeStatus   `json:"mods"`
+	Schedules []RegisteredSchedule `json:"schedules,omitempty"`
 }
 
 // diagnostics is the internal diagnostics registry shared by the engine.
@@ -236,9 +237,10 @@ func (e *ModEngine) SetEnabled(enabled bool) {
 // statuses for the admin endpoint.
 func (e *ModEngine) Diagnostics() EngineDiagnostics {
 	return EngineDiagnostics{
-		Mode:    e.RunningMode(),
-		Enabled: e.Enabled(),
-		Mods:    e.diag.snapshot(),
+		Mode:      e.RunningMode(),
+		Enabled:   e.Enabled(),
+		Mods:      e.diag.snapshot(),
+		Schedules: e.ActiveSchedules(),
 	}
 }
 

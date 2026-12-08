@@ -25,14 +25,14 @@ const (
 	// (milestone 2) must publish the same version once it exists.
 	CurrentSDKVersion = "1.0.0"
 
-	MaxModDependencies = 16
-	MaxModProvides     = 64
-	MaxModConflicts    = 64
-	MaxManifestSlots   = 64
-	MaxManifestHooks   = 64
+	MaxModDependencies   = 16
+	MaxModProvides       = 64
+	MaxModConflicts      = 64
+	MaxManifestSlots     = 64
+	MaxManifestHooks     = 64
 	MaxManifestSchedules = 16
-	MaxScreenshots     = 8
-	MaxModTags         = 16
+	MaxScreenshots       = 8
+	MaxModTags           = 16
 )
 
 // ManifestValidationOptions supplies the running panel's compatibility

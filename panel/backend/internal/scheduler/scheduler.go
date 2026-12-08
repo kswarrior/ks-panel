@@ -26,6 +26,7 @@ import (
 	"github.com/example/kspanel/internal/cron"
 	"github.com/example/kspanel/internal/edge"
 	"github.com/example/kspanel/internal/models"
+	"github.com/example/kspanel/internal/modengine"
 	"github.com/example/kspanel/internal/repository"
 )
 
@@ -115,6 +116,13 @@ func Start(ctx context.Context) {
 // limit so that a large number of due jobs does not spawn unbounded
 // goroutines and exhaust memory or CPU.
 func sweep(ctx context.Context) {
+	// Mod-declared cron schedules (M12) live in the mod engine's in-memory
+	// registry, not in the DB, so they are advanced here on the same minute
+	// cadence. Disabled/noop engines return 0.
+	if n := modengine.Default().RunDueSchedules(time.Now()); n > 0 {
+		log.Printf("mod scheduler: fired %d schedule(s)", n)
+	}
+
 	con, err := repository.OpenDB()
 	if err != nil {
 		log.Println("automation scheduler: open db:", err)
