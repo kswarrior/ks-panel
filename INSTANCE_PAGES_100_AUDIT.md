@@ -38,7 +38,7 @@ Enforcement points (server side, fail closed):
 | Custom action execution | `ExecuteCustomPageActionHandler` resolves access, `specPageAllowed`, saved-action match, then `specActionAllowed`/explicit permission |
 | Studio page action test | `ExecutePageActionHandler` applies the same page + action permission gates |
 | Page KV | `instance_page_kv.go` requires resolved instance access and `specPageAllowed` |
-| Direct page URL (SPA) | `isPageViewAllowed` mirrors the backend; backend already removed the row from `config` |
+| Direct page URL (SPA) | `isPageViewAllowed` mirrors the backend; backend already removed the row from `config`, so a denied direct URL degrades to the generic “not part of this template” state (no existence leak) |
 
 Top-level and sub-page rules are canonicalized on every create/update/import:
 `normalizePagePermissions` (`instance_page_handler.go:1116`),
@@ -134,7 +134,8 @@ Frontend:
 - `panel/frontend/src/features/instance-pages/types/pageStudio.ts`
 - `panel/frontend/src/features/instance-pages/utils/pageStudioUtils.ts`
 - `panel/frontend/src/features/instance-pages/pages/InstancePageStudio.tsx`
-- `panel/frontend/src/features/instance-pages/components/PageStudio/PageStudio{Sections,Settings,SubPages}.tsx`
+- `panel/frontend/src/features/instance-pages/components/PageStudio/PageStudioSettingsSection.tsx`
+- `.../PageStudioActionsSection.tsx`, `.../PageStudioSubPagesSection.tsx`
 - `panel/frontend/tests/panelApiPath.test.mjs`, `panel/frontend/package.json`
 
 Docs:
