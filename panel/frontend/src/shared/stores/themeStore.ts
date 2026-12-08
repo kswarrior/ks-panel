@@ -3702,8 +3702,12 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
   },
 
   updateTheme: (id, patch) => {
+    // saveDraft passes the CANONICAL sparse (or full) spec from
+    // buildSparseTheme, not a delta. Replace the stored object instead of
+    // merging: when an override is reset back to the parent value the diff
+    // omits that section, and a merge would keep the stale override forever.
     const themes = get().themes.map((t) =>
-      t.id === id ? { ...t, ...patch, updated_at: new Date().toISOString() } : t,
+      t.id === id ? ({ ...(patch as Theme), id, updated_at: new Date().toISOString() }) : t,
     );
     set({ themes });
     persistFrom(get);
