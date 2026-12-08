@@ -10,6 +10,34 @@ import { DEFAULT_THEME } from '@/theme/defaults';
 import { getSharedPanelComponentContent } from '@/features/instance-pages/sharedPanelComponents';
 import { buildKsuiPreamble } from '@/features/instance-pages/pageUIComponents';
 
+// Per-mount capability channel for every iframe <-> parent postMessage.
+// Sandboxed frames get an opaque (null) origin, so the browser cannot
+// authenticate them by origin. The random channel is embedded in the frame
+// document at mount time and must be echoed on every message; the parent
+// rejects anything that does not know it. This stops unrelated frames /
+// extensions from injecting ks-sdk-call / ws / resize traffic even though
+// the postMessage target itself must stay '*'.
+const MAX_BRIDGE_MESSAGE_BYTES = 8 * 1024 * 1024;
+
+function makeBridgeChannel(): string {
+  const bytes = new Uint8Array(16);
+  const c = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (c && typeof c.getRandomValues === 'function') {
+    c.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function bridgeMessageSize(data: unknown): number {
+  try {
+    return JSON.stringify(data)?.length ?? 0;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
+
 // BlockRow mirrors the BlockRow type used in the Instance Page Studio's
 // visual block editor.
 interface BlockRow {
@@ -733,18 +761,20 @@ function renderBlocks(json: string, components?: PageComponentDef[], configure?:
 // presentational. The frame self-reports its height so it sizes to content.
 function HtmlBlockFrame({ html }: { html: string }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const channel = useMemo(() => makeBridgeChannel(), []);
   const [height, setHeight] = useState(160);
   useEffect(() => {
     const onMsg = (e: MessageEvent) => {
       if (e.source !== frameRef.current?.contentWindow) return;
-      const d = e.data as { type?: string; height?: number } | null;
-      if (d && d.type === 'ks-block-resize' && typeof d.height === 'number') {
+      const d = e.data as { type?: string; height?: number; channel?: string } | null;
+      if (!d || d.channel !== channel) return;
+      if (d.type === 'ks-block-resize' && typeof d.height === 'number') {
         setHeight(Math.min(Math.max(Math.ceil(d.height), 40), 20000));
       }
     };
     window.addEventListener('message', onMsg);
     return () => window.removeEventListener('message', onMsg);
-  }, []);
+  }, [channel]);
   // NOTE: html is interpolated into srcDoc served on an opaque origin; the
   // sandbox attribute (NO allow-same-origin) is what contains it. The ACTIVE
   // panel theme's tokens are baked in (same stylesheet the HTML page iframe
@@ -756,7 +786,7 @@ img{max-width:100%}table{border-collapse:collapse;width:100%}
 a{color:var(--ks-link,#7dd3fc)}
 ${activePageThemeCss()}
 </style></head><body>${html}<script>
-(function(){var last=0,raf=false;function r(){raf=false;var h=Math.ceil(document.documentElement.getBoundingClientRect().height);if(h!==last){last=h;try{window.parent.postMessage({type:'ks-block-resize',height:h},'*')}catch(e){}}}function s(){if(raf)return;raf=true;requestAnimationFrame(r)}if(window.ResizeObserver){var ro=new ResizeObserver(s);ro.observe(document.documentElement);if(document.body)ro.observe(document.body);}if(window.MutationObserver){new MutationObserver(s).observe(document.documentElement,{subtree:true,childList:true,attributes:true});}window.addEventListener('load',r);window.addEventListener('resize',s)})();
+(function(){var last=0,raf=false;function r(){raf=false;var h=Math.ceil(document.documentElement.getBoundingClientRect().height);if(h!==last){last=h;try{window.parent.postMessage({type:'ks-block-resize',height:h,channel:'${channel}'},'*')}catch(e){}}}function s(){if(raf)return;raf=true;requestAnimationFrame(r)}if(window.ResizeObserver){var ro=new ResizeObserver(s);ro.observe(document.documentElement);if(document.body)ro.observe(document.body);}if(window.MutationObserver){new MutationObserver(s).observe(document.documentElement,{subtree:true,childList:true,attributes:true});}window.addEventListener('load',r);window.addEventListener('resize',s)})();
 </script></body></html>`;
   return (
     <iframe
@@ -910,10 +940,15 @@ function safeInlineJson(v: unknown): string {
     .replace(/\u2029/g, '\\u2029');
 }
 
-function buildIframeDocument(htmlContent: string, instanceContextJson: string, savedActionsJson: string, pageQuery: string, themeCss?: string, pageConfigJson?: string, pageSlugJson?: string): string {
+function buildIframeDocument(htmlContent: string, instanceContextJson: string, savedActionsJson: string, pageQuery: string, themeCss?: string, pageConfigJson?: string, pageSlugJson?: string, channel = ''): string {
   const bootstrapSrc = `
 (function() {
   'use strict';
+  var bridgeChannel = ${safeInlineJson(channel)};
+  function send(message) {
+    message.channel = bridgeChannel;
+    try { window.parent.postMessage(message, '*'); } catch (e) {}
+  }
   var seq = 0;
   var pending = Object.create(null);
 
@@ -931,7 +966,7 @@ function buildIframeDocument(htmlContent: string, instanceContextJson: string, s
       }, 15000);
       pending[id].timer = timer;
       try {
-        window.parent.postMessage({ type: 'ks-sdk-call', id: id, method: method, args: args }, '*');
+        send({ type: 'ks-sdk-call', id: id, method: method, args: args });
       } catch (e) {
         clearTimeout(timer); delete pending[id]; reject(e);
       }
@@ -948,6 +983,7 @@ function buildIframeDocument(htmlContent: string, instanceContextJson: string, s
 
   window.addEventListener('message', function(event) {
     if (event.source !== window.parent || !event.data || typeof event.data !== 'object') return;
+    if (event.data.channel !== bridgeChannel) return;
     if (event.data.type === 'ks-sdk-response') {
       settle(event.data.id, function(p) {
         if (event.data.error) p.reject(new Error(event.data.error));
@@ -1004,7 +1040,7 @@ function buildIframeDocument(htmlContent: string, instanceContextJson: string, s
     (listeners[ev] || []).slice().forEach(function(cb) {
       try { cb(data); } catch (e) { /* listener bug */ }
     });
-    try { window.parent.postMessage({ type: 'ks-page-event', detail: { event: ev, data: data } }, '*'); } catch (e) {}
+    try { send({ type: 'ks-page-event', detail: { event: ev, data: data } }); } catch (e) {}
   };
 
   // WebSocket proxy: session cookies never leave the host origin, so the
@@ -1020,10 +1056,10 @@ function buildIframeDocument(htmlContent: string, instanceContextJson: string, s
     var sock = {
       readyState: 0,
       send: function(data) {
-        try { window.parent.postMessage({ type: 'ks-ws-send', wsId: wsId, data: String(data) }, '*'); } catch (e) {}
+        try { send({ type: 'ks-ws-send', wsId: wsId, data: String(data) }); } catch (e) {}
       },
       close: function() {
-        try { window.parent.postMessage({ type: 'ks-ws-close', wsId: wsId }, '*'); } catch (e) {}
+        try { send({ type: 'ks-ws-close', wsId: wsId }); } catch (e) {}
         sock.readyState = 3;
       },
     };
@@ -1043,7 +1079,7 @@ function buildIframeDocument(htmlContent: string, instanceContextJson: string, s
     }
     messageHandlers[wsId] = { open: onEvent('open'), message: onEvent('message'), close: onEvent('close'), error: onEvent('error') };
 
-    window.parent.postMessage({ type: 'ks-ws-open', reqId: reqId, wsId: wsId, protocols: protocols || null, endpoint: endpoint || 'terminal', params: params || {} }, '*');
+    send({ type: 'ks-ws-open', reqId: reqId, wsId: wsId, protocols: protocols || null, endpoint: endpoint || 'terminal', params: params || {} });
     return sock;
   };
 
@@ -1082,7 +1118,7 @@ function buildIframeDocument(htmlContent: string, instanceContextJson: string, s
     var h = Math.max(320, Math.ceil(document.documentElement.getBoundingClientRect().height));
     if (h !== lastH) {
       lastH = h;
-      try { window.parent.postMessage({ type: 'ks-iframe-resize', height: h }, '*'); } catch (e) {}
+      try { send({ type: 'ks-iframe-resize', height: h }); } catch (e) {}
     }
   }
   // Height changes are observed (ResizeObserver + DOM mutations, coalesced
@@ -1112,7 +1148,7 @@ function buildIframeDocument(htmlContent: string, instanceContextJson: string, s
   // editor with that path.
   window.KS_PAGE_QUERY = ${safeInlineJson(pageQuery)};
   window.dispatchEvent(new CustomEvent('ks-page-sdk-ready', { detail: sdk }));
-  try { window.parent.postMessage({ type: 'ks-sdk-ready' }, '*'); } catch (e) {}
+  try { send({ type: 'ks-sdk-ready' }); } catch (e) {}
 })();`;
 
   // Global React-like patch for ALL html instance pages (Files checkbox fix etc).
