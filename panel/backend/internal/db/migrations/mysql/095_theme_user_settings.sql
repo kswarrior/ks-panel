@@ -14,7 +14,7 @@
 
 CREATE TABLE IF NOT EXISTS `theme_user_settings` (
     `user_id`    BIGINT   NOT NULL,
-    `theme_id`   VARCHAR(128) NOT NULL,
+    `theme_id`   VARCHAR(255) NOT NULL,
     `settings`   LONGTEXT NOT NULL,
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (`user_id`, `theme_id`),
