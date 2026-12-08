@@ -4,9 +4,9 @@
 [0;34m[INFO][0m Copying binaries from release/ ...
 [0;32m[OK][0m Test folder ready:
 total 78M
--rwxr-xr-x 1 runner runner  16M Dec  8 09:46 ksedge
--rwxr-xr-x 1 runner runner  62M Dec  8 09:46 kspanel
-drwxr-xr-x 3 runner runner 4.0K Dec  8 09:46 localnode
+-rwxr-xr-x 1 runner runner  16M Dec  8 09:55 ksedge
+-rwxr-xr-x 1 runner runner  62M Dec  8 09:55 kspanel
+drwxr-xr-x 3 runner runner 4.0K Dec  8 09:55 localnode
 → database     sqlite — /tmp/kspanel-retest/kspanel.db
 ✓ connected    sqlite ready
 → migrations   running
