@@ -3434,6 +3434,23 @@ func (r *ImportInstancePageRequest) UnmarshalJSON(data []byte) error {
 			}
 		}
 	}
+	if len(permRaw) > 0 {
+		var asString string
+		if err := json.Unmarshal(permRaw, &asString); err == nil {
+			r.Permissions = asString
+		} else {
+			// Native YAML/JSON array: keep the raw JSON so validation sees it.
+			r.Permissions = string(permRaw)
+		}
+	}
+	if len(navRaw) > 0 {
+		var asString string
+		if err := json.Unmarshal(navRaw, &asString); err == nil {
+			r.Navigation = asString
+		} else {
+			r.Navigation = string(navRaw)
+		}
+	}
 	if len(actRaw) > 0 {
 		trim := strings.TrimSpace(string(actRaw))
 		if len(trim) > 0 && trim[0] == '[' {
