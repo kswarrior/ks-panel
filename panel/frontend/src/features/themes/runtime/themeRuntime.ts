@@ -900,8 +900,8 @@ export function validateTheme(theme: Theme, opts: ValidateThemeOptions = {}): Th
           issues.push({ level: 'error', path, message: `Unknown setting type "${def.type}"` });
         } else if (def.type === 'boolean') {
           if (typeof def.default !== 'boolean') issues.push({ level: 'error', path, message: 'Boolean setting default must be true/false' });
-        } else if (def.type === 'text' || def.type === 'color') {
-          if (typeof def.default !== 'string') issues.push({ level: 'error', path, message: 'Text/colour setting default must be a string' });
+        } else if (def.type === 'text' || def.type === 'color' || def.type === 'select') {
+          if (typeof def.default !== 'string') issues.push({ level: 'error', path, message: 'Text/colour/select setting default must be a string' });
         }
         if (def.type === 'select') {
           if (!Array.isArray(def.options) || def.options.length === 0 || def.options.some((o: any) => !o || typeof o.value !== 'string' || !o.value || o.value.length > 256)) {
