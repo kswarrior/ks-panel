@@ -72,12 +72,12 @@ const ThemeDetail: React.FC = () => {
 
   useEffect(() => {
     let cancelled = false;
-    if (!id || !isGlobal) return;
+    if (!id || !isGlobal || !canEditGlobal) return;
     fetchThemeRevisions(id).then((revs) => {
       if (!cancelled) setRevCount(revs.length);
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [id, isGlobal]);
+  }, [id, isGlobal, canEditGlobal]);
 
   const scopes = useMemo(() => {
     if (!id) return [] as string[];
