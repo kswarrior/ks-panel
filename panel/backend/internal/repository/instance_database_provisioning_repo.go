@@ -3,7 +3,6 @@ package repository
 import (
 	"database/sql"
 	"errors"
-	"time"
 
 	ksdb "github.com/example/kspanel/internal/db"
 )
@@ -204,16 +203,15 @@ func (r *InstanceDatabaseProvisioningRepository) ListByHost(hostID int64) ([]map
 	out := []map[string]any{}
 	for rows.Next() {
 		var dbID, instanceID int64
-		var remoteName, remoteUsername, state, version, lastError, createdAt, name, engine, instanceName string
+		var remoteName, state, version, lastError, name, engine string
 		var provisioned int
 		var created sql.NullString
 		var instName sql.NullString
+		var remoteUsername sql.NullString
 		if err := rows.Scan(&dbID, &remoteName, &remoteUsername, &state, &provisioned,
 			&version, &lastError, &created, &instanceID, &name, &engine, &instName); err != nil {
 			return nil, err
 		}
-		_ = remoteUsername
-		_ = createdAt
 		out = append(out, map[string]any{
 			"database_id": dbID, "instance_id": instanceID, "instance_name": instName.String,
 			"name": name, "engine": engine, "remote_name": remoteName,
@@ -303,14 +301,6 @@ func (r *InstanceDatabaseProvisioningRepository) IncrementRetry(databaseID int64
 		retry_count = retry_count + 1, updated_at = CURRENT_TIMESTAMP WHERE database_id = ?`), databaseID)
 	return err
 }
-
-// Touch records an implicit health observation time.
-func (r *InstanceDatabaseProvisioningRepository) updatedAt(databaseID int64) error {
-	_, err := r.db.Exec(r.rebind(`UPDATE instance_database_provisioning SET updated_at = CURRENT_TIMESTAMP WHERE database_id = ?`), databaseID)
-	return err
-}
-
-var _ = time.Now
 
 func truncateDBError(msg string) string {
 	if len(msg) > 500 {
