@@ -1308,6 +1308,12 @@ func validateSubPages(raw string) error {
 		if s.ContentType == "react" && strings.TrimSpace(s.SourceTSX) == "" {
 			return newErrString(fmt.Sprintf("sub-page %q: source_tsx is required for react pages", s.Path))
 		}
+		if _, err := normalizePagePermissions(s.Permissions); err != nil {
+			return newErrString(fmt.Sprintf("sub-page %q: permissions: %s", s.Path, err.Error()))
+		}
+		if _, err := normalizePageNavigation(s.Navigation); err != nil {
+			return newErrString(fmt.Sprintf("sub-page %q: navigation: %s", s.Path, err.Error()))
+		}
 	}
 	return nil
 }
