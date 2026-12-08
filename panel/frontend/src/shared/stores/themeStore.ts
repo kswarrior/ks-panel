@@ -138,7 +138,7 @@ function loadPersisted(): PersistShape {
       // Forward-migrate custom themes persisted before any newer theme
       // section was added: backfill EVERY section from DEFAULT so the
       // studio + applier never read undefined for older themes.
-      .map((t) => migrateThemeSections(t));
+      .map((t) => (t.parent_id ? normaliseTheme(t, { sparse: true }) : migrateThemeSections(t)));
     const themes = [DEFAULT_THEME, ...others];
 
     // 1. Copy forward any properly-shaped assignment map.
@@ -3018,35 +3018,93 @@ function resolveThemeFromStore(s: ThemeState, pathname: string): Theme {
   return DEFAULT_THEME;
 }
 
-function applyTheme(theme: Theme, opts?: ApplyOpts): void {
+function clearSettingAttrs(): void {
+  if (typeof document === 'undefined') return;
+  for (const key of settingAttrKeys) document.documentElement.removeAttribute(key);
+  settingAttrKeys.clear();
+}
 
+function stampAttrs(attrs: Record<string, string>): void {
+  if (typeof document === 'undefined') return;
+  const html = document.documentElement;
+  for (const slot of ['button', 'card', 'header', 'sidebar', 'background']) {
+    html.removeAttribute(`data-ks-comp-${slot}`);
+  }
+  for (const [k, v] of Object.entries(attrs)) {
+    html.setAttribute(k, v);
+    if (k.startsWith('data-ks-setting-')) settingAttrKeys.add(k);
+  }
+}
+
+let safeApplyInProgress = false;
+
+function applyTheme(theme: Theme, opts?: ApplyOpts): void {
   if (typeof document === 'undefined') return;
 
-  // 1. CSS custom property block.
-  let styleEl = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
-  if (!styleEl) {
-    styleEl = document.createElement('style');
-    styleEl.id = STYLE_ID;
-    document.head.appendChild(styleEl);
-  }
-  styleEl.textContent = buildVars(theme, opts);
+  try {
+    // Safe mode bypasses every theme feature (custom CSS, schemes, settings,
+    // variants). A broken theme therefore can never permanently prevent
+    // access: enabling it is a single localStorage flag + URL param.
+    const safe = isSafeThemeMode();
+    const base = safe ? DEFAULT_THEME : theme;
+    const schemePref: SchemePreference = opts?.scheme || loadSchemePreference();
+    const scheme = resolveSchemeTheme(base, schemePref);
+    const effective = scheme.theme;
+    const settings = safe ? undefined : (opts?.settings ?? localThemeSettings[base.id]);
 
-  // 2. Media layer for image / video / gradient backgrounds, injected
-  // into the in-layout #ks-theme-layer mount (created by Layout.tsx) so
-  // it paints behind Aurora + content within the root stacking context.
-  // If the mount isn't there yet (first paint before Layout mounts) we
-  // still set the CSS vars; the layer is re-stamped on any later
-  // applyTheme when the mount exists.
-  const mount = document.getElementById(LAYER_MOUNT_ID);
-  if (mount) {
-    mount.innerHTML = buildBgLayer(theme);
-  } else {
-    // Defer slightly and try again so a theme applied before Layout mounts
-    // (e.g. at module load) still gets rendered once the mount appears.
-    setTimeout(() => {
-      const m = document.getElementById(LAYER_MOUNT_ID);
-      if (m) m.innerHTML = buildBgLayer(theme);
-    }, 0);
+    // 1. CSS custom property block + scheme/variant/setting layers.
+    let styleEl = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = STYLE_ID;
+      document.head.appendChild(styleEl);
+    }
+    const effect = safe ? { vars: {}, attrs: {} } : settingDOMEffect(effective, settings);
+    const settingVars = Object.entries(effect.vars)
+      .map(([k, v]) => `  ${k}: ${v};`)
+      .join('\n');
+    const extension = [
+      `:root { color-scheme: ${scheme.applied}; }`,
+      settingVars ? `:root {\n${settingVars}\n}` : '',
+      safe ? '' : componentVariantCSS(effective.component_overrides),
+    ].filter(Boolean).join('\n');
+    styleEl.textContent = buildVars(effective, {
+      ...opts,
+      schemeKey: `${scheme.applied}:${scheme.fellBack ? 'fallback' : 'direct'}:${safe ? 'safe' : 'normal'}`,
+    }) + (extension ? '\n\n' + extension : '');
+    stampAttrs(safe ? {} : { ...componentVariantAttrs(effective.component_overrides), ...effect.attrs });
+
+    // 2. Media layer for image / video / gradient backgrounds, injected
+    // into the in-layout #ks-theme-layer mount (created by Layout.tsx) so
+    // it paints behind Aurora + content within the root stacking context.
+    // If the mount isn't there yet (first paint before Layout mounts) we
+    // still set the CSS vars; the layer is re-stamped on any later
+    // applyTheme when the mount exists.
+    const mount = document.getElementById(LAYER_MOUNT_ID);
+    if (mount) {
+      mount.innerHTML = buildBgLayer(effective);
+    } else {
+      // Defer slightly and try again so a theme applied before Layout mounts
+      // (e.g. at module load) still gets rendered once the mount appears.
+      setTimeout(() => {
+        const m = document.getElementById(LAYER_MOUNT_ID);
+        if (m) m.innerHTML = buildBgLayer(effective);
+      }, 0);
+    }
+  } catch (err) {
+    // A theme that throws must never take the panel down: flag safe mode and
+    // repaint with the built-in default. Safe-mode apply cannot throw because
+    // it skips custom CSS/settings/variants.
+    console.error('Theme application failed; enabling safe theme mode.', err);
+    setSafeModeFlag(true, err instanceof Error ? err.message : String(err));
+    if (!safeApplyInProgress) {
+      safeApplyInProgress = true;
+      try {
+        applyTheme(DEFAULT_THEME, { ...opts, scheme: 'dark', settings: undefined });
+      } finally {
+        safeApplyInProgress = false;
+      }
+    }
   }
 }
 
@@ -3162,13 +3220,21 @@ function loadBootstrapTheme(): void {
     // spec.dropdowns (with only background set, for example) would
     // wholesale REPLACE DEFAULT_THEME.dropdowns and the admin would
     // suddenly see no dropdown backdrop / no border / etc.
-    migrateThemeSections({
-      ...s.spec,
-      id: s.id,
-      name: s.name,
-      description: s.description,
-      builtin: !!s.builtin,
-    }),
+    (s.spec?.parent_id
+      ? normaliseTheme({
+          ...s.spec,
+          id: s.id,
+          name: s.name,
+          description: s.description,
+          builtin: !!s.builtin,
+        }, { sparse: true })
+      : migrateThemeSections({
+          ...s.spec,
+          id: s.id,
+          name: s.name,
+          description: s.description,
+          builtin: !!s.builtin,
+        })),
   );
   const assignments: Partial<Record<Scope, string>> = {};
   for (const a of boot.theme.assignments || []) {
@@ -3266,15 +3332,25 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
         // /api/themes would overwrite the bootstrapped (fully-backfilled)
         // theme with a copy missing newer sections and applyForRoute()
         // would read e.g. theme.loading as undefined.
-        migrateThemeSections({
-          ...s.spec,
-          id: s.id,
-          name: s.name,
-          description: s.description,
-          builtin: !!s.builtin,
-          created_at: s.created_at,
-          updated_at: s.updated_at,
-        }),
+        (s.spec?.parent_id
+          ? normaliseTheme({
+              ...s.spec,
+              id: s.id,
+              name: s.name,
+              description: s.description,
+              builtin: !!s.builtin,
+              created_at: s.created_at,
+              updated_at: s.updated_at,
+            }, { sparse: true })
+          : migrateThemeSections({
+              ...s.spec,
+              id: s.id,
+              name: s.name,
+              description: s.description,
+              builtin: !!s.builtin,
+              created_at: s.created_at,
+              updated_at: s.updated_at,
+            })),
       );
       const globalAssignments: Partial<Record<Scope, string>> = {};
       for (const a of store.assignments || []) {
