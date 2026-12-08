@@ -54,6 +54,10 @@ func (e *ModEngine) buildSchedules(mod *models.Mod, man models.ModManifestV2, rt
 		return nil
 	}
 	now := time.Now()
+	parked := RunningMode == "noop" && len(man.Schedules) > 0
+	if parked {
+		e.AppendLog(mod.Slug, "warn", "schedules parked: JS runtime is noop (build with -tags modengine_goja to execute them)")
+	}
 	out := make([]*scheduleState, 0, len(man.Schedules))
 	for _, def := range man.Schedules {
 		sched, err := cron.Parse(def.Cron)
@@ -67,10 +71,12 @@ func (e *ModEngine) buildSchedules(mod *models.Mod, man models.ModManifestV2, rt
 			continue
 		}
 		st := &scheduleState{def: def, sched: sched, loc: loc}
-		if h, ok := rt.ResolveHook(def.Handler); ok {
-			st.handler = wrapHandlerWithTimeout(e.startCtx, h)
-		} else {
-			e.AppendLog(mod.Slug, "warn", fmt.Sprintf("schedule %q: handler %q not exported (runtime %s)", def.Name, def.Handler, RunningMode))
+		if !parked {
+			if h, ok := rt.ResolveHook(def.Handler); ok {
+				st.handler = wrapHandlerWithTimeout(e.startCtx, h)
+			} else {
+				e.AppendLog(mod.Slug, "warn", fmt.Sprintf("schedule %q: handler %q not exported", def.Name, def.Handler))
+			}
 		}
 		st.next = sched.Next(now.In(loc))
 		out = append(out, st)

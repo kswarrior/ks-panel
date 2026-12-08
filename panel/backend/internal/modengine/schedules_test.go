@@ -47,14 +47,13 @@ func TestSchedulesRegisteredAndAdvance(t *testing.T) {
 		t.Fatalf("next run not armed: %#v", s)
 	}
 
-	// Force the sole schedule due. The noop runtime exposes a non-executing
-	// thunk for every export, so the engine still counts one dispatch while no
-	// JS actually runs.
+	// Force the sole schedule due. The default (noop) build parks schedules, so
+	// the engine advances the slot without invoking JS.
 	eng.mu.Lock()
 	eng.entries["schedule-test"].schedules[0].next = time.Now().Add(-time.Second)
 	eng.mu.Unlock()
-	if n := eng.RunDueSchedules(time.Now()); n != 1 {
-		t.Fatalf("due schedules dispatched = %d, want 1", n)
+	if n := eng.RunDueSchedules(time.Now()); n != 0 {
+		t.Fatalf("noop runtime invoked %d handlers, want 0", n)
 	}
 	eng.mu.RLock()
 	next := eng.entries["schedule-test"].schedules[0].next
