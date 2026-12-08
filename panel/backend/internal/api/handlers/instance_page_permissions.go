@@ -358,3 +358,16 @@ func filterInstanceConfigForAccess(config string, access instanceAccess) string 
 	}
 	return string(filtered)
 }
+
+func decodeSpecJSONField(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	if raw[0] == '"' {
+		var encoded string
+		if err := json.Unmarshal(raw, &encoded); err == nil {
+			return encoded
+		}
+	}
+	return string(raw)
+}
