@@ -3367,10 +3367,18 @@ func (r *ImportInstancePageRequest) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	// Extract fields that may be either string or array.
-	var cfgRaw, actRaw, compRaw, subRaw json.RawMessage
+	var cfgRaw, actRaw, compRaw, subRaw, permRaw, navRaw json.RawMessage
 	if v, ok := raw["configure"]; ok {
 		cfgRaw = v
 		delete(raw, "configure")
+	}
+	if v, ok := raw["permissions"]; ok {
+		permRaw = v
+		delete(raw, "permissions")
+	}
+	if v, ok := raw["navigation"]; ok {
+		navRaw = v
+		delete(raw, "navigation")
 	}
 	if v, ok := raw["actions"]; ok {
 		actRaw = v
