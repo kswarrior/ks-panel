@@ -40,6 +40,11 @@ export const INSTANCE_PERMISSION_CATALOG: InstancePermissionDef[] = [
   { key: 'databases.read', label: 'View databases', group: 'Databases' },
   { key: 'databases.update', label: 'Update databases', group: 'Databases' },
   { key: 'databases.delete', label: 'Delete databases', group: 'Databases' },
+  { key: 'databases.view_password', label: 'Reveal database passwords', group: 'Databases' },
+  { key: 'databases.rotate_password', label: 'Rotate database passwords', group: 'Databases' },
+  { key: 'databases.test_connection', label: 'Test database connections', group: 'Databases' },
+  { key: 'databases.export', label: 'Export database configs', group: 'Databases' },
+  { key: 'databases.backup', label: 'Manage database backups', group: 'Databases' },
 
   { key: 'automation.create', label: 'Create automation', group: 'Automation' },
   { key: 'automation.read', label: 'View automation', group: 'Automation' },
