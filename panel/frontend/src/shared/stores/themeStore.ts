@@ -3128,9 +3128,31 @@ interface ThemeState {
   globalAssignments: Partial<Record<Scope, string>>;
   globalLoaded: boolean;
 
+  /** Per-user values for theme-defined settings, keyed by theme id. */
+  themeSettings: Record<string, Record<string, ThemeSettingValue>>;
+  settingsLoaded: boolean;
+  /** User light/dark/system preference (persisted separately). */
+  schemePreference: SchemePreference;
+  /** Scheme forced while previewing in the Studio (null = follow user pref). */
+  previewScheme: SchemePreference | null;
+  /** Safe mode skips every theme feature and always paints DEFAULT. */
+  safeMode: boolean;
+  safeModeReason: string;
+
   draft: Theme | null;
 
   load: () => void;
+  loadSettings: () => Promise<void>;
+  setThemeSetting: (themeId: string, key: string, value: ThemeSettingValue) => Promise<void>;
+  resetThemeSettings: (themeId: string) => Promise<void>;
+  setSchemePreference: (v: SchemePreference) => void;
+  setPreviewScheme: (v: SchemePreference | null) => void;
+  enableSafeMode: (reason?: string) => void;
+  disableSafeMode: () => void;
+  /** Resolve inheritance for any theme using the current pools. */
+  resolveTheme: (theme: Theme) => Theme;
+  resolveThemeById: (id: string) => Theme | null;
+  settingsFor: (themeId: string) => Record<string, ThemeSettingValue>;
   // loadGlobal fetches the admin-managed global theme store from the API
   // and merges it into the resolver. Safe to call on app bootstrap; a
   // failure degrades silently to "no global themes" so the panel still
@@ -3257,12 +3279,17 @@ const initial = loadPersisted();
 {
   loadBootstrapTheme();
   const p = typeof window !== 'undefined' ? stripPanelBase(window.location.pathname) : '/';
-  applyTheme(resolveThemeForInitial(p, {
+  const initialTheme = resolveThemeForInitial(p, {
     themes: initial.themes,
     assignments: initial.assignments,
     globalThemes: BOOTSTRAP_GLOBAL.themes,
     globalAssignments: BOOTSTRAP_GLOBAL.assignments,
-  }), { pathname: p });
+  });
+  applyTheme(initialTheme, {
+    pathname: p,
+    scheme: loadSchemePreference(),
+    settings: localThemeSettings[initialTheme.id],
+  });
 }
 
 // resolveThemeForInitial is the pre-store mirror of resolveThemeFromStore:
