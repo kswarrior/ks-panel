@@ -20,7 +20,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Navigate, Outlet, useNavigate, useParams } from 'react-router-dom';
 import { useInstance, parseConfig } from '@/shared/hooks/useInstance';
 import { useInstanceNavSync } from '@/shared/components/layout/InstanceNavContext';
-import { getPageContent, getPageLabel, isPageAllowed, resolveRedirectTarget, type PageContent } from '@/shared/utils/instancePages';
+import { getPageContent, getPageLabel, isPageAllowed, isPageViewAllowed, pageRequiredPermissions, resolveRedirectTarget, type PageContent } from '@/shared/utils/instancePages';
 import { pageNavigateTarget } from '@/shared/lib/customPageSdk';
 import CustomPageView from '@/shared/components/ui/CustomPageView';
 import ErrorBoundary from '@/shared/components/ui/ErrorBoundary';
@@ -107,11 +107,12 @@ export const InstancePanel: React.FC = () => {
 // EmptyState renders when the instance's spec exposes no pages at all —
 // templates start with an empty page list by design; operators import pages
 // from the Instance Pages library via the template/deploy editor.
-const NoPermissionState: React.FC<{ permission: string }> = ({ permission }) => (
+const NoPermissionState: React.FC<{ permissions: string[] }> = ({ permissions }) => (
   <div className="ks-card ks-form-card rounded-xl text-center text-gray-400">
     <p className="text-sm">You do not have access to this page.</p>
     <p className="text-xs text-gray-500 mt-1">
-      Required instance permission: <code className="text-gray-300">{permission}</code>
+      Required instance permission{permissions.length > 1 ? ' (any of)' : ''}:{' '}
+      <code className="text-gray-300">{permissions.join(', ')}</code>
     </p>
   </div>
 );
@@ -166,7 +167,7 @@ export const InstanceDynamicPage: React.FC = () => {
   // loading we render the page and let the backend 403 surface naturally.
   const requiredPageKey = instancePermissionForPageSlug(effectiveSlug);
   if (requiredPageKey && access && !instanceAllows(access, requiredPageKey)) {
-    return <NoPermissionState permission={requiredPageKey} />;
+    return <NoPermissionState permissions={[requiredPageKey]} />;
   }
 
   // SFTP card is a built-in page (not a custom spec.pages entry).
@@ -303,11 +304,19 @@ export const InstanceDynamicPage: React.FC = () => {
     );
   }
 
+  // Custom-page view permission (migration 094). The backend already strips
+  // disallowed rows from instance.config for non-unrestricted callers; this
+  // is the SPA-side mirror for direct URL access (defence in depth). While
+  // access is still loading we render and let the backend fail closed.
+  if (access && !isPageViewAllowed(effectiveSlug, spec, access)) {
+    return <NoPermissionState permissions={pageRequiredPermissions(effectiveSlug, spec)} />;
+  }
+
   // Label: the row's label, a nested sub-page's name ("Editor" for
   // files/edit), "Home" for ".", or the raw slug as last resort.
   const label = getPageLabel(effectiveSlug, spec) ?? (effectiveSlug === '.' ? 'Home' : effectiveSlug);
 
-  const content = getPageContent(effectiveSlug, spec);
+  const content = getPageContent(effectiveSlug, spec, access);
   if (!content || (!content.html && !content.markdown && !content.blocks && !content.bundle)) {
     return (
       <div className="glass-card rounded-xl text-center text-gray-400">
