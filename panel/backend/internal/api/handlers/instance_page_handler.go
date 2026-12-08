@@ -2510,6 +2510,12 @@ func ExecutePageActionHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	uid, _ := UserIDFromContext(r)
+	access, aerr := resolveInstanceAccess(con, instance, uid)
+	if aerr != nil || !access.Allowed {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
 	if suspended, until, _ := instanceRepo.IsInstanceSuspended(req.InstanceID); suspended {
 		msg := "instance is suspended indefinitely"
 		if until != nil {
