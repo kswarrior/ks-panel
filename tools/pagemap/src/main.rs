@@ -332,7 +332,7 @@ fn parse_routes(text: &str, imports: &[Import], src_dir: &Path, root: &Path) -> 
                 let imp = imports.iter().find(|im| im.name == component);
                 let source = match imp {
                     Some(imp) => resolve_spec(src_dir, root, &imp.spec),
-                    None => display_path(&root.join("panel/frontend/src/app/router.tsx")),
+                    None => "panel/frontend/src/app/router.tsx".to_string(),
                 };
                 let lazy = imp.map(|im| im.lazy).unwrap_or(false);
                 routes.push(PageRoute {
@@ -517,6 +517,7 @@ fn page_component(element: &str) -> String {
         "Route",
         "Routes",
         "Layout",
+        "Outlet",
     ];
     let bytes = element.as_bytes();
     let mut found: Vec<String> = Vec::new();
@@ -866,6 +867,7 @@ const routes = (
     fn parses_nested_routes_and_skips_comments() {
         let root = Path::new("/repo");
         let src = Path::new("/repo/panel/frontend/src");
+        let imports = parse_imports(ROUTER);
         let routes = parse_routes(ROUTER, &imports, src, root);
         let paths: Vec<&str> = routes.iter().map(|r| r.path.as_str()).collect();
         assert_eq!(
