@@ -26,6 +26,11 @@ EDGE_BACKEND_DIR="$ROOT_DIR/edge/backend"
 RELEASE_DIR="$ROOT_DIR/release"
 VERSION_FILE="$ROOT_DIR/VERSION"
 
+# Mod engine JS runtime. Build the panel with the Goja backend by default so a
+# release binary executes v2 mod scripts; set GO_BUILD_TAGS="" for a
+# manifest-only (noop) build. The edge binary is built without tags.
+GO_BUILD_TAGS="${GO_BUILD_TAGS-modengine_goja}"
+
 # ---- version ---------------------------------------------------------------
 if [[ -n "${VERSION:-}" ]]; then
     VER="$VERSION"
@@ -128,13 +133,15 @@ build_frontend() {
 
 # ---- go build (plain, no garble/strip) ------------------------------------
 build_bin() {
-    local name="$1" cmd_dir="$2" out="$3" ldflags="$4"
+    local name="$1" cmd_dir="$2" out="$3" ldflags="$4" tags="${5:-}"
     echo "[s-rebuild] building $name -> $out"
     [[ -d "$cmd_dir" ]] || { echo "[s-rebuild] ERR cmd dir missing $cmd_dir" >&2; exit 1; }
     [[ -d "$out" ]] && rm -rf -- "$out"
     mkdir -p -- "$(dirname "$out")"
+    local tagargs=()
+    [[ -n "$tags" ]] && tagargs=(-tags "$tags")
     (cd "$cmd_dir" && CGO_ENABLED=0 GOOS="${GOOS:-linux}" GOARCH="${GOARCH:-$(go env GOARCH 2>/dev/null || echo amd64)}" \
-        go build -trimpath -ldflags "$ldflags" -o "$out" .)
+        go build -trimpath "${tagargs[@]}" -ldflags "$ldflags" -o "$out" .)
     # deliberately no strip, no garble
     chmod 755 -- "$out"
     echo "[s-rebuild] $name built: $(ls -lh "$out" | awk '{print $5, $9}')"
@@ -169,8 +176,8 @@ echo "[s-rebuild] start (UNSAFE, no hardening) version=$VER"
 sync_pagelib
 sync_themelib
 build_frontend
-build_bin "kspanel" "$PANEL_BACKEND_DIR/cmd/kspanel" "$RELEASE_DIR/kspanel" "$KSPANEL_LDFLAGS"
-build_bin "ksedge"  "$EDGE_BACKEND_DIR/cmd/ksedge"  "$RELEASE_DIR/ksedge"  "$KSEDGE_LDFLAGS"
+build_bin "kspanel" "$PANEL_BACKEND_DIR/cmd/kspanel" "$RELEASE_DIR/kspanel" "$KSPANEL_LDFLAGS" "$GO_BUILD_TAGS"
+build_bin "ksedge"  "$EDGE_BACKEND_DIR/cmd/ksedge"  "$RELEASE_DIR/ksedge"  "$KSEDGE_LDFLAGS" ""
 gen_checksums
 stamp_manifest
 echo "[s-rebuild] done (unsafe build)"
