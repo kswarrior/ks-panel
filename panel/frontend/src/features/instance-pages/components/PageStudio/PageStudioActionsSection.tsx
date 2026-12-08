@@ -238,6 +238,16 @@ export const PageStudioActionsSection: React.FC<PageStudioActionsSectionProps> =
                     </label>
                   </div>
 
+                  <label className="block">
+                    <span className="text-xs text-gray-400">Required instance permission (blank = derived from action type)</span>
+                    <input
+                      value={action.permission}
+                      onChange={(e) => onUpdate(action.id, { permission: e.target.value.trim() })}
+                      className={`${glassFieldClass} font-mono`}
+                      placeholder={action.type === 'read_file' || action.type === 'list_files' ? 'files.read' : action.type === 'write_file' ? 'files.update' : 'terminal.access'}
+                    />
+                  </label>
+
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <label className="block">
                       <span className="text-xs text-gray-400">Timeout (seconds)</span>

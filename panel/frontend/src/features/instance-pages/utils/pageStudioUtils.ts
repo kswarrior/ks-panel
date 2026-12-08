@@ -122,7 +122,8 @@ export function validateActionRows(rows: ActionRow[]): string {
       r.description.trim() !== '' ||
       r.mode.trim() !== '' ||
       r.names.trim() !== '' ||
-      r.dest.trim() !== '';
+      r.dest.trim() !== '' ||
+      r.permission.trim() !== '';
     if (!touched) continue; // untouched row
     if (name === '') return `Action #${i + 1} needs a name before saving (unnamed actions are dropped).`;
     if (seen.has(name)) return `Duplicate action name "${name}".`;

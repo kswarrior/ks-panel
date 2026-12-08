@@ -110,6 +110,35 @@ export const PageStudioSubPagesSection: React.FC<PageStudioSubPagesSectionProps>
                     </label>
                   </div>
 
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <label className="block">
+                      <span className="text-xs text-gray-400">View permission keys (comma separated, blank inherits the page)</span>
+                      <input
+                        value={sub.permissions}
+                        onChange={(e) => onUpdate(sub.id, { permissions: e.target.value })}
+                        className={`${glassFieldClass} font-mono`}
+                        placeholder="files.read"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-xs text-gray-400">Sidebar visible_if keys (comma separated, blank inherits)</span>
+                      <input
+                        value={sub.visible_if}
+                        onChange={(e) => onUpdate(sub.id, { visible_if: e.target.value })}
+                        className={`${glassFieldClass} font-mono`}
+                        placeholder="files.read"
+                      />
+                    </label>
+                  </div>
+                  <label className="flex items-center gap-2 text-sm text-gray-300">
+                    <input
+                      type="checkbox"
+                      checked={sub.hidden}
+                      onChange={(e) => onUpdate(sub.id, { hidden: e.target.checked })}
+                    />
+                    Hide from navigation (direct URL still works when permitted)
+                  </label>
+
                   <div className="flex items-center gap-2">
                     <label className="text-xs text-gray-400">Content type</label>
                     <select
