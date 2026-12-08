@@ -41,6 +41,19 @@ import (
 // downloads always emit .kspm.
 const kspmExt = ".kspm"
 
+// Package extraction limits defend against zip bombs: a 64 MiB compressed
+// upload can otherwise expand to an unbounded tree and fill the data volume.
+// The caps are deliberately generous for real mods (bundled JS, pages, assets)
+// while still bounding worst-case disk and inode use.
+const (
+	maxPackageEntries       = 4096
+	maxPackageUncompressed  = 128 << 20 // total declared/actual extracted bytes
+	maxPackageFileBytes     = 32 << 20  // one file (a frontend bundle or script)
+	maxPackagePathLength    = 512
+	packageMarkerName       = ".ksextracted"
+	packageExtractDirPrefix = ".extract-"
+)
+
 // packageRoot / workRoot sit directly under the panel data dir so they ride
 // the same backup / container-mount story as the SQLite db + uploaded logos.
 func packageRoot() string { return filepath.Join(config.DataDir(), "mod-packages") }
