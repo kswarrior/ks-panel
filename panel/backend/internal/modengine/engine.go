@@ -68,11 +68,13 @@ type ModEngine struct {
 // Deactivate can unwind every registration atomically.
 type modEntry struct {
 	slug     string
+	modID    int64
 	manifest models.ModManifestV2
 	rt       JSRuntime
 	preToks  []hookRef
 	postToks []hookRef
 	slots    []RegisteredSlot
+	schedules []*scheduleState
 }
 
 // hookRef ties a bus handle token back to its event name so teardown can
@@ -317,6 +319,7 @@ func (e *ModEngine) activate(ctx context.Context, mod *models.Mod, man models.Mo
 	// different mods can't clobber each other's hook tracking.
 	entry := &modEntry{
 		slug:     mod.Slug,
+		modID:    mod.ID,
 		manifest: man,
 		rt:       rt,
 	}
