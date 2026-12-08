@@ -197,11 +197,11 @@ func (r *InstancePageRepository) Create(in InstancePageInput) (int64, error) {
 	var res sql.Result
 	var err error
 	if in.OwnerID != 0 {
-		res, err = r.db.Exec(`INSERT INTO instance_pages (name, slug, kind, category, page_type, description, content_type, content_html, content_markdown, content_blocks, source_tsx, bundle_js, bundle_css, build_status, build_log, icon_svg, icon_color, actions, sub_pages, components, configure, owner_id, source, market_id, market_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			in.Name, in.Slug, in.Kind, in.Category, in.PageType, in.Description, in.ContentType, in.ContentHTML, in.ContentMarkdown, in.ContentBlocks, in.SourceTSX, in.BundleJS, in.BundleCSS, in.BuildStatus, in.BuildLog, in.IconSVG, in.IconColor, in.Actions, in.SubPages, in.Components, in.Configure, in.OwnerID, in.Source, in.MarketID, in.MarketVersion)
+		res, err = r.db.Exec(`INSERT INTO instance_pages (name, slug, kind, category, page_type, description, content_type, content_html, content_markdown, content_blocks, source_tsx, bundle_js, bundle_css, build_status, build_log, icon_svg, icon_color, actions, sub_pages, components, configure, permissions, navigation, owner_id, source, market_id, market_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			in.Name, in.Slug, in.Kind, in.Category, in.PageType, in.Description, in.ContentType, in.ContentHTML, in.ContentMarkdown, in.ContentBlocks, in.SourceTSX, in.BundleJS, in.BundleCSS, in.BuildStatus, in.BuildLog, in.IconSVG, in.IconColor, in.Actions, in.SubPages, in.Components, in.Configure, in.Permissions, in.Navigation, in.OwnerID, in.Source, in.MarketID, in.MarketVersion)
 	} else {
 		res, err = r.db.Exec(`INSERT INTO instance_pages (name, slug, kind, category, page_type, description, content_type, content_html, content_markdown, content_blocks, source_tsx, bundle_js, bundle_css, build_status, build_log, icon_svg, icon_color, actions, sub_pages, components, configure, source, market_id, market_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			in.Name, in.Slug, in.Kind, in.Category, in.PageType, in.Description, in.ContentType, in.ContentHTML, in.ContentMarkdown, in.ContentBlocks, in.SourceTSX, in.BundleJS, in.BundleCSS, in.BuildStatus, in.BuildLog, in.IconSVG, in.IconColor, in.Actions, in.SubPages, in.Components, in.Configure, in.Source, in.MarketID, in.MarketVersion)
+			in.Name, in.Slug, in.Kind, in.Category, in.PageType, in.Description, in.ContentType, in.ContentHTML, in.ContentMarkdown, in.ContentBlocks, in.SourceTSX, in.BundleJS, in.BundleCSS, in.BuildStatus, in.BuildLog, in.IconSVG, in.IconColor, in.Actions, in.SubPages, in.Components, in.Configure, in.Permissions, in.Navigation, in.Source, in.MarketID, in.MarketVersion)
 	}
 	if err != nil {
 		if isInstancePageConflict(err) {
@@ -216,8 +216,8 @@ func (r *InstancePageRepository) Create(in InstancePageInput) (int64, error) {
 // by the build endpoint, not by Update — Update preserves them so a plain
 // Studio save never clobbers a good build. Use UpdateBuild to write them.
 func (r *InstancePageRepository) Update(id int64, in InstancePageInput) error {
-	res, err := r.db.Exec(`UPDATE instance_pages SET name = ?, slug = ?, kind = ?, category = ?, page_type = ?, description = ?, content_type = ?, content_html = ?, content_markdown = ?, content_blocks = ?, source_tsx = ?, icon_svg = ?, icon_color = ?, actions = ?, sub_pages = ?, components = ?, configure = ?, source = ?, market_id = ?, market_version = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-		in.Name, in.Slug, in.Kind, in.Category, in.PageType, in.Description, in.ContentType, in.ContentHTML, in.ContentMarkdown, in.ContentBlocks, in.SourceTSX, in.IconSVG, in.IconColor, in.Actions, in.SubPages, in.Components, in.Configure, in.Source, in.MarketID, in.MarketVersion, id)
+	res, err := r.db.Exec(`UPDATE instance_pages SET name = ?, slug = ?, kind = ?, category = ?, page_type = ?, description = ?, content_type = ?, content_html = ?, content_markdown = ?, content_blocks = ?, source_tsx = ?, icon_svg = ?, icon_color = ?, actions = ?, sub_pages = ?, components = ?, configure = ?, permissions = ?, navigation = ?, source = ?, market_id = ?, market_version = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+		in.Name, in.Slug, in.Kind, in.Category, in.PageType, in.Description, in.ContentType, in.ContentHTML, in.ContentMarkdown, in.ContentBlocks, in.SourceTSX, in.IconSVG, in.IconColor, in.Actions, in.SubPages, in.Components, in.Configure, in.Permissions, in.Navigation, in.Source, in.MarketID, in.MarketVersion, id)
 	if err != nil {
 		if isInstancePageConflict(err) {
 			return fmt.Errorf("a page with slug %q already exists", in.Slug)
