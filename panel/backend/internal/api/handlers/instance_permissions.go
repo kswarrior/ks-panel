@@ -40,10 +40,15 @@ const (
 	InstPermEnvRead   = "env.read"
 	InstPermEnvUpdate = "env.update"
 
-	InstPermDatabaseCreate = "databases.create"
-	InstPermDatabaseRead   = "databases.read"
-	InstPermDatabaseUpdate = "databases.update"
-	InstPermDatabaseDelete = "databases.delete"
+	InstPermDatabaseCreate         = "databases.create"
+	InstPermDatabaseRead           = "databases.read"
+	InstPermDatabaseUpdate         = "databases.update"
+	InstPermDatabaseDelete         = "databases.delete"
+	InstPermDatabaseViewPassword   = "databases.view_password"
+	InstPermDatabaseRotatePassword = "databases.rotate_password"
+	InstPermDatabaseTest           = "databases.test_connection"
+	InstPermDatabaseExport         = "databases.export"
+	InstPermDatabaseBackup         = "databases.backup"
 
 	InstPermAutomationCreate = "automation.create"
 	InstPermAutomationRead   = "automation.read"
@@ -98,6 +103,11 @@ var instancePermissionCatalog = []instancePermissionDef{
 	{InstPermDatabaseRead, "View databases", "Databases"},
 	{InstPermDatabaseUpdate, "Update databases", "Databases"},
 	{InstPermDatabaseDelete, "Delete databases", "Databases"},
+	{InstPermDatabaseViewPassword, "Reveal database passwords", "Databases"},
+	{InstPermDatabaseRotatePassword, "Rotate database passwords", "Databases"},
+	{InstPermDatabaseTest, "Test database connections", "Databases"},
+	{InstPermDatabaseExport, "Export database configs", "Databases"},
+	{InstPermDatabaseBackup, "Manage database backups", "Databases"},
 
 	{InstPermAutomationCreate, "Create automation", "Automation"},
 	{InstPermAutomationRead, "View automation", "Automation"},
@@ -210,6 +220,32 @@ func RequireInstanceMember() func(http.Handler) http.Handler {
 // supplied key. Unrestricted callers always pass.
 func RequireInstancePermission(keys ...string) func(http.Handler) http.Handler {
 	return requireInstance(keys...)
+}
+
+// RequireInstanceAnyPermission admits callers whose instance access grants at
+// least one supplied key. It is used where a legacy umbrella key and a new
+// granular key both legitimately authorize the same operation.
+func RequireInstanceAnyPermission(keys ...string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			con, inst, ok := fetchGuardInstance(w, r)
+			if !ok {
+				return
+			}
+			defer con.Close()
+			uid, _ := UserIDFromContext(r)
+			access, err := resolveInstanceAccess(con, inst, uid)
+			if err != nil || !access.Allowed {
+				writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
+				return
+			}
+			if !access.allowsAny(keys...) {
+				writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": "forbidden"})
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // requireInstanceAccessFor checks a single key against an already-loaded
