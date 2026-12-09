@@ -46,6 +46,7 @@ import (
 	"github.com/example/kspanel/internal/edge"
 	"github.com/example/kspanel/internal/models"
 	"github.com/example/kspanel/internal/repository"
+	"github.com/example/kspanel/internal/specyaml"
 	"github.com/example/kspanel/internal/tunnel"
 	"github.com/go-chi/chi/v5"
 )
@@ -99,6 +100,93 @@ var supportedFileOps = map[string]bool{
 	"rename": true, "delete": true, "chmod": true,
 	"copy": true, "archive": true, "extract": true,
 	"download": true, "usage": true, "job": true, "jobcancel": true,
+}
+
+// instanceFilesRoot reads the Files-page root options from the instance's
+// controls snapshot (instance_controls.shortcuts.files). `root` is the
+// directory the Files page opens in; `locked` mirrors root_lock and confines
+// every files RPC to that subtree. Missing/garbled config = no root and no
+// lock, so old instances keep full-filesystem browsing.
+func instanceFilesRoot(configJSON string) (root string, locked bool) {
+	configJSON = strings.TrimSpace(configJSON)
+	if configJSON == "" {
+		return "", false
+	}
+	// Configs are stored as canonical YAML (legacy JSON parses identically).
+	cfg, err := specyaml.Parse(configJSON)
+	if err != nil {
+		return "", false
+	}
+	ic, _ := cfg["instance_controls"].(map[string]any)
+	shortcuts, _ := ic["shortcuts"].(map[string]any)
+	files, _ := shortcuts["files"].(map[string]any)
+	if files == nil {
+		return "", false
+	}
+	raw, _ := files["root"].(string)
+	root = normalizeFileRoot(raw)
+	if root == "" {
+		return "", false
+	}
+	lock, _ := files["root_lock"].(bool)
+	return root, lock
+}
+
+// normalizeFileRoot canonicalises a configured root into an absolute,
+// cleaned container path (empty stays empty = unset).
+func normalizeFileRoot(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if !strings.HasPrefix(s, "/") {
+		s = "/" + s
+	}
+	return path.Clean(s)
+}
+
+// filePathUnderRoot reports whether p is the root itself or below it. An
+// empty/relative path is treated like the edge does (empty → "/") and fails
+// closed once a root is configured.
+func filePathUnderRoot(p, root string) bool {
+	raw := strings.TrimSpace(p)
+	if raw == "" {
+		raw = "/"
+	}
+	if !strings.HasPrefix(raw, "/") {
+		raw = "/" + raw
+	}
+	clean := path.Clean(raw)
+	return clean == root || strings.HasPrefix(clean, root+"/")
+}
+
+// rejectOutsideFilesRoot enforces shortcuts.files.root_lock for one files
+// RPC. Returns true when the request was rejected and the response written.
+// It validates both the source `path` and (for pair ops) the `to`
+// destination before any host-path translation so a locked root can never be
+// escaped by a direct API call.
+func rejectOutsideFilesRoot(w http.ResponseWriter, r *http.Request, configJSON, op string) bool {
+	root, locked := instanceFilesRoot(configJSON)
+	if !locked || root == "" || op == "job" || op == "jobcancel" {
+		return false
+	}
+	qs := r.URL.Query()
+	if !filePathUnderRoot(qs.Get("path"), root) {
+		writeJSONStatus(w, http.StatusForbidden, map[string]any{
+			"error": "path is outside this instance's Files root (" + root + ")",
+		})
+		return true
+	}
+	switch op {
+	case "rename", "copy", "archive", "extract":
+		if to := qs.Get("to"); to != "" && !filePathUnderRoot(to, root) {
+			writeJSONStatus(w, http.StatusForbidden, map[string]any{
+				"error": "destination is outside this instance's Files root (" + root + ")",
+			})
+			return true
+		}
+	}
+	return false
 }
 
 // InstanceFilesHandler proxies ?op=… queries to the edge. Bound at

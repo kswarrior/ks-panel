@@ -36,6 +36,8 @@ import InstanceAutomation from '@/features/instances/pages/InstanceAutomation';
 import InstanceAutomationEditor from '@/features/instances/pages/InstanceAutomationEditor';
 import {
   controlPageKeyForSlug,
+  controlPageRoot,
+  controlPageRootLock,
   resolveControlPageTarget,
   resolveInstanceControls,
 } from '@/features/instances/utils/instanceControls';
@@ -209,7 +211,15 @@ export const InstanceDynamicPage: React.FC = () => {
       );
     }
     if (effectiveSlug === 'terminal') return <InstanceTerminal instanceId={instanceId} />;
-    if (effectiveSlug === 'files') return <InstanceFiles instanceId={instanceId} />;
+    if (effectiveSlug === 'files') {
+      return (
+        <InstanceFiles
+          instanceId={instanceId}
+          filesRoot={controlPageRoot(controls, 'files')}
+          filesRootLock={controlPageRootLock(controls, 'files')}
+        />
+      );
+    }
     if (effectiveSlug === 'ports') return <InstancePorts instanceId={instanceId} />;
     if (effectiveSlug === 'users') return <InstanceUsers instanceId={instanceId} />;
     if (effectiveSlug === 'databases') return <InstanceDatabases instanceId={instanceId} />;

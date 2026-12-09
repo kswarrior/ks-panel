@@ -1155,9 +1155,28 @@ const InstanceFiles: React.FC<{
       onDrop={onContainerDrop}
     >
       <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-2.5">
-        <button type="button" className={iconButton} onClick={() => navigate(dirname(dir))} disabled={dir === '/'} title="Up one level" aria-label="Up one level">
+        <button
+          type="button"
+          className={iconButton}
+          onClick={() => navigate(dirname(dir))}
+          disabled={normalizeLocalPath(dir) === filesFloor}
+          title={lockedRoot !== '' ? `Up one level (locked to ${lockedRoot})` : 'Up one level'}
+          aria-label="Up one level"
+        >
           {icon(<><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></>)}
         </button>
+        {lockedRoot !== '' && (
+          <span
+            className="inline-flex items-center gap-1 rounded border border-amber-400/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-200"
+            title={`Root locked to ${lockedRoot}`}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3 w-3" aria-hidden="true">
+              <rect x="3" y="11" width="18" height="10" rx="2" />
+              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+            </svg>
+            root
+          </span>
+        )}
         <div
           className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-xs text-gray-400"
           onDragOver={(e) => { if (e.dataTransfer.types.includes('application/x-ks-files')) e.preventDefault(); }}
