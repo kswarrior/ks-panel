@@ -61,7 +61,7 @@ var sampleMods = []sampleMod{
 			"slug":        "event-logger",
 			"version":     "1.0.0",
 			"description": "Built-in sample: logs instance lifecycle events and counts them in namespaced storage.",
-			"backendScriptSource": `// Event Logger — built-in KS Panel sample.
+			"backendScript": `// Event Logger — built-in KS Panel sample.
 // Runs inside the panel's sandboxed VM. No host OS access; only ks.log /
 // ks.storage / ks.events are reachable from here.
 function bump(key) {
@@ -95,7 +95,7 @@ ks.log('info', 'Event Logger loaded');`,
 			"slug":        "destroy-guard",
 			"version":     "1.0.0",
 			"description": "Built-in sample: demonstrates a pre-destroy hook observing (not blocking) destructive actions.",
-			"backendScriptSource": `// Destroy Guard — built-in KS Panel sample.
+			"backendScript": `// Destroy Guard — built-in KS Panel sample.
 // A "pre:" subscription runs synchronously BEFORE the host action and may
 // cancel it by returning {cancel:true, message:"..."}. This sample always
 // passes through — flip the flag below to see cancellation in action.
@@ -171,7 +171,7 @@ ks.log('info', 'Destroy Guard loaded');`,
 					},
 				},
 			},
-			"uiBundleSource": `// Hello Slot — inline frontend bundle for the built-in sample.
+			"frontendBundle": `// Hello Slot — inline frontend bundle for the built-in sample.
 // The panel injects this ES module when the mod activates; components publish
 // into window.KS and render wherever the host mounts the declared slot.
 (function () {
@@ -230,20 +230,18 @@ func buildSamplePackage(s *sampleMod) ([]byte, map[string][]byte, error) {
 	}
 	files := map[string][]byte{}
 	entrypoints := map[string]string{}
-	if src, ok := m["backendScriptSource"].(string); ok && strings.TrimSpace(src) != "" {
-		delete(m, "backendScriptSource")
+	if src, ok := m["backendScript"].(string); ok && strings.TrimSpace(src) != "" {
+		delete(m, "backendScript")
 		const rel = "backend/main.js"
 		files[rel] = []byte(src)
 		entrypoints["backend"] = rel
 	}
-	if src, ok := m["uiBundleSource"].(string); ok && strings.TrimSpace(src) != "" {
-		delete(m, "uiBundleSource")
+	if src, ok := m["frontendBundle"].(string); ok && strings.TrimSpace(src) != "" {
+		delete(m, "frontendBundle")
 		const rel = "frontend/bundle.js"
 		files[rel] = []byte(src)
 		entrypoints["frontend"] = rel
 	}
-	delete(m, "engineVersion")
-	delete(m, "apiVersion")
 	if len(entrypoints) > 0 {
 		m["entrypoints"] = entrypoints
 	}
