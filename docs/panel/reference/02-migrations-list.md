@@ -95,3 +95,12 @@ Total: 96 (must match across mysql/postgres/sqlite)
 | 085 | `085_automation_reliability.sql` |
 | 086 | `086_audit_metadata.sql` |
 | 087 | `087_instance_metrics_history.sql` |
+| 088 | `088_instance_users_and_databases.sql` |
+| 089 | `089_frontend_packages.sql` |
+| 090 | `090_instance_permission_key_rename.sql` |
+| 091 | `091_instance_permission_page_names.sql` |
+| 092 | `092_database_hosts_provisioning_backups.sql` |
+| 093 | `093_mod_upgrade_history.sql` |
+| 094 | `094_instance_page_permissions_navigation.sql` |
+| 095 | `095_theme_user_settings.sql` |
+| 096 | `096_drop_mod_engine_versions.sql` |
