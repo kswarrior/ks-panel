@@ -77,7 +77,7 @@ func CheckDependencies(target *Mod, installed []*Mod, requireActive bool) []Depe
 	if target == nil {
 		return nil
 	}
-	man := ParseV2Manifest(target.Manifest)
+	man := ParseManifest(target.Manifest)
 	if len(man.Requires.Mods) == 0 {
 		return nil
 	}
@@ -142,7 +142,7 @@ func ActiveDependents(target *Mod, active []*Mod) []string {
 		if m == nil || m.ID == target.ID || !m.Active {
 			continue
 		}
-		man := ParseV2Manifest(m.Manifest)
+		man := ParseManifest(m.Manifest)
 		if _, ok := man.Requires.Mods[target.Slug]; ok {
 			out = append(out, m.Slug)
 		}
@@ -159,7 +159,7 @@ func CheckConflicts(target *Mod, installed []*Mod) []string {
 	if target == nil {
 		return nil
 	}
-	targetMan := ParseV2Manifest(target.Manifest)
+	targetMan := ParseManifest(target.Manifest)
 	targetConflicts := toSet(targetMan.Conflicts)
 	targetProvides := toSet(targetMan.Provides)
 	conflicts := map[string]bool{}
@@ -167,7 +167,7 @@ func CheckConflicts(target *Mod, installed []*Mod) []string {
 		if other == nil || other.ID == target.ID || other.Slug == target.Slug {
 			continue
 		}
-		otherMan := ParseV2Manifest(other.Manifest)
+		otherMan := ParseManifest(other.Manifest)
 		otherProvides := toSet(otherMan.Provides)
 		otherConflicts := toSet(otherMan.Conflicts)
 
@@ -235,7 +235,7 @@ func SortModsByDependency(mods []*Mod) ([]*Mod, map[string][]DependencyIssue) {
 				progress = true
 				continue
 			}
-			man := ParseV2Manifest(remaining[slug].Manifest)
+			man := ParseManifest(remaining[slug].Manifest)
 			for depSlug := range man.Requires.Mods {
 				if _, isBlocked := blocked[depSlug]; isBlocked {
 					blocked[slug] = []DependencyIssue{{
@@ -252,7 +252,7 @@ func SortModsByDependency(mods []*Mod) ([]*Mod, map[string][]DependencyIssue) {
 
 		ready := make([]string, 0)
 		for _, slug := range sortedSlugs(remaining) {
-			man := ParseV2Manifest(remaining[slug].Manifest)
+			man := ParseManifest(remaining[slug].Manifest)
 			ok := true
 			for depSlug := range man.Requires.Mods {
 				if _, waiting := remaining[depSlug]; waiting {

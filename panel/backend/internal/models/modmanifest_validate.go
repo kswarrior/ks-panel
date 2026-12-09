@@ -1,28 +1,22 @@
 package models
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"strings"
 
 	"github.com/example/kspanel/internal/cron"
 )
 
-// Manifest schema versions. v1/v2 are the historical static/Goja manifests;
-// v3 adds dependencies, ownership tokens and marketplace metadata. New fields
-// are only accepted when the manifest opts into v3 (apiVersion: 3 or the
-// engineVersion: 3 shorthand), so old rows keep their old contract.
 const (
-	ManifestAPIVersionV1 = 1
-	ManifestAPIVersionV2 = 2
-	ManifestAPIVersionV3 = 3
-
-	// CurrentEngineVersion is the mod-engine API version advertised to
-	// requires.engine. It is independent of the manifest schema version.
+	// CurrentEngineVersion is the mod-engine capability version advertised to
+	// requires.engine. It is not a manifest schema generation.
 	CurrentEngineVersion = "2.0.0"
-	// CurrentSDKVersion is the panel-side mod SDK contract. The TypeScript SDK
-	// (milestone 2) must publish the same version once it exists.
+	// CurrentSDKVersion is the panel-side mod SDK contract.
 	CurrentSDKVersion = "1.0.0"
 
 	MaxModDependencies   = 16
@@ -129,39 +123,24 @@ func (r ModRequires) IsZero() bool {
 	return len(r.Mods) == 0 && r.Panel == "" && r.Engine == "" && r.SDK == ""
 }
 
-// hasV3Fields reports whether the manifest uses a field that requires
-// apiVersion 3. engineVersion alone is not enough: a v2 manifest with
-// requires/provides/conflicts must be upgraded explicitly.
-func hasV3Fields(m ModManifestV2) bool {
-	return !m.Requires.IsZero() || len(m.Provides) > 0 || len(m.Conflicts) > 0 ||
-		m.Publisher != "" || m.License != "" || m.Homepage != "" || m.Icon != "" ||
-		len(m.Screenshots) > 0 || m.Changelog != "" || len(m.Tags) > 0
-}
-
 // ValidateManifest is the single schema/security choke point for every install
-// path (file, URL, Studio, JSON, sample and future registry installs). It
-// validates identity, permissions, slots/hooks, settings, the UI bundle,
-// dependencies, compatibility and v3 metadata. It is intentionally strict for
-// new fields but leaves v1/v2 manifests byte-compatible.
-func ValidateManifest(raw []byte, opts ManifestValidationOptions) (ModManifestV2, error) {
-	var zero ModManifestV2
+// path (file, URL, Studio and sample). It strictly rejects unknown fields
+// (including the removed apiVersion/engineVersion generations), then validates
+// identity, entrypoints, permissions, slots/hooks, settings, dependencies,
+// compatibility and metadata.
+func ValidateManifest(raw []byte, opts ManifestValidationOptions) (ModManifest, error) {
+	var zero ModManifest
 	if len(raw) == 0 {
 		return zero, fmt.Errorf("empty manifest")
 	}
-	var generic map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &generic); err != nil {
+	var m ModManifest
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&m); err != nil {
 		return zero, fmt.Errorf("invalid manifest JSON: %w", err)
 	}
-	var m ModManifestV2
-	if err := json.Unmarshal(raw, &m); err != nil {
-		return zero, fmt.Errorf("invalid manifest JSON: %w", err)
-	}
-	m = ParseV2Manifest(raw)
-	if m.APIVersion < ManifestAPIVersionV1 || m.APIVersion > ManifestAPIVersionV3 {
-		return zero, fmt.Errorf("unsupported apiVersion %d (want 1, 2 or 3)", m.APIVersion)
-	}
-	if m.EngineVersion < 1 || m.EngineVersion > 3 {
-		return zero, fmt.Errorf("unsupported engineVersion %d (want 1, 2 or 3)", m.EngineVersion)
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return zero, fmt.Errorf("invalid manifest JSON: unexpected trailing data")
 	}
 	if opts.RequireIdentity {
 		if strings.TrimSpace(m.Name) == "" || strings.TrimSpace(m.Slug) == "" {
@@ -174,14 +153,11 @@ func ValidateManifest(raw []byte, opts ManifestValidationOptions) (ModManifestV2
 	if len(m.Name) > 128 {
 		return zero, fmt.Errorf("name too long (max 128 chars)")
 	}
+	if len(m.Author) > 128 {
+		return zero, fmt.Errorf("author too long (max 128 chars)")
+	}
 	if len(m.Description) > 8192 {
 		return zero, fmt.Errorf("description too long (max 8192 chars)")
-	}
-	if (m.BackendScript != "" || m.BackendScriptSource != "") && m.EngineVersion < 2 {
-		return zero, fmt.Errorf("backendScript requires engineVersion 2 or newer")
-	}
-	if m.APIVersion < ManifestAPIVersionV3 && hasV3Fields(m) {
-		return zero, fmt.Errorf("requires/provides/conflicts/metadata require apiVersion 3")
 	}
 	if err := ValidatePermissionRequests(m.PermissionsRequested); err != nil {
 		return zero, err
@@ -189,7 +165,7 @@ func ValidateManifest(raw []byte, opts ManifestValidationOptions) (ModManifestV2
 	if err := ValidateCustomPermissions(m.PermissionsDeclared); err != nil {
 		return zero, err
 	}
-	if err := ValidateUIBundle(m); err != nil {
+	if err := ValidateEntrypoints(m); err != nil {
 		return zero, err
 	}
 	if err := ValidateSettings(m); err != nil {
@@ -270,7 +246,7 @@ func ValidateCustomPermissions(declared []CustomPermission) error {
 	return nil
 }
 
-func validateSlotsAndHooks(m ModManifestV2) error {
+func validateSlotsAndHooks(m ModManifest) error {
 	if len(m.Slots) > MaxManifestSlots {
 		return fmt.Errorf("too many slots declared (%d; max %d)", len(m.Slots), MaxManifestSlots)
 	}
@@ -301,9 +277,6 @@ func validateSlotsAndHooks(m ModManifestV2) error {
 		if len(h.Event) > 128 || len(h.Handler) > 128 {
 			return fmt.Errorf("hook #%d: event/handler too long (max 128 chars)", i+1)
 		}
-	}
-	if len(m.Schedules) > 0 && m.EngineVersion < 2 {
-		return fmt.Errorf("schedules require engineVersion 2 or newer")
 	}
 	if len(m.Schedules) > MaxManifestSchedules {
 		return fmt.Errorf("too many schedules declared (%d; max %d)", len(m.Schedules), MaxManifestSchedules)
@@ -391,7 +364,7 @@ func checkCompatibility(req ModRequires, opts ManifestValidationOptions) error {
 // for conflicts.
 var providesTokenRE = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]{0,127}$`)
 
-func validateProvidesConflicts(m ModManifestV2) error {
+func validateProvidesConflicts(m ModManifest) error {
 	if len(m.Provides) > MaxModProvides {
 		return fmt.Errorf("too many provides tokens (%d; max %d)", len(m.Provides), MaxModProvides)
 	}
@@ -426,7 +399,7 @@ func validateProvidesConflicts(m ModManifestV2) error {
 
 var tagRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
-func validateMetadata(m ModManifestV2) error {
+func validateMetadata(m ModManifest) error {
 	if len(m.Publisher) > 128 {
 		return fmt.Errorf("publisher too long (max 128 chars)")
 	}
