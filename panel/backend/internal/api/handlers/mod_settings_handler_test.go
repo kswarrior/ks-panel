@@ -70,7 +70,6 @@ func TestModSettingsHandlerRoundTrip(t *testing.T) {
 		defer closeFn()
 	}
 	manifest := json.RawMessage(`{
-		"engineVersion": 2,
 		"settings": [
 			{"key": "greeting", "type": "text", "default": "hi"},
 			{"key": "api_key", "type": "password"},
