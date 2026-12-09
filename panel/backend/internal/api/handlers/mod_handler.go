@@ -74,7 +74,7 @@ func openModRepo() (*repository.ModRepository, func()) {
 // recordModInstallHistory writes the initial history row after a package is
 // persisted. History is audit-only: a failure is logged, never returned, so a
 // disk/permission hiccup cannot strand an otherwise valid install.
-func recordModInstallHistory(repo *repository.ModRepository, mod *models.Mod, pkg []byte, uid int64, status, message string) {
+func recordModInstallHistory(repo *repository.ModRepository, mod *models.Mod, sha string, uid int64, status, message string) {
 	if repo == nil || mod == nil {
 		return
 	}
@@ -85,7 +85,7 @@ func recordModInstallHistory(repo *repository.ModRepository, mod *models.Mod, pk
 		ModID:           mod.ID,
 		Slug:            mod.Slug,
 		ToVersion:     mod.Version,
-		PackageSHA256: modengine.SHA256Bytes(pkg),
+		PackageSHA256: sha,
 		Status:          status,
 		Message:         message,
 		CreatedBy:       uid,
@@ -519,7 +519,7 @@ func CreateModHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	recordModInstallHistory(repo, mod, zipBytes, uid, "installed", "initial install")
+	recordModInstallHistory(repo, mod, installed.SHA256, uid, "installed", "initial install")
 	RecordActivity(r, repository.ActivityInput{
 		Category:    models.ActivityCategoryMod,
 		Action:      "create",
@@ -888,7 +888,7 @@ func InstallModFromURLHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	recordModInstallHistory(repo, mod, fetched, uid, "installed", "installed from URL")
+	recordModInstallHistory(repo, mod, installed.SHA256, uid, "installed", "installed from URL")
 	RecordActivity(r, repository.ActivityInput{
 		Category:    models.ActivityCategoryMod,
 		Action:      "create",
@@ -1171,13 +1171,12 @@ func DeleteModHandler(w http.ResponseWriter, r *http.Request) {
 		modengine.Default().Deactivate(slug)
 		modengine.Default().ForgetMod(slug) // drop statuses + log ring too
 	}
-	// Drop the on-disk .kspm package + extracted workdir so a deleted mod
-	// doesn't leak its bundle bytes. Best-effort: a failure here (e.g. a
-	// read-only mod-packages dir) is logged but doesn't fail the delete —
-	// the row + permission rows are already gone via the FK cascade.
+	// Drop the installed tree + snapshots so a deleted mod doesn't leak
+	// files. Best-effort: a failure here is logged but doesn't fail the
+	// delete — the row + permission rows are already gone via the FK cascade.
 	if slug != "" {
-		if perr := modengine.RemovePackage(slug); perr != nil {
-			log.Printf("DeleteMod: remove .kspm for %q: %v", slug, perr)
+		if perr := modengine.RemoveModDir(slug); perr != nil {
+			log.Printf("DeleteMod: remove install dir for %q: %v", slug, perr)
 		}
 	}
 	RecordActivity(r, repository.ActivityInput{
@@ -1310,9 +1309,9 @@ func ActivateModHandler(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	// Integrity gate: if history recorded the hash of the live package,
-	// require the on-disk bytes to match before executing them. A tampered or
-	// truncated .kspm is refused instead of being run.
+	// Integrity gate: if history recorded the tree hash of the installed
+	// files, require the live tree to match before executing them. A tampered
+	// or truncated install is refused instead of being run.
 	pkgMod, merr := repo.GetMod(id)
 	if merr != nil {
 		if errors.Is(merr, repository.ErrModNotFound) {
@@ -1330,18 +1329,18 @@ func ActivateModHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if wantHash != "" {
-		gotHash, gerr := modengine.PackageSHA256(pkgMod.Slug)
+		gotHash, gerr := modengine.TreeSHA256(pkgMod.Slug)
 		if gerr != nil {
 			writeJSONStatus(w, http.StatusConflict, map[string]any{
 				"error":   "package missing",
-				"message": "The installed .kspm package is missing, so activation was refused. Re-install or upgrade the mod.",
+				"message": "The installed mod files are missing, so activation was refused. Re-install or upgrade the mod.",
 			})
 			return
 		}
 		if gotHash != wantHash {
 			writeJSONStatus(w, http.StatusConflict, map[string]any{
 				"error":    "package integrity check failed",
-				"message":  "The on-disk .kspm no longer matches the package recorded at install/upgrade. Refusing to execute it.",
+				"message":  "The installed files no longer match the tree recorded at install/upgrade. Refusing to execute them.",
 				"expected": wantHash,
 				"actual":   gotHash,
 			})
