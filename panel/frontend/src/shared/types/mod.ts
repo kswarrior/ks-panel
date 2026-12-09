@@ -25,23 +25,18 @@ export interface Mod {
   manifest: Record<string, any> | null;
   spec: Record<string, any> | null;
   active: boolean;
-  // Mod Engine version the row targets: 1 = static v1 manifest, 2 = the
-  // event-driven Goja engine. Mirrors modResponse.engine_version; defaults to
-  // 1 when absent (legacy rows / pre-020 DBs).
-  engine_version?: 1 | 2;
   // Derived lifecycle state filled by the list endpoint (see
-  // evaluateModStatus in the backend). Optional because older rows / failed
-  // derivations omit it; the UI falls back to active/pending heuristics.
+  // evaluateModStatus in the backend). Optional because failed derivations
+  // omit it; the UI falls back to active/pending heuristics.
   status?: ModLifecycleState;
   owner_name?: string;
-  // Install provenance: where the manifest came from. "file" = uploaded
-  // .ksmod, "url" = fetched from a URL via the install-from-URL button,
-  // "studio" = authored in the Mod Studio, "json" = POSTed as JSON.
+  // Install provenance: where the package came from. "file" = uploaded
+  // .kspm, "url" = fetched from a URL via the install-from-URL button,
+  // "studio" = authored in the Mod Studio, "sample" = built-in sample.
   source?: ModSource;
   source_url?: string;
-  // Byte size of the on-disk .kspm package zip (0 == none; the download
-  // handler synthesises a minimal .kspm from manifest+spec in that case).
-  // Surfaced on the card as "package: N KB".
+  // Byte size of the installed package contents. Surfaced on the card as
+  // "package: N KB".
   package_size?: number;
   permissions: ModPermission[];
   pending: number;
@@ -110,8 +105,6 @@ export interface ModHistoryEntry {
   slug: string;
   from_version: string;
   to_version: string;
-  from_engine_version: number;
-  to_engine_version: number;
   previous_sha256?: string;
   package_sha256: string;
   status: string;
@@ -123,7 +116,7 @@ export interface ModHistoryEntry {
 // Install provenance tags the backend stamps on every mod row. Keep in sync
 // with models.ModSource* constants in internal/models/mod.go. "sample" marks
 // mods installed from the panel's built-in sample catalog.
-export type ModSource = 'file' | 'url' | 'studio' | 'json' | 'sample';
+export type ModSource = 'file' | 'url' | 'studio' | 'sample';
 
 // Human-readable label + dot colour for the install-source chip the Mods
 // page renders on each card. The dot mirrors the chip colour of the
