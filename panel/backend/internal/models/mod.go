@@ -333,7 +333,7 @@ var settingTypes = map[string]bool{
 // declared default against its own type. Called by the repository on every
 // install path so a malformed schema can never reach the settings API or the
 // sandbox binding.
-func ValidateSettings(m ModManifestV2) error {
+func ValidateSettings(m ModManifest) error {
 	if len(m.Settings) > MaxSettingsPerMod {
 		return fmt.Errorf("too many settings (%d; max %d)", len(m.Settings), MaxSettingsPerMod)
 	}
@@ -424,7 +424,7 @@ func ValidateSettingValue(def ModSettingDefinition, value string) error {
 // SettingByKey returns the declared definition for a key (nil when the
 // manifest does not declare it). Used by the API PUT path and the sandbox
 // binding to enforce the schema on every write.
-func (m ModManifestV2) SettingByKey(key string) *ModSettingDefinition {
+func (m ModManifest) SettingByKey(key string) *ModSettingDefinition {
 	for i := range m.Settings {
 		if m.Settings[i].Key == key {
 			return &m.Settings[i]
@@ -433,57 +433,42 @@ func (m ModManifestV2) SettingByKey(key string) *ModSettingDefinition {
 	return nil
 }
 
-// ModManifestV2 is the superset manifest the parser decodes into. Every v2
-// field is optional; for a v1 manifest only the v1 fields (Name/Slug/Version/
-// Description/Spec/PermissionsRequested — parsed in the repository) are
-// populated. ParseV2Manifest fills the v2 fields when the manifest opted into
-// engine version 2.
-type ModManifestV2 struct {
+// ModEntrypoints names the two executable files inside a .kspm package. Both
+// are package-relative paths; empty means the mod ships no code for that side.
+// Only the declared files may be executed/loaded — the panel never scans the
+// package for arbitrary JS.
+type ModEntrypoints struct {
+	Frontend string `json:"frontend,omitempty"`
+	Backend  string `json:"backend,omitempty"`
+}
+
+// ModManifest is the single unified manifest decoded by the parser. There are
+// no schema generations: every field is part of the one .kspm contract.
+type ModManifest struct {
 	Name        string `json:"name"`
 	Slug        string `json:"slug"`
 	Version     string `json:"version"`
 	Description string `json:"description"`
-	// APIVersion is the manifest schema version (1, 2 or 3). It is separate
-	// from EngineVersion: apiVersion describes which manifest fields are
-	// understood, engineVersion describes whether a JS runtime is required.
-	// A v3 manifest opts into requires/provides/conflicts + marketplace
-	// metadata; older manifests keep parsing unchanged.
-	APIVersion int `json:"apiVersion,omitempty"`
-	// EngineVersion is 1 (static manifest) or 2 (Goja runtime). engineVersion
-	// 3 is accepted as a shorthand for apiVersion 3 when apiVersion is absent.
-	EngineVersion       int    `json:"engineVersion"`
-	BackendScript       string `json:"backendScript"`
-	BackendScriptSource string `json:"backendScriptSource"`
-	// UIBundle is the zip-relative path of the mod's frontend bundle inside its
-	// .kspm package (default "frontend/bundle.js" when empty). The panel serves
-	// it at /api/mods/v1/assets/<slug>/<uiBundle> and the loader injects it as
-	// an ES module when the mod declares slots. Must stay zip-relative: absolute
-	// paths and ".." escapes are rejected at upload.
-	UIBundle string `json:"uiBundle"`
-	// UIBundleSource is the inline JS variant (mirrors BackendScriptSource):
-	// Studio / sample / JSON installs have no package zip, so the bundle source
-	// travels inside the manifest and the asset handler serves it at the
-	// UIBundle path; it wins over a file with the same name. Capped at
-	// MaxUIBundleSourceBytes (1 MiB) at upload.
-	UIBundleSource      string                  `json:"uiBundleSource"`
-	Slots               []SlotDefinition        `json:"slots"`
-	Hooks               []HookDefinition        `json:"hooks"`
-	Schedules           []ModScheduleDefinition `json:"schedules,omitempty"`
-	PermissionsDeclared []CustomPermission      `json:"permissionsDeclared"`
-	Settings            []ModSettingDefinition  `json:"settings"`
+	Author      string `json:"author,omitempty"`
+	Entrypoints ModEntrypoints       `json:"entrypoints,omitempty"`
+	Slots       []SlotDefinition     `json:"slots,omitempty"`
+	Hooks       []HookDefinition     `json:"hooks,omitempty"`
+	Schedules   []ModScheduleDefinition `json:"schedules,omitempty"`
+	// PermissionsDeclared are mod-scoped RBAC keys (not host capabilities).
+	PermissionsDeclared []CustomPermission     `json:"permissionsDeclared,omitempty"`
+	Settings            []ModSettingDefinition `json:"settings,omitempty"`
 	// Requires declares mod-to-mod dependencies plus the panel/engine/SDK
-	// compatibility matrix. Both the legacy flat form
-	// {"other-mod": ">=1.2.3"} and the object form
-	// {"mods": {...}, "panel": ">=1.1", "engine": ">=2", "sdk": ">=1"}
-	// are accepted (see ModRequires.UnmarshalJSON).
+	// compatibility matrix. Both the flat form {"other-mod": ">=1.2.3"} and
+	// the object form {"mods": {...}, "panel": ">=1.1", ...} are accepted
+	// (see ModRequires.UnmarshalJSON).
 	Requires ModRequires `json:"requires,omitempty"`
-	// Provides/Conflicts are v3 ownership tokens. A token is a stable string
+	// Provides/Conflicts are ownership tokens. A token is a stable string
 	// such as "slot:instance.detail.tabs", "component:my-widget" or
 	// "page:/reports"; two active mods may not provide the same token.
 	Provides  []string `json:"provides,omitempty"`
 	Conflicts []string `json:"conflicts,omitempty"`
-	// Marketplace metadata (v3). Rendered by the Mods UI; none of it is
-	// trusted for execution.
+	// Marketplace metadata. Rendered by the Mods UI; none of it is trusted
+	// for execution.
 	Publisher            string            `json:"publisher,omitempty"`
 	License              string            `json:"license,omitempty"`
 	Homepage             string            `json:"homepage,omitempty"`
@@ -491,52 +476,66 @@ type ModManifestV2 struct {
 	Screenshots          []string          `json:"screenshots,omitempty"`
 	Changelog            string            `json:"changelog,omitempty"`
 	Tags                 []string          `json:"tags,omitempty"`
-	Spec                 json.RawMessage   `json:"spec"`
-	PermissionsRequested []PermissionReqV2 `json:"permissionsRequested"`
+	Spec                 json.RawMessage   `json:"spec,omitempty"`
+	PermissionsRequested []PermissionReqV2 `json:"permissionsRequested,omitempty"`
 }
 
-// DefaultUIBundlePath is the bundle path a mod's manifest refers to when it
-// omits `uiBundle`. Also the path the inline `uiBundleSource` is served at.
+// DefaultUIBundlePath is the frontend entrypoint used when a manifest omits
+// entrypoints.frontend.
 const DefaultUIBundlePath = "frontend/bundle.js"
 
-// MaxUIBundleSourceBytes caps the inline `uiBundleSource` (1 MiB). Frontend
-// bundles are usually built/minified to well under this; the cap protects the
-// manifest row + asset route from a hostile payload.
-const MaxUIBundleSourceBytes = 1 << 20
+// DefaultBackendScriptPath is the backend entrypoint used when a manifest
+// omits entrypoints.backend.
+const DefaultBackendScriptPath = "backend/main.js"
 
-// EffectiveUIBundlePath returns the mod's frontend bundle path, applying the
+// EffectiveUIBundlePath returns the mod's frontend entrypoint, applying the
 // default when the manifest omits one.
-func (m ModManifestV2) EffectiveUIBundlePath() string {
-	if p := strings.TrimSpace(m.UIBundle); p != "" {
+func (m ModManifest) EffectiveUIBundlePath() string {
+	if p := strings.TrimSpace(m.Entrypoints.Frontend); p != "" {
 		return p
 	}
 	return DefaultUIBundlePath
 }
 
-// ValidateUIBundle checks the v2 frontend-bundle declarations on an upload:
-// the path must stay zip-relative (no absolute paths, drive letters or ".."
-// escapes, max 256 chars, forward slashes) and the inline source must respect
-// the size cap. Called by the repository on every install path (file, URL,
-// Studio, JSON, sample) so a hostile manifest can never make the asset route
-// serve a file outside the mod's workdir or bloat the row.
-func ValidateUIBundle(m ModManifestV2) error {
-	if p := strings.TrimSpace(m.UIBundle); p != "" {
+// EffectiveBackendScript returns the mod's backend entrypoint, applying the
+// default when the manifest omits one.
+func (m ModManifest) EffectiveBackendScript() string {
+	if p := strings.TrimSpace(m.Entrypoints.Backend); p != "" {
+		return p
+	}
+	return DefaultBackendScriptPath
+}
+
+// ValidateEntrypoints checks package-relative entrypoint paths. Absolute
+// paths, drive prefixes, backslashes, ".." escapes and the reserved
+// .data/.system trees are rejected so the runtime can never resolve a file
+// outside the mod's own directory.
+func ValidateEntrypoints(m ModManifest) error {
+	for name, p := range map[string]string{
+		"entrypoints.frontend": m.Entrypoints.Frontend,
+		"entrypoints.backend":  m.Entrypoints.Backend,
+	} {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
 		if len(p) > 256 {
-			return fmt.Errorf("uiBundle path too long (max 256 chars)")
+			return fmt.Errorf("%s path too long (max 256 chars)", name)
 		}
 		if strings.ContainsRune(p, 0) || strings.Contains(p, "\\") {
-			return fmt.Errorf("uiBundle path must use forward slashes")
+			return fmt.Errorf("%s path must use forward slashes", name)
 		}
 		clean := path.Clean(p)
 		if clean != p {
-			return fmt.Errorf("uiBundle path must be clean (got %q, want %q)", p, clean)
+			return fmt.Errorf("%s path must be clean (got %q, want %q)", name, p, clean)
 		}
 		if path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
-			return fmt.Errorf("uiBundle path must be zip-relative (no absolute paths or ..)")
+			return fmt.Errorf("%s path must be package-relative (no absolute paths or ..)", name)
 		}
-	}
-	if len(m.UIBundleSource) > MaxUIBundleSourceBytes {
-		return fmt.Errorf("uiBundleSource too large (%d bytes; max %d)", len(m.UIBundleSource), MaxUIBundleSourceBytes)
+		if clean == ".data" || strings.HasPrefix(clean, ".data/") ||
+			clean == ".system" || strings.HasPrefix(clean, ".system/") {
+			return fmt.Errorf("%s path targets a reserved directory", name)
+		}
 	}
 	return nil
 }
@@ -548,45 +547,16 @@ type PermissionReqV2 struct {
 	AccessLevel string `json:"access_level"`
 }
 
-// ParseV2Manifest decodes a raw manifest blob into ModManifestV2. It is lenient:
-// it never returns a hard error for a v1 manifest — the v1-only validation of
-// name/slug/capabilities stays the responsibility of repository.ParseManifest
-// (used at upload). Here we only surface the v2 fields the engine needs to
-// boot a runtime. `backendScriptSource` may carry an inline script (so a mod
-// can ship a single self-contained manifest file in dev); `backendScript` is
-// a file path resolved by the loader if present.
-//
-// The function is safe to call with nil/empty input; it returns a zero struct
-// with EngineVersion == 1 in that case.
-func ParseV2Manifest(raw []byte) ModManifestV2 {
-	var m ModManifestV2
+// ParseManifest decodes a raw manifest blob into ModManifest. It is lenient by
+// design (unknown/malformed JSON yields the zero value) because the engine
+// re-parses persisted rows at boot and must not crash on a corrupt row; every
+// install path runs the strict ValidateManifest before persisting.
+func ParseManifest(raw []byte) ModManifest {
+	var m ModManifest
 	if len(raw) == 0 {
-		m.EngineVersion = 1
-		return m
-	}
-	// Decode into a raw map first so we can detect "engineVersion" cheaply
-	// without letting strict-mode decoder reject unknown v1 fields.
-	var generic map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &generic); err != nil {
-		m.EngineVersion = 1
 		return m
 	}
 	_ = json.Unmarshal(raw, &m)
-	if m.EngineVersion == 0 {
-		// Default to v1 unless the manifest explicitly opted into 2.
-		m.EngineVersion = 1
-	}
-	if m.APIVersion == 0 {
-		switch {
-		case m.EngineVersion >= ManifestAPIVersionV3:
-			// engineVersion: 3 is the documented shorthand for apiVersion 3.
-			m.APIVersion = ManifestAPIVersionV3
-		case m.EngineVersion == ManifestAPIVersionV2:
-			m.APIVersion = ManifestAPIVersionV2
-		default:
-			m.APIVersion = ManifestAPIVersionV1
-		}
-	}
 	// Normalise the declared custom-permission codes so callers can match
 	// them against granted rows without re-decoding the manifest.
 	for i := range m.PermissionsDeclared {
