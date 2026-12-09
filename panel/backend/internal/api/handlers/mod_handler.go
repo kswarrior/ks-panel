@@ -38,16 +38,14 @@ type modResponse struct {
 	Manifest      json.RawMessage `json:"manifest"`
 	Spec          json.RawMessage `json:"spec,omitempty"`
 	Active        bool            `json:"active"`
-	EngineVersion int             `json:"engine_version"`
 	OwnerName     string          `json:"owner_name,omitempty"`
 	// Source records how the mod was installed ("file" | "url" | "studio" |
-	// "json"); SourceURL is only populated when source == "url". Surfaced on
+	// "sample"); SourceURL is only populated when source == "url". Surfaced on
 	// the card chip + the install modal so the admin knows the origin.
 	Source    string `json:"source"`
 	SourceURL string `json:"source_url,omitempty"`
-	// PackageSize is the byte size of the on-disk .kspm zip (0 == none, the
-	// download handler synthesises a minimal .kspm from the manifest+spec).
-	// Surfaced on the card so the admin sees "package: N KB".
+	// PackageSize is the byte size of the installed files. Surfaced on the
+	// card so the admin sees "package: N KB".
 	PackageSize int64               `json:"package_size"`
 	Permissions []modPermissionView `json:"permissions"`
 	Pending     int                 `json:"pending"` // count of caps not yet approved
@@ -86,9 +84,8 @@ func recordModInstallHistory(repo *repository.ModRepository, mod *models.Mod, pk
 	err := repo.RecordModHistory(repository.ModUpgradeRecord{
 		ModID:           mod.ID,
 		Slug:            mod.Slug,
-		ToVersion:       mod.Version,
-		ToEngineVersion: mod.EngineVersion,
-		PackageSHA256:   modengine.SHA256Bytes(pkg),
+		ToVersion:     mod.Version,
+		PackageSHA256: modengine.SHA256Bytes(pkg),
 		Status:          status,
 		Message:         message,
 		CreatedBy:       uid,
@@ -99,10 +96,6 @@ func recordModInstallHistory(repo *repository.ModRepository, mod *models.Mod, pk
 }
 
 func toModResponse(repo *repository.ModRepository, mod *models.Mod) modResponse {
-	ev := mod.EngineVersion
-	if ev == 0 {
-		ev = 1
-	}
 	source := mod.Source
 	if source == "" {
 		source = models.ModSourceFile
@@ -116,7 +109,6 @@ func toModResponse(repo *repository.ModRepository, mod *models.Mod) modResponse 
 		Manifest:      mod.Manifest,
 		Spec:          mod.Spec,
 		Active:        mod.Active,
-		EngineVersion: ev,
 		OwnerName:     mod.OwnerName,
 		Source:        source,
 		SourceURL:     mod.SourceURL,
