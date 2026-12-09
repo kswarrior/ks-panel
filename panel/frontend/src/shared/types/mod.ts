@@ -233,8 +233,7 @@ export const MOD_CAPABILITIES: ModCapabilityMeta[] = [
 export const modCapabilityMeta = (key: string): ModCapabilityMeta | undefined =>
   MOD_CAPABILITIES.find((c) => c.key === key);
 
-// The JSON the admin sends when creating/updating a mod by hand (as opposed
-// to uploading a .ksmod file).
+// One requested host capability, as declared in manifest.json.
 export interface PermissionRequest {
   capability: string;
   access_level: string;
