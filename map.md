@@ -48,7 +48,7 @@ Role: single Go API server + serves embedded frontend + talks to edge nodes. DB:
 * `panel/backend/internal/themelib/` — Same pattern for `themes_market/`.
 * `panel/backend/internal/cli/` — Cobra-style commands (launch, seed, setup-localnode).
 * `panel/backend/internal/config/` + `internal/edgeconfig/` + `internal/stackstore/` + `internal/tunnel/` + `internal/oauth/` + `internal/specyaml/` — Infra: config load, node pairing config, external stack registry, tunnel, OAuth, template spec YAML parsing.
-* `panel/backend/internal/cron/` + `internal/scheduler/` + `internal/heartbeat/` + `internal/probe/` + `internal/sysinfo/` + `internal/health/` + `internal/version/` + `internal/secretbox/` + `internal/security/` + `internal/backup/` + `internal/datamove/` — Background jobs, telemetry, health, version stamp, secrets, rate-limit state, backup.
+* `panel/backend/internal/cron/` + `internal/scheduler/` + `internal/heartbeat/` + `internal/probe/` + `internal/sysinfo/` + `internal/health/` + `internal/version/` + `internal/secretbox/` + `internal/security/` + `internal/backup/` + `internal/datamove/` + `internal/banner/` + `internal/dbprov/` + `internal/telemetry/` + `internal/themeval/` + `internal/updatewin/` — Background jobs, telemetry, health, version stamp, secrets, rate-limit state, backup, MOTD banner, DB provisioning adapters, telemetry client, theme validation, update windows.
 * `panel/backend/internal/ui/` — Embed target for built frontend (`frontend/dist` copied here by `rebuild.sh`). Never edit directly.
 * `panel/backend/internal/dist/` — Static/dist helpers.
 
@@ -128,6 +128,8 @@ Role: per-instance custom tabs authored once as YAML, embedded in the panel bina
 * `instance_pages/marketplace.json` — Catalog whose entries point at raw-GitHub URLs of `pages/*.yaml`. Add entry per new page.
 * `instance_pages/GUIDE.md` — Exhaustive authoring manual (fields, content types html/markdown/blocks/react, actions allow-list, components `{{component:name}}`, sub-pages, KSPageSDK, theme vars, validation limits). Read before authoring.
 * `instance_pages/README.md` — Short format ref.
+* `instance_pages/skill.md` — Opencode skill guidance for the instance-page/YAML system.
+* `instance_pages/shared/` — Shared page fragments/blocks referenced by pages (e.g. `ks_theme_head.html`).
 * Backend embed: `panel/backend/internal/pagelib/` — `rebuild.sh:sync_pagelib()` copies `marketplace.json` + `pages/*.yaml` into `internal/pagelib/library/` → `go:embed` → binary carries pages even with no `instance_pages/` on disk. Read order: disk `pages/*.yaml` → disk legacy → embedded fallback.
 * Backend API: `panel/backend/internal/api/handlers/` (instance-page handlers) — CRUD, import (file/URL/marketplace), link-to-template, execute-action (allow-list check), KV store.
 * Template link: page copied into `template.spec.pages[]` → instance deploy snapshots into `instance.config`.
@@ -155,7 +157,6 @@ Content types: `html` (sandboxed iframe, full control, needs theme `<style>` hea
 * `rebuild.sh` — MUST pass after any edit. Builds frontend (Vite) → embeds into `panel/backend/internal/ui/` → syncs `instance_pages/` → `pagelib/library/` and `themes_market/` → `themelib/library/` → builds `release/kspanel` + `release/ksedge` → checksums + `release/version.json`.
 * `loop.md` — Agent workflow (plan → edit minimal → CHECKLIST V → rebuild). Map-first, scoped navigation, zero assumptions, twice-check.
 * `docs/` — `THREAT_MODEL.md`, `BUILD_SECURITY.md`, `futures.md`, `application.md` (Applications system deep-dive), `vs/` comparisons.
-* `dash/` — Sample external stack app for testing stack pairing.
 * `tools/` — Release helpers + `pagemap/` (Rust: `tools/pagemap/run.sh` lists frontend routes/pages) and `apimap/` (Go: `tools/apimap/run.sh` lists backend API routes, handlers, gates and findings).
 
 ## 7. How to navigate (for AI)
