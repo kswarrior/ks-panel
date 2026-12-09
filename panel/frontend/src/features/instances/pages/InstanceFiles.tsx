@@ -867,21 +867,25 @@ const InstanceFiles: React.FC<{
     });
   };
 
-  const askChmod = (entry: FileEntry) => setPrompt({
-    title: 'Permissions',
-    label: 'Mode (octal)',
-    initial: entry.mode || '644',
-    placeholder: '755',
-    actionLabel: 'Apply',
-    validate: (v) => (/^[0-7]{3,4}$/.test(v) ? '' : 'Use 3 or 4 octal digits'),
-    onSubmit: async (mode) => {
-      await chmodPath(instanceId, joinPath(dir, entry.name), mode);
-      toast('Permissions updated', 'success');
-      await load(dir);
-    },
-  });
+  const askChmod = (entry: FileEntry) => {
+    if (!canChmod) { toast('Changing permissions is disabled for this Files page', 'error'); return; }
+    setPrompt({
+      title: 'Permissions',
+      label: 'Mode (octal)',
+      initial: entry.mode || '644',
+      placeholder: '755',
+      actionLabel: 'Apply',
+      validate: (v) => (/^[0-7]{3,4}$/.test(v) ? '' : 'Use 3 or 4 octal digits'),
+      onSubmit: async (mode) => {
+        await chmodPath(instanceId, joinPath(dir, entry.name), mode);
+        toast('Permissions updated', 'success');
+        await load(dir);
+      },
+    });
+  };
 
   const remove = async (entry: FileEntry) => {
+    if (!canDelete) { toast('Deleting is disabled for this Files page', 'error'); return; }
     const ok = await confirm({
       title: `Delete ${entry.is_dir ? 'folder' : 'file'}?`,
       message: `${entry.name}${entry.is_dir ? ' and everything inside it' : ''} will be permanently deleted.`,
@@ -923,6 +927,9 @@ const InstanceFiles: React.FC<{
   }, [instanceId, load]);
 
   const startArchive = async (names: string[], destName: string) => {
+    if (!canArchive) { toast('Archiving is disabled for this Files page', 'error'); return; }
+    const blocked = filesPolicyBlockReason(policy, joinPath(dir, destName));
+    if (blocked) { toast(blocked, 'error'); return; }
     try {
       const job = await startArchiveJob(instanceId, dir, names, joinPath(dir, destName));
       setJobs((prev) => [...prev, { ...job, label: `Archive ${destName}`, targetDir: dir }]);
@@ -933,6 +940,7 @@ const InstanceFiles: React.FC<{
   };
 
   const extract = async (entry: FileEntry) => {
+    if (!canExtract) { toast('Extracting is disabled for this Files page', 'error'); return; }
     try {
       const path = joinPath(dir, entry.name);
       const job = await startExtractJob(instanceId, path);
@@ -943,30 +951,44 @@ const InstanceFiles: React.FC<{
     }
   };
 
-  const archiveFolder = () => setPrompt({
-    title: 'Archive current folder',
-    label: 'Archive name',
-    initial: `${basename(dir) === '' || basename(dir) === '/' ? 'archive' : basename(dir)}.tar.gz`,
-    actionLabel: 'Archive',
-    validate: (v) => (/\.(zip|tar\.gz)$/i.test(v) ? '' : 'Name must end with .zip or .tar.gz'),
-    onSubmit: async (name) => { await startArchive([], name); },
-  });
+  const archiveFolder = () => {
+    if (!canArchive) { toast('Archiving is disabled for this Files page', 'error'); return; }
+    setPrompt({
+      title: 'Archive current folder',
+      label: 'Archive name',
+      initial: `${basename(dir) === '' || basename(dir) === '/' ? 'archive' : basename(dir)}.tar.gz`,
+      actionLabel: 'Archive',
+      validate: (v) => (/\.(zip|tar\.gz)$/i.test(v) ? filesPolicyBlockReason(policy, joinPath(dir, v)) || '' : 'Name must end with .zip or .tar.gz'),
+      onSubmit: async (name) => { await startArchive([], name); },
+    });
+  };
 
-  const askUploadUrl = () => setPrompt({
-    title: 'Upload from URL',
-    label: 'Remote URL',
-    initial: '',
-    placeholder: 'https://example.com/file.zip',
-    actionLabel: 'Download',
-    validate: (v) => (/^https?:\/\//i.test(v) ? '' : 'Enter an http(s) URL'),
-    onSubmit: async (url) => {
-      await uploadFromUrl(instanceId, dir, url);
-      toast('Downloaded to current folder', 'success');
-      await load(dir);
-    },
-  });
+  const askUploadUrl = () => {
+    if (!canUrlUpload) { toast('Upload from URL is disabled for this Files page', 'error'); return; }
+    setPrompt({
+      title: 'Upload from URL',
+      label: 'Remote URL',
+      initial: '',
+      placeholder: 'https://example.com/file.zip',
+      actionLabel: 'Download',
+      validate: (v) => {
+        if (!/^https?:\/\//i.test(v)) return 'Enter an http(s) URL';
+        try {
+          const name = decodeURIComponent(new URL(v).pathname.split('/').filter(Boolean).pop() || '');
+          if (name) return filesPolicyBlockReason(policy, joinPath(dir, name)) || '';
+        } catch { /* URL validation above already rejects malformed input */ }
+        return '';
+      },
+      onSubmit: async (url) => {
+        await uploadFromUrl(instanceId, dir, url);
+        toast('Downloaded to current folder', 'success');
+        await load(dir);
+      },
+    });
+  };
 
   const downloadEntry = async (entry: FileEntry) => {
+    if (!canDownload) { toast('Downloads are disabled for this Files page', 'error'); return; }
     try {
       await downloadPath(instanceId, joinPath(dir, entry.name), entry.is_dir);
     } catch (e) {
@@ -1006,6 +1028,10 @@ const InstanceFiles: React.FC<{
 
   const setInternalClipboard = (mode: 'copy' | 'cut', names: string[]) => {
     if (names.length === 0) return;
+    if (mode === 'cut' ? !canRename : !canCopy) {
+      toast(mode === 'cut' ? 'Cutting is disabled for this Files page' : 'Copying is disabled for this Files page', 'error');
+      return;
+    }
     setClipboard({ mode, dir, names });
     toast(`${names.length} item${names.length === 1 ? '' : 's'} ${mode === 'cut' ? 'cut' : 'copied'} — use Paste`, 'info');
   };
