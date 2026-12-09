@@ -2,14 +2,12 @@ package handlers
 
 // mod_samples.go — the panel's built-in sample mods ("test mods").
 //
-// The catalog is code, not DB: each sample is a small manifest (+ inline
-// backend script where useful) the admin can one-click install through
-// POST /api/mods/samples/{key}. Installing goes through the EXACT same
-// validated pipeline as a file upload (ParseManifest -> CreateMod ->
-// mod_permissions seeded pending), so samples arrive INACTIVE and only run
-// after the admin approves their capabilities. They exist so the grant /
-// activate / hook / storage flows can be exercised end-to-end without
-// hand-writing manifests.
+// The catalog is code, not DB: each sample is a small manifest (+ backend /
+// frontend source where useful) that the panel packages into a real .kspm and
+// installs through POST /api/mods/samples/{key}. Installing goes through the
+// EXACT same validated pipeline as a file upload (ParseManifest -> install
+// package -> CreateMod -> mod_permissions seeded pending), so samples arrive
+// INACTIVE and only run after the admin approves their capabilities.
 
 import (
 	"encoding/json"
@@ -33,16 +31,16 @@ type sampleMod struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Icon        string `json:"icon"` // emoji
-	// EngineVersion is 1 for static manifests, 2 when BackendScriptSource set.
-	EngineVersion int `json:"engine_version"`
 	// Permissions is the requested-capability preview so the admin sees what
 	// approval flow to expect BEFORE installing.
 	Permissions []repository.PermissionReq `json:"permissions"`
-	// HasScript advertises that the sample ships an inline v2 backend script.
+	// HasScript advertises that the sample ships backend code.
 	HasScript bool `json:"has_script"`
 
-	// manifest is the exact JSON body the install path posts to
-	// repository.ParseManifest. Not serialized in the list response.
+	// manifest is serialised into the package's manifest.json. Inline
+	// backendScriptSource/uiBundleSource values are converted to real files
+	// by buildSamplePackage and never appear in the manifest. Not serialized
+	// in the list response.
 	manifest map[string]any
 }
 
@@ -50,21 +48,19 @@ type sampleMod struct {
 // in a URL path segment and are looked up verbatim.
 var sampleMods = []sampleMod{
 	{
-		Key:           "event-logger",
-		Name:          "Event Logger",
-		Description:   "v2 demo: subscribes to instance start/stop events, logs them via ks.log and keeps counters in the mod's private storage. Requests db.read_only so you can exercise the approval checklist.",
-		Icon:          "🛰️",
-		EngineVersion: 2,
+		Key:         "event-logger",
+		Name:        "Event Logger",
+		Description: "demo: subscribes to instance start/stop events, logs them via ks.log and keeps counters in the mod's private storage. Requests db.read_only so you can exercise the approval checklist.",
+		Icon:        "🛰️",
 		Permissions: []repository.PermissionReq{
 			{Capability: models.CapDatabaseRead, AccessLevel: "read_only"},
 		},
 		HasScript: true,
 		manifest: map[string]any{
-			"name":          "Event Logger",
-			"slug":          "event-logger",
-			"version":       "1.0.0",
-			"description":   "Built-in sample: logs instance lifecycle events and counts them in namespaced storage.",
-			"engineVersion": 2,
+			"name":        "Event Logger",
+			"slug":        "event-logger",
+			"version":     "1.0.0",
+			"description": "Built-in sample: logs instance lifecycle events and counts them in namespaced storage.",
 			"backendScriptSource": `// Event Logger — built-in KS Panel sample.
 // Runs inside the panel's sandboxed VM. No host OS access; only ks.log /
 // ks.storage / ks.events are reachable from here.
@@ -88,19 +84,17 @@ ks.log('info', 'Event Logger loaded');`,
 		},
 	},
 	{
-		Key:           "guardian",
-		Name:          "Destroy Guard",
-		Description:   "v2 demo: registers a cancellable pre-hook on instance destroy that logs a veto point. Shows how pre-hooks can gate destructive host actions (this sample never cancels). Zero capabilities.",
-		Icon:          "🛡️",
-		EngineVersion: 2,
-		Permissions:   []repository.PermissionReq{},
-		HasScript:     true,
+		Key:         "guardian",
+		Name:        "Destroy Guard",
+		Description: "demo: registers a cancellable pre-hook on instance destroy that logs a veto point. Shows how pre-hooks can gate destructive host actions (this sample never cancels). Zero capabilities.",
+		Icon:        "🛡️",
+		Permissions: []repository.PermissionReq{},
+		HasScript:   true,
 		manifest: map[string]any{
-			"name":          "Destroy Guard",
-			"slug":          "destroy-guard",
-			"version":       "1.0.0",
-			"description":   "Built-in sample: demonstrates a pre-destroy hook observing (not blocking) destructive actions.",
-			"engineVersion": 2,
+			"name":        "Destroy Guard",
+			"slug":        "destroy-guard",
+			"version":     "1.0.0",
+			"description": "Built-in sample: demonstrates a pre-destroy hook observing (not blocking) destructive actions.",
 			"backendScriptSource": `// Destroy Guard — built-in KS Panel sample.
 // A "pre:" subscription runs synchronously BEFORE the host action and may
 // cancel it by returning {cancel:true, message:"..."}. This sample always
@@ -120,11 +114,10 @@ ks.log('info', 'Destroy Guard loaded');`,
 		},
 	},
 	{
-		Key:           "permission-probe",
-		Name:          "Permission Probe",
-		Description:   "v1 demo: no code at all — just a wide capability request set. Perfect for testing the per-capability approval modal and the pending-grants activation gate.",
-		Icon:          "🧪",
-		EngineVersion: 1,
+		Key:         "permission-probe",
+		Name:        "Permission Probe",
+		Description: "demo: no code at all — just a wide capability request set. Perfect for testing the per-capability approval modal and the pending-grants activation gate.",
+		Icon:        "🧪",
 		Permissions: []repository.PermissionReq{
 			{Capability: models.CapDatabaseRead, AccessLevel: "read_only"},
 			{Capability: models.CapTerminal, AccessLevel: "read_only"},
@@ -146,19 +139,17 @@ ks.log('info', 'Destroy Guard loaded');`,
 		},
 	},
 	{
-		Key:           "hello-slot",
-		Name:          "Hello Slot",
-		Description:   "v2 demo: registers UI slots (instance.detail.tabs + a mod.screen admin page with a sidebar entry) and ships an inline frontend bundle — verifies the slot loader, the /mods/view screen route and the sidebar nav end to end.",
-		Icon:          "🎨",
-		EngineVersion: 2,
-		Permissions:   []repository.PermissionReq{},
-		HasScript:     false,
+		Key:         "hello-slot",
+		Name:        "Hello Slot",
+		Description: "demo: registers UI slots (instance.detail.tabs + a mod.screen admin page with a sidebar entry) and ships an inline frontend bundle — verifies the slot loader, the /mods/view screen route and the sidebar nav end to end.",
+		Icon:        "🎨",
+		Permissions: []repository.PermissionReq{},
+		HasScript:   false,
 		manifest: map[string]any{
-			"name":          "Hello Slot",
-			"slug":          "hello-slot",
-			"version":       "1.0.0",
-			"description":   "Built-in sample: declares two slots (a banner + a full-screen page with nav), a typed setting pair (text + secret) and an inline frontend bundle (no backend script, zero capabilities).",
-			"engineVersion": 2,
+			"name":        "Hello Slot",
+			"slug":        "hello-slot",
+			"version":     "1.0.0",
+			"description": "Built-in sample: declares two slots (a banner + a full-screen page with nav), a typed setting pair (text + secret) and an inline frontend bundle (no backend script, zero capabilities).",
 			"settings": []map[string]any{
 				{"key": "greeting", "type": "text", "label": "Greeting", "default": "Hello from the Hello Slot sample"},
 				{"key": "api_key", "type": "password", "label": "API key", "description": "Stored encrypted; the panel only shows whether it is set."},
@@ -222,12 +213,11 @@ func findSample(key string) (*sampleMod, error) {
 	return nil, errSampleNotFound
 }
 
-// buildSampleManifest serialises the sample's manifest map. The v1 permission
-// block is injected uniformly so ParseManifest (which reads
-// permissionsRequested) validates every sample identically regardless of
-// engine version.
-func buildSampleManifest(s *sampleMod) ([]byte, error) {
-	m := make(map[string]any, len(s.manifest)+1)
+// buildSamplePackage serialises the sample's manifest and converts inline
+// source fields into real package files with matching entrypoints. Every sample
+// therefore installs through the same .kspm pipeline as an upload.
+func buildSamplePackage(s *sampleMod) ([]byte, map[string][]byte, error) {
+	m := make(map[string]any, len(s.manifest)+2)
 	for k, v := range s.manifest {
 		m[k] = v
 	}
@@ -238,11 +228,30 @@ func buildSampleManifest(s *sampleMod) ([]byte, error) {
 		}
 		m["permissionsRequested"] = pr
 	}
+	files := map[string][]byte{}
+	entrypoints := map[string]string{}
+	if src, ok := m["backendScriptSource"].(string); ok && strings.TrimSpace(src) != "" {
+		delete(m, "backendScriptSource")
+		const rel = "backend/main.js"
+		files[rel] = []byte(src)
+		entrypoints["backend"] = rel
+	}
+	if src, ok := m["uiBundleSource"].(string); ok && strings.TrimSpace(src) != "" {
+		delete(m, "uiBundleSource")
+		const rel = "frontend/bundle.js"
+		files[rel] = []byte(src)
+		entrypoints["frontend"] = rel
+	}
+	delete(m, "engineVersion")
+	delete(m, "apiVersion")
+	if len(entrypoints) > 0 {
+		m["entrypoints"] = entrypoints
+	}
 	b, err := json.Marshal(m)
 	if err != nil {
-		return nil, fmt.Errorf("serialise sample manifest: %w", err)
+		return nil, nil, fmt.Errorf("serialise sample manifest: %w", err)
 	}
-	return b, nil
+	return b, files, nil
 }
 
 // ListSampleModsHandler serves the built-in sample catalog (GET
@@ -257,11 +266,9 @@ func ListSampleModsHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // InstallSampleModHandler installs a built-in sample as a REAL mod row
-// (POST /api/mods/samples/{key}). The manifest is serialised from the catalog
-// and pushed through repository.ParseManifest (capability whitelist, slug
-// contract, duplicate rejection) then repo.CreateMod exactly like every other
-// install source. Provenance is stamped source="sample". The synthesised
-// .kspm lands on disk so the sample stays downloadable like any other mod.
+// (POST /api/mods/samples/{key}). The catalog manifest is packaged into a .kspm,
+// extracted like any upload, then persisted with source="sample". Samples
+// arrive inactive with pending permissions.
 func InstallSampleModHandler(w http.ResponseWriter, r *http.Request) {
 	uid, err := UserIDFromContext(r)
 	if err != nil {
@@ -274,40 +281,43 @@ func InstallSampleModHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unknown sample: "+key, http.StatusNotFound)
 		return
 	}
-
-	rawManifest, err := buildSampleManifest(sample)
+	rawManifest, files, err := buildSamplePackage(sample)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	in, err := repository.ParseManifest(rawManifest)
 	if err != nil {
-		// A broken built-in sample is a programming error — log loudly but
-		// answer the client with a clean 500 rather than leaking internals.
 		log.Printf("InstallSample: built-in sample %q failed validation: %v", key, err)
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
 	}
-
-	// Synthesise a .kspm so the installed sample behaves like any other mod
-	// on the download path (and the engine workdir story stays uniform).
-	specBytes := []byte("{}")
-	if len(in.Spec) > 0 {
-		specBytes = in.Spec
-	}
-	packageBytes, berr := modengine.BuildPackageZip(rawManifest, specBytes, modengine.PackageExtra(models.ParseV2Manifest(rawManifest)))
+	packageBytes, berr := modengine.BuildPackageZip(rawManifest, files)
 	if berr != nil {
 		http.Error(w, "build package: "+berr.Error(), http.StatusInternalServerError)
 		return
 	}
-
 	repo, closeFn := openModRepo()
 	if repo == nil {
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
 	}
 	defer closeFn()
-
+	exists, err := repo.ModSlugExists(in.Slug)
+	if err != nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	if exists {
+		http.Error(w, "a mod with this slug already exists", http.StatusConflict)
+		return
+	}
+	installed, err := modengine.InstallPackage(in.Slug, packageBytes, false)
+	if err != nil {
+		log.Printf("InstallSample: install %q: %v", in.Slug, err)
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	mod, err := repo.CreateMod(repository.CreateModInput{
 		Name:                 in.Name,
 		Slug:                 in.Slug,
@@ -318,9 +328,12 @@ func InstallSampleModHandler(w http.ResponseWriter, r *http.Request) {
 		PermissionsRequested: in.PermissionsRequested,
 		UploadedBy:           uid,
 		Source:               models.ModSourceSample,
-		PackageSize:          int64(len(packageBytes)),
+		PackageSize:          installed.Size,
 	})
 	if err != nil {
+		if rerr := modengine.RemoveModDir(in.Slug); rerr != nil {
+			log.Printf("InstallSample: clean up %q after DB error: %v", in.Slug, rerr)
+		}
 		log.Println("InstallSample CreateMod error:", err)
 		var incompat *models.IncompatibilityError
 		if errors.As(err, &incompat) {
@@ -335,11 +348,7 @@ func InstallSampleModHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := modengine.SavePackage(in.Slug, packageBytes); err != nil {
-		log.Printf("InstallSample: save .kspm for %q: %v", in.Slug, err)
-	} else {
-		recordModInstallHistory(repo, mod, packageBytes, uid, "installed", "installed built-in sample")
-	}
+	recordModInstallHistory(repo, mod, installed.SHA256, uid, "installed", "installed built-in sample")
 	RecordActivity(r, repository.ActivityInput{
 		Category:    models.ActivityCategoryMod,
 		Action:      "create",
