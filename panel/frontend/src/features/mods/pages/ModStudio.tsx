@@ -4,9 +4,12 @@ import GlassCard from '@/shared/components/ui/Card';
 import {
   MOD_CAPABILITIES,
   modCapabilityMeta,
-  ModManifestV2,
+  MOD_STUDIO_DEFAULT_BACKEND,
+  MOD_STUDIO_DEFAULT_FRONTEND,
+  ModManifest,
   ModStudioDraft,
   blankModStudioDraft,
+  buildStudioPackageFile,
   emitStudioManifest,
   slugify,
   type CustomPermission,
@@ -14,21 +17,18 @@ import {
   type PermissionRequest,
   type SlotDefinition,
 } from '@/shared/types/mod';
-import { createModFromStudio, installModFromUrl, extractApiErrorMessage } from '@/features/mods/api/mods';
+import { uploadModPackage, installModFromUrl, extractApiErrorMessage } from '@/features/mods/api/mods';
 import { MOD_STUDIO_PRESETS } from './modStudioPresets';
 import { useConfirm } from '@/shared/stores/confirmStore';
 
 // ---------------------------------------------------------------------------
-// ModStudio — a visual + code manifest builder.
+// ModStudio — a visual .kspm package authoring tool.
 //
-// The Studio models a mod as an editable "draft" (ModStudioDraft). The admin
-// edits structured builder blocks (no-code) OR types raw manifest JSON
-// (pro-code), previewing the produced manifest live. Saving the draft ships
-// it through the existing POST /api/mods endpoint (the same one the
-// Upload button uses), so the Studio is a GENERATOR, not a new runtime — it
-// does NOT bypass the security model. Capabilities are still validated by
-// the backend, permissions are still seeded granted=false, and activation
-// still requires explicit grant approval afterwards.
+// The Studio models a mod as an editable "draft" (ModStudioDraft), previews
+// the manifest.json it produces, then builds a complete .kspm in the browser
+// and uploads it through the normal multipart install route. It never sends a
+// raw manifest to the database or bypasses package validation, the capability
+// whitelist, or the explicit grant gate.
 //
 // Layout:
 //   [tab rail] | [active editor] | [live manifest preview]
@@ -190,20 +190,8 @@ const ModStudio: React.FC = () => {
     setDraft((d) => ({ ...d, ...partial }));
   }, []);
 
-  // auto-promote to v2 the moment any v2-only block is used. Otherwise we
-  // silently ship a v1 manifest that ignores the slots/hooks/script.
   const touch = useCallback((partial: Partial<ModStudioDraft>) => {
-    setDraft((d) => {
-      const next = { ...d, ...partial };
-      const usesV2 =
-        next.slots.length > 0 ||
-        next.hooks.length > 0 ||
-        next.backendScript.trim().length > 0 ||
-        next.uiBundleSource.trim().length > 0 ||
-        next.permissionsDeclared.length > 0;
-      if (usesV2 && next.engineVersion !== 2) next.engineVersion = 2;
-      return next;
-    });
+    setDraft((d) => ({ ...d, ...partial }));
   }, []);
 
   // ---- raw <-> structured sync --------------------------------------------

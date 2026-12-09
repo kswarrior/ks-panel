@@ -140,35 +140,15 @@ export async function updateMod(
   return res.data;
 }
 
-// Install a mod by fetching its manifest from a URL. The server-side handler
-// SSRF-guards the fetch (public IPs only, DNS-pinned, size/time capped),
-// parses the body, and reuses the same CreateMod path the file uploader uses.
-// Resolves with the new (inactive) mod; rejects with a 4xx/5xx + a useful
-// message on fetch / parse / duplicate-slug failures.
+// Install a mod by fetching a .kspm package from a URL. The server-side
+// handler SSRF-guards the fetch (public IPs only, DNS-pinned, size/time
+// capped), validates the archive, and installs it through the same pipeline
+// as a file upload.
 export async function installModFromUrl(url: string): Promise<Mod> {
   const res = await client.post<Mod>(
     '/api/mods/url',
     { url },
     { headers: { 'Content-Type': 'application/json' } },
-  );
-  return res.data;
-}
-
-// Save a mod that was authored in the Mod Studio (no-code builder or raw
-// JSON editor). The Studio emits a fully-formed manifest the same way
-// uploadModPackage's JSON path does, so we send it through the standard create
-// route — the X-KS-Source header tags the row with source='studio' for the
-// install provenance UI. The server wraps the manifest into a .kspm package on
-// disk so the Studio-built mod is still downloadable. Falls back to
-// application/json if the caller didn't supply an explicit source.
-export async function createModFromStudio(
-  manifest: Record<string, any>,
-  source: 'studio' | 'json' = 'studio',
-): Promise<Mod> {
-  const res = await client.post<Mod>(
-    '/api/mods/',
-    manifest,
-    { headers: { 'Content-Type': 'application/json', 'X-KS-Source': source } },
   );
   return res.data;
 }
@@ -245,7 +225,45 @@ export async function updateModSettings(
 // mode (noop vs goja). The React <Slot /> component calls this once and caches
 // so mounting injection points across the layout costs a single round-trip.
 export async function fetchSlots(): Promise<SlotRegistryResponse> {
-  const res = await client.get<SlotRegistryResponse>('/api/mods/v1/slots');
+  const res = await client.get<SlotRegistryResponse>('/api/mods/slots');
+  return res.data;
+}
+
+// ---------------------------------------------------------------------------
+// Installed-package storage settings.
+// ---------------------------------------------------------------------------
+
+export interface ModStorageInfo {
+  path: string;
+  default_path: string;
+  mods: number;
+  bytes: number;
+  writable: boolean;
+  is_default: boolean;
+}
+
+export interface ModStorageValidation {
+  path: string;
+  default_path: string;
+  valid: boolean;
+}
+
+export async function getModStorage(): Promise<ModStorageInfo> {
+  const res = await client.get<ModStorageInfo>('/api/mods/storage');
+  return res.data;
+}
+
+export async function validateModStorage(path: string): Promise<ModStorageValidation> {
+  const res = await client.put<ModStorageValidation>('/api/mods/storage', {
+    path,
+    migrate: false,
+    validate_only: true,
+  });
+  return res.data;
+}
+
+export async function setModStorage(path: string, migrate: boolean): Promise<ModStorageInfo> {
+  const res = await client.put<ModStorageInfo>('/api/mods/storage', { path, migrate });
   return res.data;
 }
 
