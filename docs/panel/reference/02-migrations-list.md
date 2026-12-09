@@ -1,6 +1,6 @@
 # Migrations (generated)
 
-Total: 91 (must match across mysql/postgres/sqlite)
+Total: 96 (must match across mysql/postgres/sqlite)
 
 | # | File |
 |---|---|
