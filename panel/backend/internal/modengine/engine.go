@@ -69,7 +69,7 @@ type ModEngine struct {
 type modEntry struct {
 	slug      string
 	modID     int64
-	manifest  models.ModManifestV2
+	manifest  models.ModManifest
 	rt        JSRuntime
 	preToks   []hookRef
 	postToks  []hookRef
@@ -175,7 +175,7 @@ func (e *ModEngine) loadHostEnv(mod *models.Mod) *hostEnv {
 	// The typed settings schema comes from the manifest (lenient parse; a v1
 	// or malformed manifest simply yields an empty slice so ks.settings
 	// refuses every key rather than misreading one).
-	env.settings = models.ParseV2Manifest(mod.Manifest).Settings
+	env.settings = models.ParseManifest(mod.Manifest).Settings
 	con, err := repository.OpenDB()
 	if err != nil {
 		log.Printf("[modengine] mod %q: load grants: %v (continuing with no host grants)", mod.Slug, err)
@@ -234,17 +234,7 @@ func (e *ModEngine) Boot(ctx context.Context, activeMods []*models.Mod) {
 		if m == nil {
 			continue
 		}
-		man := models.ParseV2Manifest(m.Manifest)
-		if man.EngineVersion < 2 {
-			// v1 mods have nothing to boot — they're the static manifest
-			// system. We still record their slots if a future manifest
-			// carries a v2 "slots" block while keeping engineVersion=1 so
-			// the panel can render them without a script, but a pure v1 mod
-			// (the common case) skips entirely.
-			if len(man.Slots) == 0 {
-				continue
-			}
-		}
+		man := models.ParseManifest(m.Manifest)
 		if err := e.activate(ctx, m, man); err != nil {
 			log.Printf("[modengine] boot failed for mod %q: %v", m.Slug, err)
 		}
@@ -264,14 +254,7 @@ func (e *ModEngine) Activate(ctx context.Context, mod *models.Mod) error {
 		e.AppendLog(mod.Slug, "warn", "activation refused: the mod engine is disabled")
 		return ErrEngineDisabled
 	}
-	man := models.ParseV2Manifest(mod.Manifest)
-	if man.EngineVersion < 2 && len(man.Slots) == 0 {
-		// v1 mod, or v2 mod with no v2 surface — nothing to run. We still
-		// record it as active-but-empty so the bus knows it subscribes to
-		// nothing and ActiveSlots() stays consistent with the DB.
-		e.markStopped(mod.Slug)
-		return nil
-	}
+	man := models.ParseManifest(mod.Manifest)
 	return e.activate(ctx, mod, man)
 }
 
@@ -279,7 +262,7 @@ func (e *ModEngine) Activate(ctx context.Context, mod *models.Mod) error {
 // runtime, asks it to Start, resolves + enrols every declared hook, records the
 // declared slots, and finally writes the entry under the engine mutex. Any
 // failure unwinds the partial registration.
-func (e *ModEngine) activate(ctx context.Context, mod *models.Mod, man models.ModManifestV2) error {
+func (e *ModEngine) activate(ctx context.Context, mod *models.Mod, man models.ModManifest) error {
 	// Stop any existing entry for this slug WHILE HOLDING the lock.
 	// stopLocked mutates the bus + the runtime and is only safe under e.mu;
 	// the previous version unlocked first and called stopLocked outside the
@@ -678,34 +661,25 @@ func wrapHandlerWithTimeout(ctx context.Context, h eventHandler) eventHandler {
 	}
 }
 
-// resolveScript returns the JS source a runtime should evaluate. We prefer an
-// inline `backendScriptSource` (self-contained dev manifest) and fall back to
-// `backendScript` (a file path inside the extracted .kspm workdir the loader
-// resolves); when neither is present we hand the runtime an empty string, which
-// the noop path treats as "no script".
-//
-// When `backendScript` is a path, the file is read from `workDir` (the
-// extracted package directory; empty when no package was extracted). A missing
-// or unreadable file degrades to "" so the runtime logs a helpful notice and
-// activation still succeeds — the mod's slots/hooks register declaratively but
-// no backend code runs.
-func resolveScript(man models.ModManifestV2, workDir string) string {
-	if man.BackendScriptSource != "" {
-		return man.BackendScriptSource
-	}
-	if man.BackendScript == "" || workDir == "" {
+// resolveScript reads the backend entrypoint named by the manifest from the
+// installed directory. Entrypoint paths were validated at install time and the
+// file's existence was checked there; a missing/unreadable file (deleted out of
+// band) yields "" so activation still registers the mod's declarative surface
+// without running backend code.
+func resolveScript(man models.ModManifest, workDir string) string {
+	if workDir == "" {
 		return ""
 	}
-	// The manifest's backendScript is a zip-relative path (e.g. "backend/main.js").
-	// Join it onto the extracted workdir and read it. os.ReadFile already
-	// rejects absolute paths, but we also clean + scope-check so a hostile
-	// manifest path ("../../etc/passwd") can't escape the mod's workdir.
-	rel := filepath.Clean(filepath.FromSlash(man.BackendScript))
+	relPath := strings.TrimSpace(man.EffectiveBackendScript())
+	if relPath == "" {
+		return ""
+	}
+	rel := filepath.Clean(filepath.FromSlash(relPath))
 	if filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return ""
 	}
 	full := filepath.Join(workDir, rel)
-	if !strings.HasPrefix(full, workDir+string(filepath.Separator)) && full != workDir {
+	if !strings.HasPrefix(full, workDir+string(filepath.Separator)) {
 		return ""
 	}
 	src, err := os.ReadFile(full)
@@ -715,31 +689,25 @@ func resolveScript(man models.ModManifestV2, workDir string) string {
 	return string(src)
 }
 
-// bundleURLFor derives the frontend bundle URL a mod's slots advertise, or ""
-// when the mod ships no bundle at all. A bundle counts as present when the
-// manifest carries inline `uiBundleSource` OR the extracted workdir holds the
-// declared file. The URL points at the existing asset route with the manifest
-// version as the cache-buster. `workDir` may be empty (no package extracted).
-//
-// The path was validated zip-relative at upload (repository.CreateMod →
-// models.ValidateUIBundle); we re-check here because the manifest is re-parsed
-// from the DB and defense-in-depth is cheap.
-func bundleURLFor(man models.ModManifestV2, workDir, slug, version string) string {
+// bundleURLFor derives the frontend entrypoint URL a mod's slots advertise, or
+// "" when the mod ships no frontend file. The URL points at the asset route with
+// the manifest version as the cache-buster. `workDir` may be empty (mod files
+// missing); the path was validated at install, and we re-check the resolved
+// path stays inside workDir.
+func bundleURLFor(man models.ModManifest, workDir, slug, version string) string {
+	if slug == "" || workDir == "" {
+		return ""
+	}
 	relPath := man.EffectiveUIBundlePath()
 	rel := filepath.Clean(filepath.FromSlash(relPath))
 	if filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return ""
 	}
-	available := strings.TrimSpace(man.UIBundleSource) != ""
-	if !available && workDir != "" {
-		full := filepath.Join(workDir, rel)
-		if strings.HasPrefix(full, workDir+string(filepath.Separator)) {
-			if st, err := os.Stat(full); err == nil && !st.IsDir() {
-				available = true
-			}
-		}
+	full := filepath.Join(workDir, rel)
+	if !strings.HasPrefix(full, workDir+string(filepath.Separator)) {
+		return ""
 	}
-	if !available || slug == "" {
+	if st, err := os.Stat(full); err != nil || st.IsDir() {
 		return ""
 	}
 	v := strings.TrimSpace(version)

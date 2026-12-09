@@ -49,7 +49,7 @@ type scheduleState struct {
 // activation. Invalid entries (already rejected at upload) are skipped with a
 // diagnostic instead of failing activation — Error Isolation applies to
 // schedules too.
-func (e *ModEngine) buildSchedules(mod *models.Mod, man models.ModManifestV2, rt JSRuntime) []*scheduleState {
+func (e *ModEngine) buildSchedules(mod *models.Mod, man models.ModManifest, rt JSRuntime) []*scheduleState {
 	if len(man.Schedules) == 0 {
 		return nil
 	}

@@ -1,24 +1,25 @@
 package modengine
 
-// pkgstore.go manages the on-disk .kspm (KS Panel Mod) package store.
+// pkgstore.go owns the installed mod tree. A .kspm is a zip archive containing
+// manifest.json plus the files it references. Installation extracts it into a
+// single folder per mod under the configured storage root:
 //
-// A .kspm is a zip archive the admin uploads that bundles everything a mod
-// ships: its manifest (manifest.json), an optional spec override (spec.json),
-// the backend JS entry the Goja VM evaluates (referenced by the manifest's
-// `backendScript` path, e.g. "backend/main.js"), the frontend bundle the
-// browser mounts into <Slot /> injection points (referenced by slots[].component),
-// and any multipage / page content the mod's spec.pages point at. The panel
-// keeps the uploaded zip verbatim under <datadir>/mod-packages/<slug>.kspm and
-// extracts it on activation into <datadir>/mod-work/<slug>/ so the JS engine
-// can resolve file-based backendScripts and the asset-serving route can stream
-// frontend bundles to the browser.
+//	<root>/<slug>/manifest.json
+//	<root>/<slug>/frontend/bundle.js
+//	<root>/<slug>/backend/main.js
+//	<root>/<slug>/.data/            (runtime state, preserved forever)
+//	<root>/.system/staging/...      (interrupted installs, cleaned at boot)
+//	<root>/.system/trash/...        (replaced trees, opportunistically removed)
+//	<root>/.system/snapshots/...    (pre-upgrade rollback snapshots)
 //
-// The store is deliberately non-blocking on the DB path: it lives on the same
-// filesystem as the SQLite db (config.DataDir()) so backups stay co-located,
-// and the per-mod workdir is idempotent to (re)extract. Failures (disk full,
-// unreadable zip) are surfaced to the caller and never crash the panel: the
-// engine's Error-Isolation contract logs a partial boot and leaves the row
-// active-but-empty, exactly like a crashed Goja VM.
+// The old <datadir>/mod-packages + <datadir>/mod-work store is gone. The
+// default root is ~/.ks/panel/mods; admins can relocate it through the storage
+// settings API.
+//
+// The store is non-blocking on the DB path: callers validate the manifest
+// before installing and surface filesystem failures to the admin. Installs are
+// staged in a sibling directory and swapped in atomically, so a failed upgrade
+// never leaves a half-extracted tree.
 
 import (
 	"archive/zip"
@@ -32,6 +33,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -40,204 +42,973 @@ import (
 	"github.com/example/kspanel/internal/models"
 )
 
-// kspmExt is the conventional package file extension ("KS Panel Mod"). Both
-// .kspm and the legacy .ksmod spelling are accepted on upload for typo safety;
-// downloads always emit .kspm.
-const kspmExt = ".kspm"
-
-// Package extraction limits defend against zip bombs: a 64 MiB compressed
-// upload can otherwise expand to an unbounded tree and fill the data volume.
-// The caps are deliberately generous for real mods (bundled JS, pages, assets)
-// while still bounding worst-case disk and inode use.
 const (
-	maxPackageEntries       = 4096
-	maxPackageUncompressed  = 128 << 20 // total declared/actual extracted bytes
-	maxPackageFileBytes     = 32 << 20  // one file (a frontend bundle or script)
-	maxPackagePathLength    = 512
-	packageMarkerName       = ".ksextracted"
-	packageExtractDirPrefix = ".extract-"
+	kspmExt = ".kspm"
+
+	maxPackageEntries      = 8192
+	maxPackageUncompressed = 256 << 20 // total extracted bytes
+	maxPackageFileBytes    = 64 << 20  // one file
+	maxPackagePathLength   = 512
+
+	systemDirName    = ".system"
+	dataDirName      = ".data"
+	stagingDirName   = "staging"
+	trashDirName     = "trash"
+	snapshotDirName  = "snapshots"
+	snapshotMetaName = "snapshot.json"
+	manifestName     = "manifest.json"
+
+	maxSnapshotsPerMod = 5
 )
 
-// packageRoot / workRoot sit directly under the panel data dir so they ride
-// the same backup / container-mount story as the SQLite db + uploaded logos.
-func packageRoot() string { return filepath.Join(config.DataDir(), "mod-packages") }
-func workRoot() string    { return filepath.Join(config.DataDir(), "mod-work") }
+// StorageInfo describes the active storage root and its usage.
+type StorageInfo struct {
+	Path      string `json:"path"`
+	Default   bool   `json:"default"`
+	Mods      int    `json:"mods"`
+	Bytes     int64  `json:"bytes"`
+	Writable  bool   `json:"writable"`
+	Available bool   `json:"available"`
+}
+
+var (
+	storageMu     sync.RWMutex
+	storageRoot   string
+	storageIsDef  bool
+	installLocks  sync.Map
+	timeNowUTC    = func() string { return time.Now().UTC().Format(time.RFC3339) }
+	errNotInstall = errors.New("mod is not installed")
+)
+
+// DefaultStorageRoot returns the default installed-mod root:
+// ~/.ks/panel/mods, falling back to <datadir>/mods when the home directory is
+// unavailable. It does not create anything.
+func DefaultStorageRoot() (string, error) {
+	if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+		return filepath.Join(home, ".ks", "panel", "mods"), nil
+	}
+	if data := strings.TrimSpace(config.DataDir()); data != "" {
+		return filepath.Join(data, "mods"), nil
+	}
+	return "", errors.New("cannot resolve a default mod storage root: no home directory or data dir")
+}
+
+// StorageRoot returns the active root, resolving and remembering the default
+// on first use.
+func StorageRoot() string {
+	storageMu.RLock()
+	root := storageRoot
+	storageMu.RUnlock()
+	if root != "" {
+		return root
+	}
+	storageMu.Lock()
+	defer storageMu.Unlock()
+	if storageRoot == "" {
+		if def, err := DefaultStorageRoot(); err == nil {
+			storageRoot = def
+			storageIsDef = true
+		} else {
+			storageRoot = filepath.Join(config.DataDir(), "mods")
+			storageIsDef = true
+		}
+	}
+	return storageRoot
+}
+
+// ValidateStoragePath checks that dir is usable as a mod storage root: an
+// absolute path, not a filesystem root, and writable (creating it if needed).
+func ValidateStoragePath(dir string) error {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return errors.New("storage path is required")
+	}
+	if !filepath.IsAbs(dir) {
+		return errors.New("storage path must be absolute")
+	}
+	clean := filepath.Clean(dir)
+	if clean == string(filepath.Separator) || clean == "." {
+		return errors.New("storage path cannot be a filesystem root")
+	}
+	if err := os.MkdirAll(clean, 0o755); err != nil {
+		return fmt.Errorf("create storage path: %w", err)
+	}
+	probe, err := os.CreateTemp(clean, ".ksprobe-")
+	if err != nil {
+		return fmt.Errorf("storage path is not writable: %w", err)
+	}
+	name := probe.Name()
+	_ = probe.Close()
+	_ = os.Remove(name)
+	return nil
+}
+
+// SetStorageRoot validates and activates dir as the storage root. It does not
+// move existing data; use RelocateStorage for that.
+func SetStorageRoot(dir string) error {
+	dir = strings.TrimSpace(dir)
+	if err := ValidateStoragePath(dir); err != nil {
+		return err
+	}
+	clean := filepath.Clean(dir)
+	storageMu.Lock()
+	storageRoot = clean
+	storageIsDef = false
+	storageMu.Unlock()
+	return nil
+}
+
+// ConfigureStorageRoot initialises the root from the persisted setting (or the
+// default when unset). Called once at boot before any engine work.
+func ConfigureStorageRoot(repo interface{ ModsStorageRoot() string }) error {
+	configured := ""
+	if repo != nil {
+		configured = strings.TrimSpace(repo.ModsStorageRoot())
+	}
+	if configured != "" {
+		return SetStorageRoot(configured)
+	}
+	def, err := DefaultStorageRoot()
+	if err != nil {
+		return err
+	}
+	if err := ValidateStoragePath(def); err != nil {
+		return err
+	}
+	storageMu.Lock()
+	storageRoot = filepath.Clean(def)
+	storageIsDef = true
+	storageMu.Unlock()
+	return nil
+}
+
+// Info reports the active storage root and aggregate usage.
+func Info() (StorageInfo, error) {
+	root := StorageRoot()
+	info := StorageInfo{Path: root, Available: true}
+	storageMu.RLock()
+	info.Default = storageIsDef
+	storageMu.RUnlock()
+	if err := ValidateStoragePath(root); err != nil {
+		info.Available = false
+		return info, err
+	}
+	info.Writable = true
+	slugs, err := ScanInstalled()
+	if err != nil {
+		return info, err
+	}
+	info.Mods = len(slugs)
+	for _, slug := range slugs {
+		n, err := PackageSize(slug)
+		if err == nil {
+			info.Bytes += n
+		}
+	}
+	return info, nil
+}
 
 // safeSlug reduces a mod slug to a filesystem-safe leaf name. Slugs are already
-// constrained to [a-z0-9-] by the frontend slugify(), but we harden here so a
-// hostile/legacy slug can't escape the per-mod directory (no "..", no leading
-// dots, no path separators).
+// constrained to [a-z0-9-] by the validator, but we harden here so a hostile
+// slug can never escape the storage root.
 func safeSlug(slug string) (string, error) {
 	s := strings.TrimSpace(slug)
 	if s == "" {
 		return "", errors.New("mod slug is required")
 	}
+	if s == dataDirName || s == systemDirName {
+		return "", fmt.Errorf("mod slug %q is reserved", slug)
+	}
 	if strings.ContainsAny(s, `/\`) || s == "." || s == ".." || strings.HasPrefix(s, ".") {
 		return "", fmt.Errorf("unsafe mod slug %q", slug)
 	}
-	// Keep it file-system leaf only.
 	if filepath.Base(s) != s {
 		return "", fmt.Errorf("unsafe mod slug %q", slug)
 	}
 	return s, nil
 }
 
-// PackagePath returns the absolute path to the .kspm zip on disk for slug. The
-// file may not exist (PackageSize == 0): callers should stat it before serving
-// and fall back to BuildPackageZip for the synthesize-on-download path.
-func PackagePath(slug string) (string, error) {
+// ModDir returns the absolute installed directory for slug. The directory may
+// not exist yet.
+func ModDir(slug string) (string, error) {
 	s, err := safeSlug(slug)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(packageRoot(), s+kspmExt), nil
+	return filepath.Join(StorageRoot(), s), nil
 }
 
-// WorkDir returns the absolute path to the extracted package workdir for slug.
-// It does NOT create the directory; EnsureWorkDir does. Returns an error on an
-// unsafe slug so handlers can bail before touching the filesystem.
-func WorkDir(slug string) (string, error) {
-	s, err := safeSlug(slug)
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(workRoot(), s), nil
-}
+// WorkDir is the historical name for the installed directory. Kept as an alias
+// so the engine/handlers use one concept.
+func WorkDir(slug string) (string, error) { return ModDir(slug) }
 
-// SavePackage writes the uploaded .kspm zip bytes to disk for slug, replacing
-// any prior package. It also invalidates the extracted workdir so a subsequent
-// activation re-extracts the new contents. The bytes are NOT trusted by the
-// caller beyond being a syntactically valid zip; callers must have already
-// parsed the manifest and validated capabilities before storing.
-func SavePackage(slug string, zipBytes []byte) error {
-	s, err := safeSlug(slug)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(packageRoot(), 0o755); err != nil {
-		return fmt.Errorf("create mod-packages dir: %w", err)
-	}
-	dst := filepath.Join(packageRoot(), s+kspmExt)
-	tmp := dst + ".tmp"
-	if err := os.WriteFile(tmp, zipBytes, 0o644); err != nil {
-		return fmt.Errorf("write package: %w", err)
-	}
-	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("commit package: %w", err)
-	}
-	// Invalidate any stale extracted workdir so the NEXT EnsureWorkDir re-extracts
-	// the freshly-saved package. Best-effort; an rm failure leaves a stale dir,
-	// which EnsureWorkDir's existence check would skip — but we only extract once
-	// per package save anyway, so a stale dir is a (minor) cache risk, not a
-	// correctness one. We log rather than fail to keep the install path happy.
-	wd, werr := WorkDir(slug)
-	if werr == nil {
-		_ = os.RemoveAll(wd)
-	}
-	return nil
-}
-
-// LoadPackage reads the stored .kspm zip bytes for slug. Returns os.ErrNotExist
-// (wrapped) when no package file is on disk so callers can fall back to
-// BuildPackageZip for the synthesize-from-DB download path.
-func LoadPackage(slug string) ([]byte, error) {
-	p, err := PackagePath(slug)
-	if err != nil {
-		return nil, err
-	}
-	return os.ReadFile(p)
-}
-
-// PackageExists reports whether a .kspm zip is stored on disk for slug.
-func PackageExists(slug string) bool {
-	p, err := PackagePath(slug)
-	if err != nil {
-		return false
-	}
-	st, err := os.Stat(p)
-	return err == nil && !st.IsDir()
-}
-
-// EnsureWorkDir guarantees the extracted package workdir for slug is present
-// on disk and up to date with the stored .kspm (idempotent): it extracts only
-// when the workdir is missing OR the package file is newer than the workdir's
-// marker. When no package file exists (a Studio/URL/JSON install that never
-// carried a zip), the workdir is created empty so file-based backendScripts
-// resolve to "not found" cleanly. Returns the workdir path.
-//
-// Extraction is atomic: the archive is unpacked into a sibling temp dir and
-// only swapped into place after every entry validates. A corrupt or hostile
-// package therefore never replaces a previously good workdir with a partial
-// tree.
+// EnsureWorkDir returns the installed directory for slug or an error when the
+// mod has no files on disk.
 func EnsureWorkDir(slug string) (string, error) {
-	wd, err := WorkDir(slug)
+	wd, err := ModDir(slug)
 	if err != nil {
 		return "", err
 	}
-	pkgPath, _ := PackagePath(slug)
-	pkgInfo, pkgErr := os.Stat(pkgPath)
-
-	// Fast path: workdir already present AND up to date with the package.
-	if pkgErr == nil && !pkgInfo.IsDir() {
-		marker := filepath.Join(wd, packageMarkerName)
-		if mInfo, mErr := os.Stat(marker); mErr == nil && !mInfo.IsDir() && mInfo.ModTime().After(pkgInfo.ModTime()) {
-			return wd, nil
-		}
-	}
-
-	// Slow path: extract into a sibling temp dir, then atomically swap it in.
-	if err := os.MkdirAll(workRoot(), 0o755); err != nil {
-		return "", fmt.Errorf("create mod-work dir: %w", err)
-	}
-	tmp, err := os.MkdirTemp(workRoot(), packageExtractDirPrefix+safeSlugForTemp(slug)+"-")
+	st, err := os.Stat(wd)
 	if err != nil {
-		return "", fmt.Errorf("create extraction dir: %w", err)
-	}
-	defer os.RemoveAll(tmp) // no-op after the successful rename
-
-	if pkgErr == nil && !pkgInfo.IsDir() {
-		if err := extractZipTo(pkgPath, tmp); err != nil {
-			return "", fmt.Errorf("extract .kspm: %w", err)
-		}
-	}
-	// No package file (or a path collision): leave an empty workdir.
-	if err := touchMarker(tmp); err != nil {
 		return "", err
 	}
-
-	// Swap: remove any stale tree only once the new tree is fully validated.
-	if err := os.RemoveAll(wd); err != nil {
-		return "", fmt.Errorf("clear stale workdir: %w", err)
-	}
-	if err := os.Rename(tmp, wd); err != nil {
-		return "", fmt.Errorf("commit workdir: %w", err)
+	if !st.IsDir() {
+		return "", errNotInstall
 	}
 	return wd, nil
 }
 
-// safeSlugForTemp keeps temp-prefix names short and filesystem-safe. The slug
-// already passed safeSlug; this only strips characters some filesystems dislike.
-func safeSlugForTemp(slug string) string {
-	s := strings.Map(func(r rune) rune {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
-			return r
-		}
-		return '-'
-	}, slug)
-	if len(s) > 64 {
-		s = s[:64]
+// PackageExists reports whether the mod's installed directory exists.
+func PackageExists(slug string) bool {
+	wd, err := ModDir(slug)
+	if err != nil {
+		return false
 	}
-	if s == "" {
-		s = "mod"
-	}
-	return s
+	st, err := os.Stat(wd)
+	return err == nil && st.IsDir()
 }
 
-// ValidatePackageZip validates a .kspm archive without extracting it: entry
-// count, declared sizes, path safety, duplicate names and file types. Handlers
-// call it before accepting an upload so a zip bomb is rejected with a clear
-// 400 instead of failing later at activation.
+// InstallResult describes a completed install.
+type InstallResult struct {
+	Dir         string
+	SHA256      string
+	Size        int64
+	Manifest    models.ModManifest
+	ManifestRaw []byte
+}
+
+// InstallPackage extracts a validated .kspm zip into <root>/<slug>, replacing
+// any previous install. When preserveData is true the existing .data tree is
+// carried into the new install (upgrades/rollback); when false it is left out
+// (fresh installs).
+//
+// The archive is fully validated and extracted into .system/staging first. The
+// existing tree is then renamed aside under .system/trash, the staged tree is
+// renamed into place, and only then is the old tree removed. Any failure before
+// the swap leaves the previous install untouched.
+func InstallPackage(slug string, zipBytes []byte, preserveData bool) (*InstallResult, error) {
+	mu := installLock(slug)
+	mu.Lock()
+	defer mu.Unlock()
+	return installPackageLocked(slug, zipBytes, preserveData)
+}
+
+func installPackageLocked(slug string, zipBytes []byte, preserveData bool) (*InstallResult, error) {
+	s, err := safeSlug(slug)
+	if err != nil {
+		return nil, err
+	}
+	root := StorageRoot()
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return nil, fmt.Errorf("create storage root: %w", err)
+	}
+	stagingRoot := filepath.Join(root, systemDirName, stagingDirName)
+	if err := os.MkdirAll(stagingRoot, 0o755); err != nil {
+		return nil, fmt.Errorf("create staging dir: %w", err)
+	}
+	staging, err := os.MkdirTemp(stagingRoot, s+"-")
+	if err != nil {
+		return nil, fmt.Errorf("create staging dir: %w", err)
+	}
+	defer os.RemoveAll(staging)
+
+	if err := extractZipBytes(zipBytes, staging); err != nil {
+		return nil, fmt.Errorf("extract .kspm: %w", err)
+	}
+	manifestRaw, err := readManifestFile(staging)
+	if err != nil {
+		return nil, err
+	}
+	manifest, err := models.ValidateManifest(manifestRaw, manifestValidationOptions(false))
+	if err != nil {
+		return nil, fmt.Errorf("invalid manifest: %w", err)
+	}
+	if err := verifyEntrypoints(staging, manifest); err != nil {
+		return nil, err
+	}
+
+	dst := filepath.Join(root, s)
+	var backup string
+	if preserveData {
+		oldData := filepath.Join(dst, dataDirName)
+		if st, err := os.Stat(oldData); err == nil && st.IsDir() {
+			if err := copyTree(oldData, filepath.Join(staging, dataDirName)); err != nil {
+				return nil, fmt.Errorf("preserve .data: %w", err)
+			}
+		}
+	}
+	if st, err := os.Stat(dst); err == nil {
+		if !st.IsDir() {
+			return nil, fmt.Errorf("installed mod path %s is not a directory", dst)
+		}
+		trashRoot := filepath.Join(root, systemDirName, trashDirName)
+		if err := os.MkdirAll(trashRoot, 0o755); err != nil {
+			return nil, fmt.Errorf("create trash dir: %w", err)
+		}
+		backup, err = os.MkdirTemp(trashRoot, s+"-")
+		if err != nil {
+			return nil, fmt.Errorf("create trash dir: %w", err)
+		}
+		if err := os.Rename(dst, filepath.Join(backup, s)); err != nil {
+			_ = os.RemoveAll(backup)
+			return nil, fmt.Errorf("move previous install aside: %w", err)
+		}
+	}
+	if err := os.Rename(staging, dst); err != nil {
+		if backup != "" {
+			_ = os.Rename(filepath.Join(backup, s), dst)
+		}
+		return nil, fmt.Errorf("commit install: %w", err)
+	}
+	if backup != "" {
+		_ = os.RemoveAll(backup)
+	}
+
+	size, _ := PackageSize(s)
+	sha, err := TreeSHA256(s)
+	if err != nil {
+		return nil, err
+	}
+	return &InstallResult{
+		Dir:         dst,
+		SHA256:      sha,
+		Size:        size,
+		Manifest:    manifest,
+		ManifestRaw: manifestRaw,
+	}, nil
+}
+
+func manifestValidationOptions(requireIdentity bool) models.ManifestValidationOptions {
+	return models.ManifestValidationOptions{
+		EngineVersion:   models.CurrentEngineVersion,
+		SDKVersion:      models.CurrentSDKVersion,
+		RequireIdentity: requireIdentity,
+	}
+}
+
+func readManifestFile(dir string) ([]byte, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, manifestName))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, errors.New(".kspm package has no manifest.json at the archive root")
+		}
+		return nil, fmt.Errorf("read manifest.json: %w", err)
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil, errors.New("manifest.json is empty")
+	}
+	return raw, nil
+}
+
+func verifyEntrypoints(dir string, m models.ModManifest) error {
+	for _, rel := range []string{m.Entrypoints.Frontend, m.Entrypoints.Backend} {
+		rel = strings.TrimSpace(rel)
+		if rel == "" {
+			continue
+		}
+		full := filepath.Join(dir, filepath.FromSlash(rel))
+		st, err := os.Stat(full)
+		if err != nil || st.IsDir() {
+			return fmt.Errorf("manifest entrypoint %q is missing from the package", rel)
+		}
+	}
+	return nil
+}
+
+// RemoveModDir deletes the installed tree and its snapshots. Idempotent.
+func RemoveModDir(slug string) error {
+	mu := installLock(slug)
+	mu.Lock()
+	defer mu.Unlock()
+	s, err := safeSlug(slug)
+	if err != nil {
+		return err
+	}
+	root := StorageRoot()
+	var firstErr error
+	for _, p := range []string{
+		filepath.Join(root, s),
+		filepath.Join(root, systemDirName, snapshotDirName, s),
+	} {
+		if err := os.RemoveAll(p); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// SnapshotInfo is one rollback snapshot on disk.
+type SnapshotInfo struct {
+	ID        string          `json:"id"`
+	Reason    string          `json:"reason,omitempty"`
+	Version   string          `json:"version,omitempty"`
+	Manifest  json.RawMessage `json:"manifest,omitempty"`
+	Spec      json.RawMessage `json:"spec,omitempty"`
+	SHA256    string          `json:"sha256"`
+	CreatedAt string          `json:"created_at"`
+}
+
+// CreateSnapshot copies the current installed files (excluding .data) into
+// .system/snapshots/<slug>/<timestamp>. The mod row's manifest/spec/version are
+// recorded in snapshot.json so a rollback can restore the database fields too.
+func CreateSnapshot(slug string, mod *models.Mod, reason string) (*SnapshotInfo, error) {
+	mu := installLock(slug)
+	mu.Lock()
+	defer mu.Unlock()
+	s, err := safeSlug(slug)
+	if err != nil {
+		return nil, err
+	}
+	src := filepath.Join(StorageRoot(), s)
+	st, err := os.Stat(src)
+	if err != nil {
+		return nil, fmt.Errorf("snapshot source: %w", err)
+	}
+	if !st.IsDir() {
+		return nil, errNotInstall
+	}
+	base := filepath.Join(StorageRoot(), systemDirName, snapshotDirName, s)
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		return nil, fmt.Errorf("create snapshot dir: %w", err)
+	}
+	id := time.Now().UTC().Format("20060102T150405.000000000")
+	dst := filepath.Join(base, id)
+	filesDir := filepath.Join(dst, "files")
+	if err := os.MkdirAll(filesDir, 0o755); err != nil {
+		return nil, fmt.Errorf("create snapshot dir: %w", err)
+	}
+	if err := copyTreeFiltered(src, filesDir, func(rel string) bool {
+		return rel == dataDirName || strings.HasPrefix(rel, dataDirName+"/") ||
+			rel == systemDirName || strings.HasPrefix(rel, systemDirName+"/")
+	}); err != nil {
+		_ = os.RemoveAll(dst)
+		return nil, fmt.Errorf("copy snapshot: %w", err)
+	}
+	sha, err := treeSHA256(filesDir)
+	if err != nil {
+		_ = os.RemoveAll(dst)
+		return nil, err
+	}
+	info := SnapshotInfo{ID: id, Reason: reason, SHA256: sha, CreatedAt: timeNowUTC()}
+	if mod != nil {
+		info.Version = mod.Version
+		info.Manifest = mod.Manifest
+		info.Spec = mod.Spec
+	}
+	raw, err := json.MarshalIndent(info, "", "  ")
+	if err != nil {
+		_ = os.RemoveAll(dst)
+		return nil, fmt.Errorf("marshal snapshot: %w", err)
+	}
+	if err := writeFileAtomic(filepath.Join(dst, snapshotMetaName), raw, 0o644); err != nil {
+		_ = os.RemoveAll(dst)
+		return nil, fmt.Errorf("write snapshot: %w", err)
+	}
+	pruneSnapshots(base)
+	return &info, nil
+}
+
+// LoadSnapshot returns the newest snapshot (id == "") or the named snapshot.
+func LoadSnapshot(slug, id string) (*SnapshotInfo, error) {
+	s, err := safeSlug(slug)
+	if err != nil {
+		return nil, err
+	}
+	base := filepath.Join(StorageRoot(), systemDirName, snapshotDirName, s)
+	if id == "" {
+		entries, err := os.ReadDir(base)
+		if err != nil {
+			return nil, err
+		}
+		ids := make([]string, 0, len(entries))
+		for _, e := range entries {
+			if e.IsDir() {
+				ids = append(ids, e.Name())
+			}
+		}
+		if len(ids) == 0 {
+			return nil, os.ErrNotExist
+		}
+		sort.Strings(ids)
+		id = ids[len(ids)-1]
+	}
+	raw, err := os.ReadFile(filepath.Join(base, id, snapshotMetaName))
+	if err != nil {
+		return nil, err
+	}
+	var info SnapshotInfo
+	if err := json.Unmarshal(raw, &info); err != nil {
+		return nil, fmt.Errorf("parse snapshot: %w", err)
+	}
+	if info.ID == "" {
+		info.ID = id
+	}
+	return &info, nil
+}
+
+// ListSnapshots returns snapshots newest first.
+func ListSnapshots(slug string) ([]SnapshotInfo, error) {
+	s, err := safeSlug(slug)
+	if err != nil {
+		return nil, err
+	}
+	base := filepath.Join(StorageRoot(), systemDirName, snapshotDirName, s)
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	out := make([]SnapshotInfo, 0, len(entries))
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		info, err := LoadSnapshot(s, e.Name())
+		if err != nil {
+			continue
+		}
+		out = append(out, *info)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	return out, nil
+}
+
+// RestoreSnapshot swaps the snapshot's files back into place, preserving the
+// current .data tree. The database row is restored by the caller from the
+// returned metadata (manifest/spec/version).
+func RestoreSnapshot(slug string, mod *models.Mod, id string) (*SnapshotInfo, error) {
+	mu := installLock(slug)
+	mu.Lock()
+	defer mu.Unlock()
+	s, err := safeSlug(slug)
+	if err != nil {
+		return nil, err
+	}
+	info, err := LoadSnapshot(s, id)
+	if err != nil {
+		return nil, err
+	}
+	snapDir := filepath.Join(StorageRoot(), systemDirName, snapshotDirName, s, info.ID)
+	filesDir := filepath.Join(snapDir, "files")
+	if _, err := os.Stat(filesDir); err != nil {
+		return nil, fmt.Errorf("snapshot files missing: %w", err)
+	}
+	dst := filepath.Join(StorageRoot(), s)
+	currentData := filepath.Join(dst, dataDirName)
+	tmpData := ""
+	if st, err := os.Stat(currentData); err == nil && st.IsDir() {
+		tmpData = filepath.Join(StorageRoot(), systemDirName, stagingDirName, s+"-data-"+info.ID)
+		if err := copyTree(currentData, tmpData); err != nil {
+			return nil, fmt.Errorf("preserve .data: %w", err)
+		}
+		defer os.RemoveAll(tmpData)
+	}
+	trashRoot := filepath.Join(StorageRoot(), systemDirName, trashDirName)
+	if err := os.MkdirAll(trashRoot, 0o755); err != nil {
+		return nil, err
+	}
+	old, err := os.MkdirTemp(trashRoot, s+"-restore-")
+	if err != nil {
+		return nil, err
+	}
+	if st, err := os.Stat(dst); err == nil && st.IsDir() {
+		if err := os.Rename(dst, filepath.Join(old, s)); err != nil {
+			_ = os.RemoveAll(old)
+			return nil, fmt.Errorf("move current install aside: %w", err)
+		}
+	}
+	if err := copyTree(filesDir, dst); err != nil {
+		_ = os.RemoveAll(dst)
+		_ = os.Rename(filepath.Join(old, s), dst)
+		_ = os.RemoveAll(old)
+		return nil, fmt.Errorf("restore snapshot: %w", err)
+	}
+	if tmpData != "" {
+		if err := copyTree(tmpData, filepath.Join(dst, dataDirName)); err != nil {
+			_ = os.RemoveAll(dst)
+			_ = os.Rename(filepath.Join(old, s), dst)
+			_ = os.RemoveAll(old)
+			return nil, fmt.Errorf("restore .data: %w", err)
+		}
+	}
+	_ = os.RemoveAll(old)
+	return info, nil
+}
+
+func pruneSnapshots(base string) {
+	entries, err := os.ReadDir(base)
+	if err != nil {
+		return
+	}
+	ids := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.IsDir() {
+			ids = append(ids, e.Name())
+		}
+	}
+	if len(ids) <= maxSnapshotsPerMod {
+		return
+	}
+	sort.Strings(ids)
+	for _, id := range ids[:len(ids)-maxSnapshotsPerMod] {
+		_ = os.RemoveAll(filepath.Join(base, id))
+	}
+}
+
+// WritePackage streams the installed files as a .kspm zip (excluding .data and
+// .system). manifest.json is written first.
+func WritePackage(slug string, w io.Writer) error {
+	s, err := safeSlug(slug)
+	if err != nil {
+		return err
+	}
+	src := filepath.Join(StorageRoot(), s)
+	st, err := os.Stat(src)
+	if err != nil {
+		return err
+	}
+	if !st.IsDir() {
+		return errNotInstall
+	}
+	zw := zip.NewWriter(w)
+	written := false
+	if manifest, err := os.ReadFile(filepath.Join(src, manifestName)); err == nil {
+		if err := addZipEntry(zw, manifestName, manifest); err != nil {
+			return err
+		}
+		written = true
+	}
+	err = filepath.WalkDir(src, func(p string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if rel == "." {
+			return nil
+		}
+		if rel == dataDirName || strings.HasPrefix(rel, dataDirName+"/") ||
+			rel == systemDirName || strings.HasPrefix(rel, systemDirName+"/") {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("refusing to export non-regular file %q", rel)
+		}
+		if written && rel == manifestName {
+			return nil
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		written = true
+		return addZipEntry(zw, rel, raw)
+	})
+	if err != nil {
+		_ = zw.Close()
+		return err
+	}
+	if !written {
+		return errors.New("mod has no files to export")
+	}
+	if err := zw.Close(); err != nil {
+		return fmt.Errorf("close zip: %w", err)
+	}
+	return nil
+}
+
+// OpenAsset opens a single file inside the installed tree. rel is a
+// package-relative slash path; .data/.system and traversal are rejected. The
+// caller owns the returned file.
+func OpenAsset(slug, rel string) (*os.File, os.FileInfo, error) {
+	wd, err := EnsureWorkDir(slug)
+	if err != nil {
+		return nil, nil, err
+	}
+	rel = strings.TrimSpace(rel)
+	if rel == "" {
+		return nil, nil, os.ErrNotExist
+	}
+	if strings.ContainsRune(rel, 0) || strings.Contains(rel, `\`) {
+		return nil, nil, fmt.Errorf("unsafe asset path %q", rel)
+	}
+	clean := path.Clean(rel)
+	if clean != rel || path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
+		return nil, nil, fmt.Errorf("unsafe asset path %q", rel)
+	}
+	if clean == dataDirName || strings.HasPrefix(clean, dataDirName+"/") ||
+		clean == systemDirName || strings.HasPrefix(clean, systemDirName+"/") ||
+		clean == manifestName {
+		return nil, nil, os.ErrNotExist
+	}
+	full := filepath.Join(wd, filepath.FromSlash(clean))
+	if !strings.HasPrefix(full, wd+string(filepath.Separator)) {
+		return nil, nil, fmt.Errorf("unsafe asset path %q", rel)
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		return nil, nil, err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return nil, nil, err
+	}
+	if st.IsDir() {
+		_ = f.Close()
+		return nil, nil, os.ErrNotExist
+	}
+	return f, st, nil
+}
+
+// ReadAsset is the byte-returning variant kept for internal callers.
+func ReadAsset(slug, rel string) ([]byte, error) {
+	f, _, err := OpenAsset(slug, rel)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
+}
+
+// PackageSize returns the total size of the installed files excluding .data and
+// .system.
+func PackageSize(slug string) (int64, error) {
+	s, err := safeSlug(slug)
+	if err != nil {
+		return 0, err
+	}
+	src := filepath.Join(StorageRoot(), s)
+	var total int64
+	err = filepath.WalkDir(src, func(p string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, _ := filepath.Rel(src, p)
+		rel = filepath.ToSlash(rel)
+		if rel == dataDirName || strings.HasPrefix(rel, dataDirName+"/") ||
+			rel == systemDirName || strings.HasPrefix(rel, systemDirName+"/") {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		total += info.Size()
+		return nil
+	})
+	return total, err
+}
+
+// TreeSHA256 hashes the installed files (paths + contents), excluding .data and
+// .system, so two trees can be compared for integrity.
+func TreeSHA256(slug string) (string, error) {
+	s, err := safeSlug(slug)
+	if err != nil {
+		return "", err
+	}
+	return treeSHA256(filepath.Join(StorageRoot(), s))
+}
+
+func treeSHA256(root string) (string, error) {
+	h := sha256.New()
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if rel == "." {
+			return nil
+		}
+		if rel == dataDirName || strings.HasPrefix(rel, dataDirName+"/") ||
+			rel == systemDirName || strings.HasPrefix(rel, systemDirName+"/") {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			return nil
+		}
+		fmt.Fprintf(h, "f %s\n", rel)
+		f, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(h, f); err != nil {
+			_ = f.Close()
+			return err
+		}
+		return f.Close()
+	})
+	if err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// ScanInstalled returns the slugs with an installed directory under the
+// current root. The .system tree and non-directories are ignored.
+func ScanInstalled() ([]string, error) {
+	root := StorageRoot()
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	out := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if !e.IsDir() || e.Name() == systemDirName {
+			continue
+		}
+		if _, err := safeSlug(e.Name()); err != nil {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(root, e.Name(), manifestName)); err != nil {
+			continue
+		}
+		out = append(out, e.Name())
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// CleanupStaging removes interrupted staging/trash trees. Called at boot.
+func CleanupStaging() error {
+	root := StorageRoot()
+	var firstErr error
+	for _, name := range []string{stagingDirName, trashDirName} {
+		p := filepath.Join(root, systemDirName, name)
+		entries, err := os.ReadDir(p)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		for _, e := range entries {
+			if err := os.RemoveAll(filepath.Join(p, e.Name())); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	return firstErr
+}
+
+// RelocateStorage moves installed mods to newRoot and activates it. When
+// migrate is false the move is refused if any mod is installed. The original
+// trees are intentionally left in place after a successful copy so an admin can
+// reclaim them manually; the panel never deletes the old root.
+func RelocateStorage(repo interface {
+	ModsStorageRoot() string
+	SetModsStorageRoot(string) error
+}, newRoot string, migrate bool) (int, error) {
+	newRoot = strings.TrimSpace(newRoot)
+	if err := ValidateStoragePath(newRoot); err != nil {
+		return 0, err
+	}
+	newRoot = filepath.Clean(newRoot)
+	oldRoot := filepath.Clean(StorageRoot())
+	if newRoot == oldRoot {
+		return 0, nil
+	}
+	slugs, err := ScanInstalled()
+	if err != nil {
+		return 0, err
+	}
+	if len(slugs) > 0 && !migrate {
+		return 0, fmt.Errorf("%d installed mod(s) must be migrated; set migrate=true", len(slugs))
+	}
+	copied := 0
+	if migrate {
+		stageRoot := filepath.Join(newRoot, systemDirName, stagingDirName)
+		if err := os.MkdirAll(stageRoot, 0o755); err != nil {
+			return 0, fmt.Errorf("create staging dir: %w", err)
+		}
+		staged, err := os.MkdirTemp(stageRoot, "relocate-")
+		if err != nil {
+			return 0, err
+		}
+		defer os.RemoveAll(staged)
+		hashes := make(map[string]string, len(slugs))
+		for _, slug := range slugs {
+			src, err := ModDir(slug)
+			if err != nil {
+				return copied, err
+			}
+			dst := filepath.Join(staged, slug)
+			if err := copyTree(src, dst); err != nil {
+				return copied, fmt.Errorf("copy %s: %w", slug, err)
+			}
+			oldHash, err := treeSHA256(src)
+			if err != nil {
+				return copied, err
+			}
+			newHash, err := treeSHA256(dst)
+			if err != nil {
+				return copied, err
+			}
+			if oldHash != newHash {
+				return copied, fmt.Errorf("copy verification failed for %s", slug)
+			}
+			hashes[slug] = oldHash
+		}
+		for _, slug := range slugs {
+			dst := filepath.Join(newRoot, slug)
+			if _, err := os.Stat(dst); err == nil {
+				return copied, fmt.Errorf("destination already exists: %s", dst)
+			}
+			if err := os.Rename(filepath.Join(staged, slug), dst); err != nil {
+				return copied, fmt.Errorf("move %s into place: %w", slug, err)
+			}
+			copied++
+		}
+		_ = hashes
+	}
+	if err := SetStorageRoot(newRoot); err != nil {
+		return copied, err
+	}
+	if repo != nil {
+		if err := repo.SetModsStorageRoot(newRoot); err != nil {
+			return copied, fmt.Errorf("persist storage root: %w", err)
+		}
+	}
+	_ = CleanupStaging()
+	return copied, nil
+}
+
+// ---------------------------------------------------------------------------
+// Zip helpers
+// ---------------------------------------------------------------------------
+
+// ValidatePackageZip validates a .kspm archive without extracting it.
 func ValidatePackageZip(zipBytes []byte) error {
 	r, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
 	if err != nil {
@@ -247,25 +1018,14 @@ func ValidatePackageZip(zipBytes []byte) error {
 	return err
 }
 
-// ValidatePackageFile is the on-disk variant used before extraction.
-func ValidatePackageFile(zipPath string) error {
-	r, err := zip.OpenReader(zipPath)
-	if err != nil {
-		return fmt.Errorf("open zip: %w", err)
-	}
-	defer r.Close()
-	_, err = validateZipEntries(r.File)
-	return err
-}
-
-// validateZipEntries enforces the package limits and returns each entry's
-// cleaned zip-relative path for extraction.
 func validateZipEntries(files []*zip.File) (map[string]struct{}, error) {
 	if len(files) > maxPackageEntries {
 		return nil, fmt.Errorf("package has %d entries (max %d)", len(files), maxPackageEntries)
 	}
 	seen := make(map[string]struct{}, len(files))
+	lower := make(map[string]struct{}, len(files))
 	var total uint64
+	manifestSeen := false
 	for _, f := range files {
 		clean, err := safeArchivePath(f.Name)
 		if err != nil {
@@ -275,7 +1035,13 @@ func validateZipEntries(files []*zip.File) (map[string]struct{}, error) {
 			return nil, fmt.Errorf("package contains duplicate entry %q", f.Name)
 		}
 		seen[clean] = struct{}{}
-
+		if _, dup := lower[strings.ToLower(clean)]; dup {
+			return nil, fmt.Errorf("package contains case-colliding entry %q", f.Name)
+		}
+		lower[strings.ToLower(clean)] = struct{}{}
+		if clean == manifestName {
+			manifestSeen = true
+		}
 		mode := f.Mode()
 		if mode&os.ModeSymlink != 0 {
 			return nil, fmt.Errorf("package entry %q is a symlink (not allowed)", f.Name)
@@ -283,24 +1049,23 @@ func validateZipEntries(files []*zip.File) (map[string]struct{}, error) {
 		if !mode.IsDir() && !mode.IsRegular() {
 			return nil, fmt.Errorf("package entry %q is not a regular file", f.Name)
 		}
-		if mode.IsDir() {
-			continue
+		if !mode.IsDir() {
+			if f.UncompressedSize64 > maxPackageFileBytes {
+				return nil, fmt.Errorf("package entry %q is too large (%d bytes, max %d)", f.Name, f.UncompressedSize64, maxPackageFileBytes)
+			}
+			total += f.UncompressedSize64
+			if total > maxPackageUncompressed {
+				return nil, fmt.Errorf("package expands to more than %d bytes", maxPackageUncompressed)
+			}
 		}
-		if f.UncompressedSize64 > maxPackageFileBytes {
-			return nil, fmt.Errorf("package entry %q is too large (%d bytes, max %d)", f.Name, f.UncompressedSize64, maxPackageFileBytes)
-		}
-		total += f.UncompressedSize64
-		if total > maxPackageUncompressed {
-			return nil, fmt.Errorf("package expands to more than %d bytes", maxPackageUncompressed)
-		}
+	}
+	if !manifestSeen {
+		return nil, errors.New("package has no manifest.json at the archive root")
 	}
 	return seen, nil
 }
 
 // safeArchivePath converts a zip entry name into a safe zip-relative path.
-// It rejects absolute paths, parent traversal, backslashes (which some
-// platforms treat as separators), NULs, over-long names and the internal
-// extraction marker.
 func safeArchivePath(name string) (string, error) {
 	if name == "" {
 		return "", errors.New("package contains an entry with an empty name")
@@ -316,7 +1081,7 @@ func safeArchivePath(name string) (string, error) {
 	}
 	clean := path.Clean(name)
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
-		return "", fmt.Errorf("package entry %q escapes the workdir", name)
+		return "", fmt.Errorf("package entry %q escapes the install dir", name)
 	}
 	if len(clean) > maxPackagePathLength {
 		return "", fmt.Errorf("package entry path is too long (%d bytes)", len(clean))
@@ -324,338 +1089,113 @@ func safeArchivePath(name string) (string, error) {
 	if len(clean) >= 2 && clean[1] == ':' {
 		return "", fmt.Errorf("package entry %q uses a drive prefix", name)
 	}
-	if clean == packageMarkerName {
-		return "", fmt.Errorf("package entry %q is reserved", name)
+	if clean == dataDirName || strings.HasPrefix(clean, dataDirName+"/") ||
+		clean == systemDirName || strings.HasPrefix(clean, systemDirName+"/") {
+		return "", fmt.Errorf("package entry %q targets a reserved directory", name)
 	}
 	return clean, nil
 }
 
-// extractZipTo unpacks the zip at zipPath into dst. It validates every entry
-// (zip-slip, duplicate paths, symlinks, counts, declared sizes) before writing
-// anything, then caps the actual bytes copied so a forged central directory
-// cannot exceed the uncompressed budget.
-func extractZipTo(zipPath, dst string) error {
-	r, err := zip.OpenReader(zipPath)
+func extractZipBytes(zipBytes []byte, dst string) error {
+	r, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
 	if err != nil {
 		return fmt.Errorf("open zip: %w", err)
 	}
-	defer r.Close()
 	if _, err := validateZipEntries(r.File); err != nil {
 		return err
 	}
 	var total int64
 	for _, f := range r.File {
-		if err := writeZipEntry(f, dst, &total); err != nil {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		clean, err := safeArchivePath(f.Name)
+		if err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-// writeZipEntry writes one validated zip entry into dst. Modes are normalised:
-// extracted files are never executable and directories are always 0755.
-func writeZipEntry(f *zip.File, dst string, total *int64) error {
-	clean, err := safeArchivePath(f.Name)
-	if err != nil {
-		return err
-	}
-	target := filepath.Join(dst, filepath.FromSlash(clean))
-	if !strings.HasPrefix(target, dst+string(filepath.Separator)) {
-		return fmt.Errorf("zip entry %q escapes workdir", f.Name)
-	}
-	if f.FileInfo().IsDir() {
-		return os.MkdirAll(target, 0o755)
-	}
-	if f.Mode()&os.ModeSymlink != 0 || !f.Mode().IsRegular() {
-		return nil // validation already rejected these; defense in depth
-	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-		return err
-	}
-	out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|os.O_EXCL, 0o644)
-	if err != nil {
-		return err
-	}
-	rc, err := f.Open()
-	if err != nil {
-		_ = out.Close()
-		_ = os.Remove(target)
-		return err
-	}
-	n, copyErr := io.Copy(out, io.LimitReader(rc, maxPackageFileBytes+1))
-	closeErr := out.Close()
-	_ = rc.Close()
-	if copyErr != nil || closeErr != nil {
-		_ = os.Remove(target)
-		if copyErr != nil {
-			return copyErr
+		target := filepath.Join(dst, filepath.FromSlash(clean))
+		if !strings.HasPrefix(target, dst+string(filepath.Separator)) {
+			return fmt.Errorf("zip entry %q escapes install dir", f.Name)
 		}
-		return closeErr
-	}
-	if n > maxPackageFileBytes {
-		_ = os.Remove(target)
-		return fmt.Errorf("package entry %q exceeds %d bytes", f.Name, maxPackageFileBytes)
-	}
-	*total += n
-	if *total > maxPackageUncompressed {
-		_ = os.Remove(target)
-		return fmt.Errorf("package expands to more than %d bytes", maxPackageUncompressed)
-	}
-	return nil
-}
-
-func touchMarker(wd string) error {
-	marker := filepath.Join(wd, packageMarkerName)
-	f, err := os.Create(marker)
-	if err != nil {
-		return fmt.Errorf("write extraction marker: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("close extraction marker: %w", err)
-	}
-	return nil
-}
-
-// RemovePackage deletes the .kspm zip AND the extracted workdir for slug. Used
-// on mod delete so a removed mod doesn't leak its package bytes. Idempotent:
-// missing files are a no-op. Errors are surfaced so the delete handler can log
-// without failing the row delete (the FK cascade already did its job).
-func RemovePackage(slug string) error {
-	wd, werr := WorkDir(slug)
-	if werr == nil {
-		_ = os.RemoveAll(wd)
-	}
-	p, perr := PackagePath(slug)
-	if perr != nil {
-		return perr
-	}
-	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
-}
-
-// PackageSHA256 returns the hex SHA-256 of the stored .kspm bytes. It streams
-// the file so a large package does not need to be held in memory twice.
-func PackageSHA256(slug string) (string, error) {
-	p, err := PackagePath(slug)
-	if err != nil {
-		return "", err
-	}
-	f, err := os.Open(p)
-	if err != nil {
-		return "", err
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
-}
-
-// SHA256Bytes returns the hex SHA-256 of b (used for in-flight uploads before
-// they are persisted).
-func SHA256Bytes(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
-
-// PackageSnapshot is the pre-upgrade state kept for one-step rollback: the
-// editable mod fields plus the previous .kspm bytes.
-type PackageSnapshot struct {
-	Name           string          `json:"name"`
-	Version        string          `json:"version"`
-	Description    string          `json:"description"`
-	Manifest       json.RawMessage `json:"manifest"`
-	Spec           json.RawMessage `json:"spec,omitempty"`
-	PackagePresent bool            `json:"package_present"`
-	PackageSHA256  string          `json:"package_sha256,omitempty"`
-	CreatedAt      string          `json:"created_at"`
-}
-
-func snapshotPaths(slug string) (jsonPath, pkgPath string, err error) {
-	s, err := safeSlug(slug)
-	if err != nil {
-		return "", "", err
-	}
-	root := packageRoot()
-	return filepath.Join(root, s+".prev.json"), filepath.Join(root, s+".prev.kspm"), nil
-}
-
-// SavePackageSnapshot persists a one-step rollback snapshot for slug. pkg may
-// be nil when the previous mod had no on-disk package (Studio/JSON installs
-// always do, but legacy rows may not).
-func SavePackageSnapshot(slug string, mod *models.Mod, pkg []byte) error {
-	if mod == nil || mod.Slug != slug {
-		return errors.New("snapshot requires the matching mod")
-	}
-	jp, pp, err := snapshotPaths(slug)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(packageRoot(), 0o755); err != nil {
-		return fmt.Errorf("create mod-packages dir: %w", err)
-	}
-	snap := PackageSnapshot{
-		Name:           mod.Name,
-		Version:        mod.Version,
-		Description:    mod.Description,
-		Manifest:       mod.Manifest,
-		Spec:           mod.Spec,
-		PackagePresent: pkg != nil,
-		PackageSHA256:  SHA256Bytes(pkg),
-		CreatedAt:      timeNowUTC(),
-	}
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		return fmt.Errorf("marshal snapshot: %w", err)
-	}
-	if err := writeFileAtomic(jp, raw, 0o644); err != nil {
-		return fmt.Errorf("write snapshot: %w", err)
-	}
-	if pkg != nil {
-		if err := writeFileAtomic(pp, pkg, 0o644); err != nil {
-			return fmt.Errorf("write snapshot package: %w", err)
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
 		}
-	} else if err := os.Remove(pp); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("clear snapshot package: %w", err)
-	}
-	return nil
-}
-
-// LoadPackageSnapshot returns the stored snapshot and package bytes. pkg is
-// nil when the snapshot recorded no package. Returns os.ErrNotExist when no
-// snapshot exists.
-func LoadPackageSnapshot(slug string) (*PackageSnapshot, []byte, error) {
-	jp, pp, err := snapshotPaths(slug)
-	if err != nil {
-		return nil, nil, err
-	}
-	raw, err := os.ReadFile(jp)
-	if err != nil {
-		return nil, nil, err
-	}
-	var snap PackageSnapshot
-	if err := json.Unmarshal(raw, &snap); err != nil {
-		return nil, nil, fmt.Errorf("parse snapshot: %w", err)
-	}
-	var pkg []byte
-	if snap.PackagePresent {
-		pkg, err = os.ReadFile(pp)
+		out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC|os.O_EXCL, 0o644)
 		if err != nil {
-			return nil, nil, fmt.Errorf("read snapshot package: %w", err)
+			return err
 		}
-		if snap.PackageSHA256 != "" && SHA256Bytes(pkg) != snap.PackageSHA256 {
-			return nil, nil, errors.New("snapshot package hash mismatch")
+		rc, err := f.Open()
+		if err != nil {
+			_ = out.Close()
+			_ = os.Remove(target)
+			return err
 		}
-	}
-	return &snap, pkg, nil
-}
-
-// RemovePackageSnapshot drops the one-step rollback snapshot.
-func RemovePackageSnapshot(slug string) error {
-	jp, pp, err := snapshotPaths(slug)
-	if err != nil {
-		return err
-	}
-	var firstErr error
-	for _, p := range []string{jp, pp} {
-		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) && firstErr == nil {
-			firstErr = err
+		n, copyErr := io.Copy(out, io.LimitReader(rc, maxPackageFileBytes+1))
+		closeErr := out.Close()
+		_ = rc.Close()
+		if copyErr != nil || closeErr != nil {
+			_ = os.Remove(target)
+			if copyErr != nil {
+				return copyErr
+			}
+			return closeErr
 		}
-	}
-	return firstErr
-}
-
-func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, mode); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
+		if n > maxPackageFileBytes {
+			_ = os.Remove(target)
+			return fmt.Errorf("package entry %q exceeds %d bytes", f.Name, maxPackageFileBytes)
+		}
+		total += n
+		if total > maxPackageUncompressed {
+			_ = os.Remove(target)
+			return fmt.Errorf("package expands to more than %d bytes", maxPackageUncompressed)
+		}
 	}
 	return nil
 }
 
-func timeNowUTC() string { return time.Now().UTC().Format(time.RFC3339) }
-
-// ReadAsset returns the bytes of a single asset file inside the extracted
-// workdir for slug, addressed by a zip-relative path (e.g. "frontend/bundle.js").
-// It guards against path traversal: the resolved path must stay inside the
-// mod's workdir. Returns os.ErrNotExist (wrapped) when the file is absent so
-// the HTTP asset handler can return a clean 404.
-func ReadAsset(slug, rel string) ([]byte, error) {
-	wd, err := WorkDir(slug)
+// ReadManifestFromZip returns the manifest.json bytes from a .kspm. Only the
+// canonical root manifest is accepted.
+func ReadManifestFromZip(zipBytes []byte) ([]byte, error) {
+	r, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open .kspm zip: %w", err)
 	}
-	// Re-clean to a relative, OS-correct leaf path and ensure it stays under wd.
-	clean := filepath.Clean(filepath.FromSlash(rel))
-	if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-		return nil, fmt.Errorf("unsafe asset path %q", rel)
+	if _, err := validateZipEntries(r.File); err != nil {
+		return nil, fmt.Errorf("invalid .kspm package: %w", err)
 	}
-	full := filepath.Join(wd, clean)
-	if !strings.HasPrefix(full, wd+string(filepath.Separator)) && full != wd {
-		return nil, fmt.Errorf("unsafe asset path %q", rel)
-	}
-	return os.ReadFile(full)
-}
-
-// extractMu serialises concurrent EnsureWorkDir calls for the same slug so two
-// parallel activations don't fight over the workdir (remove + extract racing).
-// Per-slug locks keep unrelated mods concurrent.
-var extractMu sync.Map
-
-// extractLock returns a per-slug mutex, creating it on first use.
-func extractLock(slug string) *sync.Mutex {
-	v, _ := extractMu.LoadOrStore(slug, &sync.Mutex{})
-	return v.(*sync.Mutex)
-}
-
-// EnsureWorkDirLocked is the concurrency-safe variant the engine uses: it takes
-// the per-slug lock around EnsureWorkDir so two concurrent activate() calls for
-// the same slug extract exactly once.
-func EnsureWorkDirLocked(slug string) (string, error) {
-	mu := extractLock(slug)
-	mu.Lock()
-	defer mu.Unlock()
-	return EnsureWorkDir(slug)
-}
-
-// ---------------------------------------------------------------------------
-// Package build helpers (download + synthesize-on-install for Studio/URL/JSON).
-// ---------------------------------------------------------------------------
-
-// BuildPackageZip synthesises a .kspm zip from the stored manifest + spec and
-// returns the bytes. Used in two places:
-//
-//   - The download handler when a mod has no on-disk package (a Studio / URL /
-//     JSON install that never carried a zip) so every mod is still downloadable.
-//   - The create handler for the Studio / URL / JSON paths to persist a real
-//     .kspm on disk (so subsequent downloads are byte-identical to installs and
-//     the workdir resolves consistently).
-//
-// `manifest` and `spec` are the raw JSON blobs the panel already stored; `spec`
-// may be nil/empty in which case no spec.json entry is written. `extra` carries
-// any additional entry name -> bytes (e.g. an inline backendScriptSource the
-// Studio wants shipped as backend/main.js so the v2 engine can resolve the file
-// path form too); nil maps to no extra entries.
-func BuildPackageZip(manifest, spec []byte, extra map[string][]byte) ([]byte, error) {
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	if err := addZipEntry(zw, "manifest.json", manifest); err != nil {
-		return nil, err
-	}
-	if len(bytes.TrimSpace(spec)) > 0 {
-		if err := addZipEntry(zw, "spec.json", spec); err != nil {
+	for _, f := range r.File {
+		if f.FileInfo().IsDir() || f.Name != manifestName {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
 			return nil, err
 		}
+		defer rc.Close()
+		return io.ReadAll(rc)
 	}
-	for name, data := range extra {
-		if err := addZipEntry(zw, name, data); err != nil {
+	return nil, errors.New(".kspm zip has no manifest.json at the archive root")
+}
+
+// BuildPackageZip builds a .kspm from a manifest and additional files. Used by
+// the built-in samples and tests; frontend builds its own stored zip.
+func BuildPackageZip(manifest []byte, files map[string][]byte) ([]byte, error) {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	if err := addZipEntry(zw, manifestName, manifest); err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(files))
+	for name := range files {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		clean, err := safeArchivePath(name)
+		if err != nil {
+			return nil, err
+		}
+		if err := addZipEntry(zw, clean, files[name]); err != nil {
 			return nil, err
 		}
 	}
@@ -663,26 +1203,6 @@ func BuildPackageZip(manifest, spec []byte, extra map[string][]byte) ([]byte, er
 		return nil, fmt.Errorf("close zip: %w", err)
 	}
 	return buf.Bytes(), nil
-}
-
-// PackageExtra returns the additional zip entries BuildPackageZip should embed
-// for a v2 manifest whose bundle travels inline. The `uiBundleSource` ships as
-// the mod's effective bundle path (default "frontend/bundle.js") so that a
-// download → re-upload round-trip keeps the bundle, and the asset route can
-// serve it from the extracted workdir like any file-based bundle. Returns nil
-// when the manifest has no inline source (nothing to embed). A path that isn't
-// zip-relative is refused (nil entries) — models.ValidateUIBundle already
-// rejects those at upload; this is defense in depth.
-func PackageExtra(man models.ModManifestV2) map[string][]byte {
-	src := man.UIBundleSource
-	if strings.TrimSpace(src) == "" {
-		return nil
-	}
-	clean := path.Clean(man.EffectiveUIBundlePath())
-	if path.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, "../") {
-		return nil
-	}
-	return map[string][]byte{clean: []byte(src)}
 }
 
 func addZipEntry(zw *zip.Writer, name string, data []byte) error {
@@ -696,116 +1216,82 @@ func addZipEntry(zw *zip.Writer, name string, data []byte) error {
 	return nil
 }
 
-// ReadManifestFromZip locates and returns the manifest JSON inside a .kspm zip,
-// plus an optional spec.json override. Resolution order for the manifest:
-//
-//  1. manifest.json     (canonical)
-//  2. manifest.ksmod    (legacy single-file spelling)
-//  3. any *.ksmod at the archive root
-//  4. any *.json at the archive root (last resort)
-//
-// `zipBytes` is the raw uploaded .kspm body. The returned (manifest, spec) pair
-// is fed straight to repository.ParseManifest; spec may be nil when no
-// spec.json entry is present.
-func ReadManifestFromZip(zipBytes []byte) (manifest, spec []byte, err error) {
-	r, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
-	if err != nil {
-		return nil, nil, fmt.Errorf("open .kspm zip: %w", err)
-	}
-	if _, err := validateZipEntries(r.File); err != nil {
-		return nil, nil, fmt.Errorf("invalid .kspm package: %w", err)
-	}
-	// Collect zip-root-relative candidates (no subdirs) to keep resolution
-	// deterministic: only top-level manifest/spec files qualify so a mod can't
-	// accidentally ship two manifests with different capabilities.
-	type cand struct {
-		name string
-		f    *zip.File
-	}
-	var manifestJSON, manifestKsmod, anyKsmod, anyJSON *cand
-	for _, f := range r.File {
-		if f.FileInfo().IsDir() {
-			continue
-		}
-		dir := path.Dir(f.Name)
-		if dir != "." && dir != "" && dir != "/" {
-			continue // only archive-root entries qualify
-		}
-		base := strings.ToLower(path.Base(f.Name))
-		switch {
-		case base == "manifest.json":
-			manifestJSON = &cand{base, f}
-		case base == "manifest.ksmod":
-			manifestKsmod = &cand{base, f}
-		case strings.HasSuffix(base, ".ksmod"):
-			if anyKsmod == nil {
-				anyKsmod = &cand{base, f}
-			}
-		case base != "spec.json" && strings.HasSuffix(base, ".json"):
-			// Last-resort: the first root .json that isn't spec.json (so a mod
-			// alt-named its manifest still installs). Kept lowest priority so
-			// the canonical manifest.json / .ksmod names win.
-			if anyJSON == nil {
-				anyJSON = &cand{base, f}
-			}
-		}
-	}
-
-	// Prefer manifest.json, then manifest.ksmod, then any *.ksmod, then any *.json.
-	picked := manifestJSON
-	if picked == nil {
-		picked = manifestKsmod
-	}
-	if picked == nil {
-		picked = anyKsmod
-	}
-	if picked == nil {
-		picked = anyJSON
-	}
-	if picked == nil {
-		return nil, nil, errors.New(".kspm zip has no manifest: add a manifest.json at the archive root")
-	}
-	manifest, err = readZipFileBytes(picked.f)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read %s: %w", picked.name, err)
-	}
-	// Optional spec.json override.
-	if sf := findRootEntry(r, "spec.json"); sf != nil {
-		spec, err = readZipFileBytes(sf)
-		if err != nil {
-			return nil, nil, fmt.Errorf("read spec.json: %w", err)
-		}
-	}
-	return manifest, spec, nil
+// IsZipBytes reports whether b starts with a zip local-file-header magic.
+func IsZipBytes(b []byte) bool {
+	return len(b) >= 4 && b[0] == 'P' && b[1] == 'K' && b[2] == 0x03 && b[3] == 0x04
 }
 
-// findRootEntry looks up a top-level (archive-root) file by exact name.
-func findRootEntry(r *zip.Reader, want string) *zip.File {
-	for _, f := range r.File {
-		if f.FileInfo().IsDir() {
-			continue
-		}
-		dir := path.Dir(f.Name)
-		if (dir == "." || dir == "" || dir == "/") && path.Base(f.Name) == want {
-			return f
-		}
+func SHA256Bytes(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+func writeFileAtomic(p string, data []byte, mode os.FileMode) error {
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, data, mode); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, p); err != nil {
+		_ = os.Remove(tmp)
+		return err
 	}
 	return nil
 }
 
-func readZipFileBytes(f *zip.File) ([]byte, error) {
-	rc, err := f.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer rc.Close()
-	return io.ReadAll(rc)
+func installLock(slug string) *sync.Mutex {
+	v, _ := installLocks.LoadOrStore(slug, &sync.Mutex{})
+	return v.(*sync.Mutex)
 }
 
-// IsZipBytes reports whether b starts with a zip local-file-header magic
-// (PK\x03\x04). Used by the install path so a Studio/URL/JSON install that
-// posts a bare manifest JSON can be auto-wrapped into a .kspm without the
-// caller having to know the content shape up front.
-func IsZipBytes(b []byte) bool {
-	return len(b) >= 4 && b[0] == 'P' && b[1] == 'K' && b[2] == 0x03 && b[3] == 0x04
+// EnsureWorkDirLocked is the concurrency-safe variant the engine uses.
+func EnsureWorkDirLocked(slug string) (string, error) {
+	mu := installLock(slug)
+	mu.Lock()
+	defer mu.Unlock()
+	return EnsureWorkDir(slug)
+}
+
+// copyTree copies src into dst recursively.
+func copyTree(src, dst string) error {
+	return copyTreeFiltered(src, dst, nil)
+}
+
+func copyTreeFiltered(src, dst string, skip func(rel string) bool) error {
+	return filepath.WalkDir(src, func(p string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if rel != "." && skip != nil && skip(rel) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		target := filepath.Join(dst, filepath.FromSlash(rel))
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("refusing to copy non-regular file %q", rel)
+		}
+		in, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer in.Close()
+		out, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(out, in); err != nil {
+			_ = out.Close()
+			return err
+		}
+		return out.Close()
+	})
 }
