@@ -192,6 +192,250 @@ func rejectOutsideFilesRoot(w http.ResponseWriter, r *http.Request, configJSON, 
 	return false
 }
 
+// filesPagePolicy is the server-side copy of the Files-page action policy
+// stored in instance_controls.shortcuts.files. Missing values default to
+// allow, so old snapshots keep full access.
+type filesPagePolicy struct {
+	readOnly     bool
+	allowUpload  bool
+	allowURL     bool
+	allowDownload bool
+	allowMkdir   bool
+	allowWrite   bool
+	allowRename  bool
+	allowCopy    bool
+	allowDelete  bool
+	allowChmod   bool
+	allowArchive bool
+	allowExtract bool
+	allowSearch  bool
+	blockedExt   map[string]bool
+	blockedNames map[string]bool
+	blockedScope string
+}
+
+func defaultFilesPagePolicy() filesPagePolicy {
+	return filesPagePolicy{
+		allowUpload:   true,
+		allowURL:      true,
+		allowDownload: true,
+		allowMkdir:    true,
+		allowWrite:    true,
+		allowRename:   true,
+		allowCopy:     true,
+		allowDelete:   true,
+		allowChmod:    true,
+		allowArchive:  true,
+		allowExtract:  true,
+		allowSearch:   true,
+		blockedExt:    map[string]bool{},
+		blockedNames:  map[string]bool{},
+	}
+}
+
+func filesPolicyBool(v any, def bool) bool {
+	switch t := v.(type) {
+	case bool:
+		return t
+	case string:
+		switch strings.ToLower(strings.TrimSpace(t)) {
+		case "true", "1", "yes", "on":
+			return true
+		case "false", "0", "no", "off":
+			return false
+		}
+	}
+	return def
+}
+
+func filesPolicyString(v any) string {
+	s, _ := v.(string)
+	return strings.TrimSpace(s)
+}
+
+func filesPolicySet(v any, stripDot bool) map[string]bool {
+	out := map[string]bool{}
+	add := func(s string) {
+		s = strings.TrimSpace(s)
+		if stripDot {
+			s = strings.TrimLeft(s, ".")
+		}
+		if s == "" {
+			return
+		}
+		out[strings.ToLower(s)] = true
+	}
+	switch t := v.(type) {
+	case string:
+		for _, part := range strings.FieldsFunc(t, func(r rune) bool {
+			return r == ',' || r == ';' || r == '\n' || r == '\r'
+		}) {
+			add(part)
+		}
+	case []any:
+		for _, item := range t {
+			if s, ok := item.(string); ok {
+				add(s)
+			}
+		}
+	}
+	return out
+}
+
+// instanceFilesPolicy parses shortcuts.files into the action policy. A
+// read_only master switch forces every mutating allow flag off so the
+// per-action toggles cannot re-enable a mutation.
+func instanceFilesPolicy(configJSON string) filesPagePolicy {
+	p := defaultFilesPagePolicy()
+	configJSON = strings.TrimSpace(configJSON)
+	if configJSON == "" {
+		return p
+	}
+	cfg, err := specyaml.Parse(configJSON)
+	if err != nil {
+		return p
+	}
+	ic, _ := cfg["instance_controls"].(map[string]any)
+	shortcuts, _ := ic["shortcuts"].(map[string]any)
+	files, _ := shortcuts["files"].(map[string]any)
+	if files == nil {
+		return p
+	}
+	p.readOnly = filesPolicyBool(files["read_only"], false)
+	p.allowUpload = filesPolicyBool(files["allow_upload"], true)
+	p.allowURL = filesPolicyBool(files["allow_url_upload"], true)
+	p.allowDownload = filesPolicyBool(files["allow_download"], true)
+	p.allowMkdir = filesPolicyBool(files["allow_mkdir"], true)
+	p.allowWrite = filesPolicyBool(files["allow_write"], true)
+	p.allowRename = filesPolicyBool(files["allow_rename"], true)
+	p.allowCopy = filesPolicyBool(files["allow_copy"], true)
+	p.allowDelete = filesPolicyBool(files["allow_delete"], true)
+	p.allowChmod = filesPolicyBool(files["allow_chmod"], true)
+	p.allowArchive = filesPolicyBool(files["allow_archive"], true)
+	p.allowExtract = filesPolicyBool(files["allow_extract"], true)
+	p.allowSearch = filesPolicyBool(files["allow_search"], true)
+	p.blockedExt = filesPolicySet(files["blocked_ext"], true)
+	p.blockedNames = filesPolicySet(files["blocked_names"], false)
+	p.blockedScope = normalizeFileRoot(filesPolicyString(files["blocked_scope"]))
+	if p.blockedScope == "/" {
+		p.blockedScope = ""
+	}
+	if p.readOnly {
+		p.allowUpload = false
+		p.allowURL = false
+		p.allowMkdir = false
+		p.allowWrite = false
+		p.allowRename = false
+		p.allowCopy = false
+		p.allowDelete = false
+		p.allowChmod = false
+		p.allowArchive = false
+		p.allowExtract = false
+	}
+	return p
+}
+
+func filesPolicyIsMutation(op string) bool {
+	switch op {
+	case "upload", "urlupload", "write", "mkdir", "rename", "copy",
+		"delete", "chmod", "archive", "extract":
+		return true
+	}
+	return false
+}
+
+// filesPageBlockedReason checks a target path against the blocked
+// extensions/names. The scope limits the check to one subtree; empty or "/"
+// means all locations. Mirrors filesPolicyBlockReason in the SPA.
+func filesPageBlockedReason(p filesPagePolicy, target string) string {
+	if target == "" {
+		return ""
+	}
+	if p.blockedScope != "" && !filePathUnderRoot(target, p.blockedScope) {
+		return ""
+	}
+	clean := normalizeFileRoot(target)
+	if clean == "" {
+		return ""
+	}
+	name := path.Base(clean)
+	if name == "" || name == "." || name == "/" {
+		return ""
+	}
+	if p.blockedNames[strings.ToLower(name)] {
+		return fmt.Sprintf("file name %q is blocked on this instance's Files page", name)
+	}
+	ext := ""
+	if i := strings.LastIndex(name, "."); i > 0 {
+		ext = strings.ToLower(name[i+1:])
+	}
+	if ext != "" && p.blockedExt[ext] {
+		return fmt.Sprintf("file type %q is blocked on this instance's Files page", "."+ext)
+	}
+	return ""
+}
+
+// filesPolicyRejection returns a 403 reason for an op/target pair, or "" when
+// allowed. src is the request path; dst is the rename/copy/archive
+// destination when the op has one.
+func filesPolicyRejection(configJSON, op, src, dst string) string {
+	switch op {
+	case "job", "jobcancel", "list", "stat", "read", "usage":
+		return ""
+	}
+	p := instanceFilesPolicy(configJSON)
+	allow := true
+	label := op
+	switch op {
+	case "upload":
+		allow, label = p.allowUpload, "Upload"
+	case "urlupload":
+		allow, label = p.allowUpload && p.allowURL, "Upload from URL"
+	case "download":
+		allow, label = p.allowDownload, "Download"
+	case "mkdir":
+		allow, label = p.allowMkdir, "Creating folders"
+	case "write":
+		allow, label = p.allowWrite, "Creating or editing files"
+	case "rename":
+		allow, label = p.allowRename, "Renaming or moving"
+	case "copy":
+		allow, label = p.allowCopy, "Copying"
+	case "delete":
+		allow, label = p.allowDelete, "Deleting"
+	case "chmod":
+		allow, label = p.allowChmod, "Changing permissions"
+	case "archive":
+		allow, label = p.allowArchive, "Archiving"
+	case "extract":
+		allow, label = p.allowExtract, "Extracting"
+	case "search":
+		allow, label = p.allowSearch, "Search"
+	default:
+		return ""
+	}
+	if p.readOnly && filesPolicyIsMutation(op) {
+		return "this instance's Files page is in read-only mode"
+	}
+	if !allow {
+		return label + " is disabled on this instance's Files page"
+	}
+	target := ""
+	switch op {
+	case "upload", "urlupload", "write", "mkdir":
+		target = src
+	case "rename", "copy", "archive":
+		target = dst
+		if target == "" {
+			target = src
+		}
+	}
+	if target != "" {
+		return filesPageBlockedReason(p, target)
+	}
+	return ""
+}
+
 // InstanceFilesHandler proxies ?op=… queries to the edge. Bound at
 // /api/instances/{id}/files. Read-only ops default to GET; the rest
 // require POST/DELETE — see filesHandlerMethodHint below.
