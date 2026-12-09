@@ -623,7 +623,8 @@ export function buildStudioPackage(draft: ModStudioDraft): Uint8Array {
 
 export function buildStudioPackageFile(draft: ModStudioDraft): File {
   const name = `${draft.slug.trim() || 'mod'}-${draft.version.trim() || '1.0.0'}.kspm`;
-  return new File([buildStudioPackage(draft)], name, { type: 'application/zip' });
+  const bytes = new Uint8Array(buildStudioPackage(draft));
+  return new File([bytes], name, { type: 'application/zip' });
 }
 
 // slugify produces a URL-safe slug from a freeform name, matching the
