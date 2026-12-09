@@ -54,6 +54,10 @@ export interface ControlPageConfig {
   icon_svg: string;
   // Icon tint (CSS color); empty = built-in tone.
   icon_color: string;
+  // Files-only options: directory the page opens in and whether navigation
+  // is locked to that subtree (root_lock). Other pages ignore these.
+  root: string;
+  root_lock: boolean;
   // Automation-only options (ignored by other pages).
   allow_edit: boolean;
   allow_shell: boolean;
@@ -73,6 +77,8 @@ function pageConfig(slug: string, label: string): ControlPageConfig {
     label,
     icon_svg: '',
     icon_color: '',
+    root: '',
+    root_lock: false,
     allow_edit: true,
     allow_shell: true,
     allow_power: true,
@@ -198,6 +204,37 @@ export function normalizeControlPageSlug(v: unknown): string {
   return s;
 }
 
+// normalizeControlRootPath canonicalises a configured Files root to an
+// absolute, dot-segment-free POSIX path ("mc/./world/.." → "/mc"). Empty
+// input (or plain whitespace) means "unset" and returns ''.
+export function normalizeControlRootPath(v: unknown): string {
+  if (typeof v !== 'string') return '';
+  const raw = v.trim();
+  if (!raw) return '';
+  const abs = raw.startsWith('/') ? raw : `/${raw}`;
+  const parts: string[] = [];
+  for (const part of abs.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      parts.pop();
+      continue;
+    }
+    parts.push(part);
+  }
+  return `/${parts.join('/')}`;
+}
+
+// pathWithinControlRoot reports whether `p` is the root itself or a path
+// below it. Empty/relative paths fail closed when a root is set (the edge
+// defaults an empty path to "/").
+export function pathWithinControlRoot(p: unknown, root: unknown): boolean {
+  const r = normalizeControlRootPath(root);
+  if (!r || r === '/') return true;
+  const path = normalizeControlRootPath(p);
+  if (!path) return false;
+  return path === r || path.startsWith(`${r}/`);
+}
+
 // resolveControlPage normalises one shortcuts.<key> entry; absent/garbled
 // entries fall back field-by-field so old snapshots keep working.
 function resolveControlPage(raw: unknown, fallback: ControlPageConfig): ControlPageConfig {
@@ -210,6 +247,8 @@ function resolveControlPage(raw: unknown, fallback: ControlPageConfig): ControlP
     label,
     icon_svg: typeof r.icon_svg === 'string' ? r.icon_svg : fallback.icon_svg,
     icon_color: typeof r.icon_color === 'string' ? r.icon_color.trim() : fallback.icon_color,
+    root: typeof r.root === 'string' ? normalizeControlRootPath(r.root) : fallback.root,
+    root_lock: boolOr(r.root_lock, fallback.root_lock),
     allow_edit: boolOr(r.allow_edit, fallback.allow_edit),
     allow_shell: boolOr(r.allow_shell, fallback.allow_shell),
     allow_power: boolOr(r.allow_power, fallback.allow_power),
@@ -316,6 +355,17 @@ export function controlPageIconColor(controls: InstanceControls, key: ControlPag
   return controls.shortcuts?.[key]?.icon_color || '';
 }
 
+// controlPageRoot/RootLock expose the Files-page root options. A root of '/'
+// (or an empty root) means the whole instance filesystem; root_lock is then
+// a no-op, matching the backend's lock semantics.
+export function controlPageRoot(controls: InstanceControls, key: ControlPageKey): string {
+  return normalizeControlRootPath(controls.shortcuts?.[key]?.root);
+}
+
+export function controlPageRootLock(controls: InstanceControls, key: ControlPageKey): boolean {
+  return !!controls.shortcuts?.[key]?.root_lock;
+}
+
 // controlPageKeyForSlug resolves a URL slug (canonical key OR a configured
 // page slug) to its control page key. Unknown slugs return null.
 export function controlPageKeyForSlug(
@@ -366,6 +416,8 @@ const CONTROL_PAGE_FIELDS: (keyof ControlPageConfig)[] = [
   'label',
   'icon_svg',
   'icon_color',
+  'root',
+  'root_lock',
   'allow_edit',
   'allow_shell',
   'allow_power',
