@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/example/kspanel/internal/models"
@@ -64,6 +65,39 @@ func (r *ModRepository) SetModsEnabled(enabled bool) error {
 		return nil
 	}
 	_, err = r.db.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)`, ModsEngineSettingKey, val)
+	return err
+}
+
+// ModsStorageSettingKey is the settings-KV key holding the absolute mod
+// storage root. Absent/unreadable means "use the default root".
+const ModsStorageSettingKey = "mods_storage_root"
+
+// ModsStorageRoot returns the configured absolute mod storage root, or "" when
+// nothing is configured (the engine then falls back to its default).
+func (r *ModRepository) ModsStorageRoot() string {
+	var v string
+	if err := r.db.QueryRow(`SELECT value FROM settings WHERE key = ?`, ModsStorageSettingKey).Scan(&v); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(v)
+}
+
+// SetModsStorageRoot persists the configured root. Empty removes the setting
+// so the default root applies again.
+func (r *ModRepository) SetModsStorageRoot(path string) error {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		_, err := r.db.Exec(`DELETE FROM settings WHERE key = ?`, ModsStorageSettingKey)
+		return err
+	}
+	res, err := r.db.Exec(`UPDATE settings SET value = ? WHERE key = ?`, path, ModsStorageSettingKey)
+	if err != nil {
+		return err
+	}
+	if n, e := res.RowsAffected(); e == nil && n > 0 {
+		return nil
+	}
+	_, err = r.db.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)`, ModsStorageSettingKey, path)
 	return err
 }
 
@@ -205,8 +239,8 @@ func (r *ModRepository) CreateMod(in CreateModInput) (*models.Mod, error) {
 	}
 	now := time.Now().UTC().Format("2006-01-02 15:04:05")
 
-	// Central manifest validation. Every install path (file, URL, Studio,
-	// JSON, sample and future registry installs) funnels through CreateMod, so
+	// Central manifest validation. Every install path (file, URL, Studio and
+	// sample) funnels through CreateMod, so
 	// this is the one choke point for schema, capability, dependency,
 	// compatibility and ownership-token validation. ParseManifest runs the same
 	// validator earlier with RequireIdentity=true; CreateMod re-runs it with
@@ -450,17 +484,17 @@ func (r *ModRepository) UpgradeMod(id int64, in UpgradeModInput) (*models.Mod, e
 // ModUpgradeRecord is one install/upgrade/rollback history row. From* is
 // empty/0 for the first install; package hashes are hex SHA-256 digests.
 type ModUpgradeRecord struct {
-	ID                int64  `json:"id"`
-	ModID             int64  `json:"mod_id"`
-	Slug              string `json:"slug"`
-	FromVersion       string `json:"from_version"`
-	ToVersion         string `json:"to_version"`
-	PreviousSHA256    string `json:"previous_sha256,omitempty"`
-	PackageSHA256     string `json:"package_sha256"`
-	Status            string `json:"status"`
-	Message           string `json:"message,omitempty"`
-	CreatedBy         int64  `json:"created_by"`
-	CreatedAt         string `json:"created_at"`
+	ID             int64  `json:"id"`
+	ModID          int64  `json:"mod_id"`
+	Slug           string `json:"slug"`
+	FromVersion    string `json:"from_version"`
+	ToVersion      string `json:"to_version"`
+	PreviousSHA256 string `json:"previous_sha256,omitempty"`
+	PackageSHA256  string `json:"package_sha256"`
+	Status         string `json:"status"`
+	Message        string `json:"message,omitempty"`
+	CreatedBy      int64  `json:"created_by"`
+	CreatedAt      string `json:"created_at"`
 }
 
 // RecordModHistory appends one audit row. Failure to record history must not
