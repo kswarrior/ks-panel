@@ -1,6 +1,6 @@
 # Migrations (generated)
 
-Total: 96 (must match across mysql/postgres/sqlite)
+Total: 96 IDs / 100 files (multi-file IDs: 017, 025, 027) — must match across mysql/postgres/sqlite
 
 | # | File |
 |---|---|

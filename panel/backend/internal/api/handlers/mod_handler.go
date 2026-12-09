@@ -666,9 +666,9 @@ func fetchManifestFromURL(ctx context.Context, raw string) ([]byte, error) {
 			fmt.Sprintf("origin returned HTTP %d for %s", resp.StatusCode, u.String()),
 		}
 	}
-	// The response must be a .kspm archive. We still accept the common zip
-	// content types plus octet-stream (many file hosts mislabel downloads);
-	// the IsZipBytes sniff and ReadManifestFromZip validation decide.
+	// Shared by mod (.kspm), application/stack/instance-page (JSON manifest)
+	// URL installs, so accept text-ish and zip content types; each caller
+	// validates the bytes (IsZipBytes/ReadManifestFromZip or ParseManifest).
 	ct := resp.Header.Get("Content-Type")
 	if ct != "" && !strings.HasPrefix(ct, "application/json") &&
 		!strings.HasPrefix(ct, "text/") && !strings.HasPrefix(ct, "application/octet-stream") &&
@@ -685,7 +685,7 @@ func fetchManifestFromURL(ctx context.Context, raw string) ([]byte, error) {
 	if len(body) > modURLFetchMaxBytes {
 		return nil, &allowedURLError{
 			http.StatusRequestEntityTooLarge,
-			fmt.Sprintf("manifest exceeded %d bytes", modURLFetchMaxBytes),
+			fmt.Sprintf("response body exceeded %d bytes", modURLFetchMaxBytes),
 		}
 	}
 	return body, nil
