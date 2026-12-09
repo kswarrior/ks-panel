@@ -97,7 +97,7 @@ const CapDot: React.FC<{ capability: string }> = ({ capability }) => {
 // Custom (manifest-declared) permission rows carry capability
 // "<slug>:<key>"; resolve the manifest's declared description so the approval
 // modal explains what the key is for instead of the generic fallback.
-// Returns undefined for host capabilities and v1 manifests.
+// Returns undefined for host capabilities.
 const declaredPermissionDescription = (m: Mod | null, code: string): string | undefined => {
   const list = m?.manifest?.permissionsDeclared;
   if (!Array.isArray(list)) return undefined;
@@ -549,9 +549,9 @@ const Mods: React.FC = () => {
     finally { setDeletingId(null); }
   };
 
-  // Download the mod's .kspm package zip. The server streams the on-disk bundle
-  // (or synthesises one from manifest+spec for Studio/URL/JSON mods); we hand the
-  // blob to a transient <a download> so the browser saves it as <slug>.kspm.
+  // Download the mod's .kspm package zip. The server packages the installed
+  // folder on disk (minus `.data/`); we hand the blob to a transient
+  // <a download> so the browser saves it as <slug>.kspm.
   const downloadPkg = async (m: Mod) => {
     try {
       const blob = await downloadMod(m.id);

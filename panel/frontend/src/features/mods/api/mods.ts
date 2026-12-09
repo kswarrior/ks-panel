@@ -118,9 +118,8 @@ export async function upgradeModPackage(
 }
 
 // Download a mod's .kspm package zip. Returns the blob so the SPA can trigger a
-// browser save-as with the mod's slug as the filename. Mods installed from a
-// zip serve the original bytes; Studio/URL/JSON mods are synthesised server-side
-// from their manifest + spec so every mod is downloadable.
+// browser save-as with the mod's slug as the filename. The server packages the
+// installed folder on disk, excluding `.data/` and internal system files.
 export async function downloadMod(id: number): Promise<Blob> {
   const res = await client.get<Blob>(`/api/mods/${id}/download`, {
     responseType: 'blob',
@@ -218,7 +217,7 @@ export async function updateModSettings(
 }
 
 // ---------------------------------------------------------------------------
-// Mod Engine v2 slot registry.
+// Mod slot registry.
 // ---------------------------------------------------------------------------
 
 // Fetch the union of every active mod's declared UI slots plus the runtime

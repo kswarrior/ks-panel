@@ -603,7 +603,7 @@ const ModDetail: React.FC = () => {
         </div>
       )}
 
-      <input ref={upgradeRef} type="file" accept=".kspm,.zip,application/zip" className="hidden" onChange={handleUpgradeFile} />
+      <input ref={upgradeRef} type="file" accept=".kspm,application/zip" className="hidden" onChange={handleUpgradeFile} />
 
       <div className="flex gap-2">
         <button onClick={() => navigate('/mods/studio')} className="px-4 py-2 text-sm rounded-lg bg-white text-black hover:bg-gray-200">Edit in Studio</button>
