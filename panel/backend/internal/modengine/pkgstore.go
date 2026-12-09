@@ -959,7 +959,6 @@ func RelocateStorage(repo interface {
 			return 0, err
 		}
 		defer os.RemoveAll(staged)
-		hashes := make(map[string]string, len(slugs))
 		for _, slug := range slugs {
 			src, err := ModDir(slug)
 			if err != nil {
@@ -980,8 +979,45 @@ func RelocateStorage(repo interface {
 			if oldHash != newHash {
 				return copied, fmt.Errorf("copy verification failed for %s", slug)
 			}
-			hashes[slug] = oldHash
 		}
+
+		// Snapshots are part of the mod store too: a pre-upgrade rollback must
+		// survive a storage-root relocation. Stage them separately so the same
+		// copy+verify barrier protects both trees.
+		snapSrc := filepath.Join(oldRoot, systemDirName, snapshotDirName)
+		snapStaged := filepath.Join(staged, "snapshots")
+		var snapSlugs []string
+		if st, serr := os.Stat(snapSrc); serr == nil && st.IsDir() {
+			if err := copyTree(snapSrc, snapStaged); err != nil {
+				return copied, fmt.Errorf("copy snapshots: %w", err)
+			}
+			oldHash, err := treeSHA256(snapSrc)
+			if err != nil {
+				return copied, err
+			}
+			newHash, err := treeSHA256(snapStaged)
+			if err != nil {
+				return copied, err
+			}
+			if oldHash != newHash {
+				return copied, fmt.Errorf("snapshot copy verification failed")
+			}
+			entries, err := os.ReadDir(snapStaged)
+			if err != nil {
+				return copied, err
+			}
+			for _, e := range entries {
+				if !e.IsDir() {
+					continue
+				}
+				dst := filepath.Join(newRoot, systemDirName, snapshotDirName, e.Name())
+				if _, err := os.Stat(dst); err == nil {
+					return copied, fmt.Errorf("destination snapshot already exists: %s", dst)
+				}
+				snapSlugs = append(snapSlugs, e.Name())
+			}
+		}
+
 		for _, slug := range slugs {
 			dst := filepath.Join(newRoot, slug)
 			if _, err := os.Stat(dst); err == nil {
@@ -992,7 +1028,17 @@ func RelocateStorage(repo interface {
 			}
 			copied++
 		}
-		_ = hashes
+		if len(snapSlugs) > 0 {
+			dstRoot := filepath.Join(newRoot, systemDirName, snapshotDirName)
+			if err := os.MkdirAll(dstRoot, 0o755); err != nil {
+				return copied, fmt.Errorf("create snapshot root: %w", err)
+			}
+			for _, slug := range snapSlugs {
+				if err := os.Rename(filepath.Join(snapStaged, slug), filepath.Join(dstRoot, slug)); err != nil {
+					return copied, fmt.Errorf("move snapshots for %s: %w", slug, err)
+				}
+			}
+		}
 	}
 	if err := SetStorageRoot(newRoot); err != nil {
 		return copied, err
