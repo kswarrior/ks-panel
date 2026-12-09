@@ -1,384 +1,1143 @@
-# Mod Engine Plan — items 6-11 + structural gaps
+# KS Panel — Complete Mod System Architecture Redesign
+## Unified `.kspm` ZIP Packages + Folder-Based Disk Storage
 
-Execution plan for the remaining KS Panel Mod Engine work. Written to be executed one item at a
-time in a fresh chat ("read `plan/mod.md`, execute M6", etc.), following the same loop used for
-items 1-5 (see Baseline below). Check the box and update the status table as each item lands.
+You are working on my existing **KS Panel** repository.
 
-Rules for every item (from the repo: read `loop.md` + `map.md` first, scope discipline):
+I want you to completely redesign and finalize the existing Mod system around a single package format: **`.kspm`**.
 
-- Panel backend: `cd panel/backend && go build ./... && go build -tags modengine_goja ./... && go test ./... && go test -tags modengine_goja ./...`
-- Frontend: `cd panel/frontend && npm run typecheck && npm run lint && npm run build`
-- Edge untouched unless stated; if touched: `cd edge/backend && go build ./... && go test ./...`
-- `gofmt`-clean the files you touch (the repo has pre-existing drift elsewhere — do not reformat
-  unrelated regions). Frontend typecheck runs `tsc --noEmit`.
-- New DB migrations: next free number is **083** (081 mod_settings and 082 remove-seeded-applications are shipped); add the same migration to
-  `internal/db/migrations/{mysql,postgres,sqlite}/`. Never edit a shipped migration.
-- Never hand-edit generated output (`release/`, `internal/ui/`, `pagelib/library/`, `themelib/library/`).
-- Update docs in the same item: `docs/vs/mod.md` row(s) that claim the gap, `internal/aiskills/mods.md`
-  (respect the ks-panel-aiskills skill: ~3.2KB cap, Topics/index/enum sync, `TestAIDocsCoverage`),
-  and `docs/THREAT_MODEL.md:121` area when the item adds a new trust surface.
-- Final gate per item: `bash rebuild.sh` (slow — garble + frontend obfuscation; expect the
-  `.build.lock` guard, don't delete a live lock).
+This is a pre-release project. KS Panel has not been publicly released yet, so do not build a compatibility system for old Mod formats or introduce staged implementation generations.
 
-## Baseline — items 1-5 DONE (do not redo)
+This is one complete implementation. Do not divide it into V1, V2, V3, phases, editions, or separate future implementations.
 
-1. Stock builds ship the Goja sandbox: `rebuild.sh` sets `GO_BUILD_TAGS="${GO_BUILD_TAGS:-modengine_goja}"` (`rebuild.sh:356-357|391`).
-2. JS API expanded + per-call enforcement: `modengine/hostops.go` (`HostOps`, `hostEnv`, `ValidateModSQL`),
-   `modengine/sandbox.go` bindings (`ks.db.query/exec`, `ks.files.list/read/write`, `ks.exec`,
-   `ks.container.action`, `ks.vm.action`, `ks.console.send`, `ks.permissions.has/list`, `ks.capabilities.list`,
-   `ks.events.on/off`, `ks.storage.*`, `ks.log`, `ks.slug`), `api/handlers/mod_hostops.go` (edge + DB bridge,
-   SQL re-validation, 1000-row cap), `engine.go` `SetHostOps/RefreshHostEnv`.
-3. Custom permissions persisted + grant-gated (`repository/mod_repo.go` CreateMod seeds
-   `access_level='custom', granted=0`; `validateDeclaredPermissions`; grant UI shows declared descriptions).
-4. Wider events: `api/handlers/mod_events.go` (`modEmitPre`/`modEmitPost`) + sites in
-   `files_handler.go`, `instance_backup_handler.go`, `terminal_handler.go` (observed pumps),
-   `instance_handler.go` (ActionStdin/InstallStdin/deploy/reinstall), `auth_handler.go`, `cli/launch.go`
-   (install sweep). Event catalogue in `mod_events.go` header.
-5. `bash rebuild.sh` green at v1.0.262 (garble + `modengine_goja`, checksums + security stage PASSED).
-
-| # | Item | Status |
-|---|------|--------|
-| M6 | Mount UI slots + bundle loader + slot catalog + Studio frontend tab | ☑ done (v1.0.266) |
-| M7 | Mod-to-mod dependencies (`requires{}`, topo load) | ☑ done |
-| M8 | Typed settings + encrypted secrets (migration 081) | ☑ done (v1.0.268) |
-| M9 | Scoped mod DB tables/migrations (governed) | ☐ pending (assess) |
-| M10 | Dev tooling (scaffold CLI, test harness, docs, optional hot reload) | ☐ pending |
-| M11 | Vendored JS deps in `.kspm` (require loader) | ☐ pending |
-| M12 | Background/scheduled work (timers) | ☑ done (manifest cron schedules) |
-| M13 | Panel endpoint registration (mod HTTP routes) | ☐ pending |
-| M14 | Custom/inter-mod events (+ optional shared KV) | ☐ pending (stretch) |
-| M15 | Admin screens + sidebar nav (slot-based) | ☑ done (v1.0.267) |
-
-Excluded by decision (recorded in `docs/vs/mod.md`): marketplace/repo, signing/review, update path.
-Excluded by design: full-trust powers (core patching, PHP, unrestricted DB, free UI replacement).
-
-> Status note (2026-10-26): the master roadmap in `mod.md` supersedes this plan's
-> status column where they disagree. M6/M7/M8/M12/M15 are shipped; M9-M11 and M13-M14 remain.
-> The next free migration is 083.
+Your responsibility is to inspect the existing codebase, redesign the architecture, implement all backend and frontend changes, remove the obsolete implementation, and verify that the complete system works.
 
 ---
 
-## M6 — Mount UI slots + bundle loader + slot catalog
+# 1. Core Concept
 
-Gap: registry + `<Slot>` exist but no host page mounts one, and there is no bundle loader — mods
-cannot render any UI in the shipped panel (`docs/vs/mod.md` §8 honest minus). The Studio has no way
-to author or ship a frontend bundle either: Studio/sample/JSON mods carry manifest+spec only (no
-package zip), so a zip-relative `uiBundle` has nowhere to live.
+The KS Panel Mod system must work with ZIP-based `.kspm` packages.
 
-Current facts (verified):
+A Mod is a complete package containing its own files and directory structure.
 
-- Backend `SlotsHandler` (`api/handlers/mod_handler.go:1081` → `/api/mods/v1/slots`) returns
-  `{mode, enabled, slots: []RegisteredSlot}`; `RegisteredSlot` (`modengine/engine.go:86`) =
-  `{mod, mod_id, name, component, props}` — no bundle URL today.
-- Assets: `ModAssetHandler` (`mod_handler.go:1324`, route `server.go:800`) serves
-  `/api/mods/v1/assets/{slug}/*` from the extracted workdir (`modengine/pkgstore.go`,
-  `EnsureWorkDirLocked`/`ReadAsset`, traversal-guarded). `pkgstore.go` header already promises the
-  frontend bundle ("referenced by slots[].component").
-- Frontend: `shared/components/ui/Slot.tsx` owns `window.KS.registerComponent` + `<Slot name context
-  fallback>` with per-component ErrorBoundary, fetches slots once, but the loader is a stub
-  ("relies on the bundle being pre-loaded… future /api/mods/:id/bundle endpoint").
-- `<Slot` is used nowhere outside `Slot.tsx` — zero host mounts. Types: `shared/types/mod.ts`
-  (`KSPluginComponent`, `SlotRegistryResponse`); Studio documents `instance.detail.tabs`
-  (`ModStudio.tsx:789|814`).
-- Samples: `api/handlers/mod_samples.go` (Event Logger, Destroy Guard, Permission Probe, Hello Slot).
+A Mod package can contain:
 
-Design:
+- A configuration/manifest file.
+- An icon.
+- Images (`.png`, `.jpg`, `.webp`, `.svg`, etc.).
+- Videos (`.mp4`, `.webm`, etc.).
+- JavaScript source files.
+- Frontend code.
+- Backend code.
+- CSS and stylesheets.
+- JSON configuration files.
+- Documentation (`.md`, `.txt`).
+- Fonts.
+- Additional assets.
+- Other required files.
 
-1. **Slot catalog** — canonical names + context schema, owned in one place:
-   `instance.detail.tabs`, `instance.detail.sidebar`, `instance.card.actions`, `dashboard.cards`,
-   `dashboard.sidebar`, `settings.general.below`, `admin.mods.detail.after`. Document in
-   `models/mod.go` (`SlotDefinition` comment), `shared/types/mod.ts`, and `aiskills/mods.md`.
-2. **Manifest**: add top-level `uiBundle string` (zip-relative, default `frontend/bundle.js`) and
-   `uiBundleSource string` (inline JS, wins over the file — mirrors `backendScriptSource` so
-   Studio/sample/JSON installs stay self-contained) to `ModManifestV2` (`models/mod.go:191`);
-   validate `uiBundle` stays zip-relative at upload, cap the inline source (1 MiB).
-3. **Backend bundle URL**: extend `RegisteredSlot` with `BundleURL` (derived:
-   `/api/mods/v1/assets/<slug>/<uiBundle>?v=<mod version|mtime>`) — no new route needed; the
-   existing asset handler streams it. Register it when the workdir file exists OR `uiBundleSource`
-   is present; the asset handler serves the inline source at the `uiBundle` path as a fallback, and
-   `BuildPackageZip` embeds it as `frontend/bundle.js` so download/reinstall round-trips.
-4. **Frontend loader** (`Slot.tsx`): after `fetchSlots()`, inject one `<script type="module">`
-   per distinct `BundleURL` (idempotent by URL; remove on deactivate + `refreshSlots()`), then
-   re-render. Failures log to console only (Error Isolation client-side).
-5. **Mod-side contract**: bundles are IIFE/ESM built with `react`/`react-dom` mapped to globals —
-   host exposes `window.React`, `window.ReactDOM`, `window.ReactJSXRuntime` (import in `App.tsx`
-   or `main.tsx` and assign once). Bundle calls `window.KS.registerComponent(slot, name, Comp)`
-   matching the manifest `slots[].component`. Document this exact recipe (+ an esbuild one-liner)
-   in `aiskills/mods.md`.
-6. **Host mounts** — add real `<Slot>` calls (memoized context): instance detail page tab strip
-   (`InstanceDetail.tsx`), instance card action row (`Instances.tsx` / card component),
-   dashboard cards + sidebar (`App.tsx`/shell layout). 4-5 mounts is enough for v1; leave the rest
-   of the catalog declared-but-empty.
-7. **Studio frontend tab** (`ModStudio.tsx`, mirror the Backend tab): new "Frontend bundle" tab with
-   a JS editor writing `uiBundleSource` (react-globals contract note + `window.KS.registerComponent`
-   starter template), wired into the manifest draft + Raw JSON round-trip like every other tab;
-   `.kspm` uploads keep using the file-based `uiBundle`.
-8. **Samples**: extend the Hello Slot sample with an inline `uiBundleSource` (now possible without a
-   package file); keep a `mod_samples/hello-slot/` dev example + docs for the file-based path.
+Think of the organization of a Minecraft Bedrock `.mcpack` package: one archive contains the manifest, icon, configuration, assets, and other files needed by the package.
 
-Tests / verify:
+KS Panel must use the same general packaging concept, adapted for panel Mods.
 
-- Go: unit tests for bundle URL derivation (registered for file AND inline source; version busting
-  stable), asset fallback (inline source served at the `uiBundle` path when no file is on disk),
-  and `BuildPackageZip` embedding the inline bundle; existing slots handler test updated for the
-  new field.
-- Frontend: typecheck/lint/build; jsdom-free — assert loader idempotency via a small vitest if the
-  repo has one (check `panel/frontend` for vitest config first; if none, skip and verify by
-  typecheck + manual Playwright smoke: activate Hello Slot, expect mount, deactivate, expect gone;
-  author a Studio mod with frontend source, expect the same).
-- Update `docs/vs/mod.md` §8 (wired mounts + loader = no longer "cannot render") and §12 case 8
-  score.
-- `bash rebuild.sh`.
+**Important distinction:**
 
-## M7 — Mod-to-mod dependencies (`requires{}`)
+- `.kspm` = installable and downloadable ZIP package.
+- Installed Mod = extracted directory on the panel host.
+- Each Mod has its own directory.
+- The directory contains the Mod's actual files.
+- The panel must read and serve the Mod's files directly from disk.
 
-Gap: only `engine_version` — no dependency graph, version constraints, or load order
-(`docs/vs/mod.md` §1 Version axis / §3 Compat graph).
+Do not use a database as the main storage location for Mod files.
 
-Design:
-
-1. **Manifest**: `requires: {"<slug>": "<constraint>"}` on `ModManifestV2`. Constraints (minimal,
-   no semver dep — none in `go.mod`): `*`, exact `x.y.z`, `>=x.y.z`, `^x.y.z` (major-locked
-   minimum). Implement a tiny parser in `models` (new file `models/modver.go`) with table tests;
-   reject malformed constraints at upload with a 400.
-2. **Upload validation** (`repository/mod_repo.go` CreateMod/update path): max 16 deps, no
-   self-dep, slug regex reuse, constraint parse check.
-3. **Boot/activation order**: `modengine/engine.go` `Boot` collects active mods, topologically
-   sorts by `requires` (deterministic tiebreak by slug). Cycle → every participant marked
-   `blocked_by: "cycle"` in diagnostics, none started. Missing dep or version mismatch → dependent
-   marked `blocked_by` with the reason, dependents-of-dependents cascade.
-4. **Activation endpoint** (`ActivateModHandler`, `mod_handler.go:911`): refuse 409 with the list
-   of unsatisfied deps before flipping the row; `DeactivateModHandler` (`:1004`) refuses 409 when
-   active dependents exist (explicit, no cascade).
-5. **Diagnostics**: `ModRuntimeStatus` gains `requires` + `blocked_by` so the Mods page/Studio can
-   show it; frontend type update in `shared/types/mod.ts` + minimal rendering in the status table.
-6. Docs: `docs/vs/mod.md` Version axis + Compat graph rows (move from "none (honest minus)" to the
-   implemented set, keep what is still missing), `aiskills/mods.md`.
-
-Tests: constraint table test; topo order (chain + diamond + cycle); activation refusal (missing,
-version mismatch, cycle); deactivation refusal with dependents; engine boot with one broken dep
-keeps the rest running.
-
-## M8 — Typed settings + encrypted secrets
-
-Gap: mod state is a spec blob + per-slug KV; no typed schema, no scopes, no encrypted tier, no
-settings UI (`docs/vs/mod.md` §7 Settings).
-
-Design:
-
-1. **Manifest**: `settings: [{key, label, type: text|password|number|toggle|select, options[]?,
-   default?, description?}]`. Keys `[a-z0-9_]{1,64}`, max 32 settings. `password` = secret
-   (secretbox-encrypted at rest, never returned by the API). Scope v1: global per mod; per-instance,
-   per-user and per-server scopes are a stretch (note them, don't build).
-2. **Migration 081** (`081_mod_settings.sql` ×3 dialects): `mod_settings(mod_slug TEXT, key TEXT,
-   value TEXT, is_secret INTEGER NOT NULL DEFAULT 0, updated_at ...)` + unique `(mod_slug, key)`.
-   Follow the existing `instance_secrets` pattern (`internal/secretbox` `Seal`/`Open`/`MaskValue`,
-   key handling in `secretbox`).
-3. **Repository**: `mod_settings_repo.go` — Get/List/Set (encrypt when secret), Delete; never
-   return secret plaintext to callers outside the engine (a `Reveal` used only by the sandbox
-   binding).
-4. **API**: `GET /api/mods/{id}/settings` (masked: `{value}` or `{is_set: true}`), `PUT
-   /api/mods/{id}/settings` (validated against the declared schema; MODS_EDIT gate; audit row).
-   Wire in `server.go` mods group (~578-609) + `mod_handler.go`.
-5. **Sandbox bindings**: `ks.settings.get(key)` (returns granted value incl. secrets — that is the
-   point), `ks.settings.set(key, value)` (typed/validated; write access should require the mod to
-   be active, always allowed for its own namespace). Register in `sandbox.go` + document in
-   `aiskills/mods.md`.
-6. **Frontend**: typed settings form in the mods detail panel (or Studio tab preview): renders
-   from the manifest schema, secrets show masked/set, save → PUT. `Mods.tsx` + `api/mods.ts` +
-   `shared/types/mod.ts`.
-7. Docs: `docs/vs/mod.md` §7 Settings row; `docs/THREAT_MODEL.md` (new secret tier); aiskills.
-
-Tests: repo round-trip; ciphertext ≠ plaintext in DB; API masking (secret never returned);
-schema validation (unknown key, bad type, select option not in list); binding tests (typed value,
-secret reveal inside the VM); `go test` both tags.
-
-## M9 — Scoped mod DB tables (governed) — assess first
-
-Gap: mods cannot own schema — only KV + gated queries (`docs/vs/mod.md` §7 Data access).
-
-Decision gate (first step of the item): if the change below cannot be bounded to ~a day of work
-with all three dialects, ship the **v1 registry-only** variant and mark the rest as future:
-
-- v1 registry-only: manifest may declare `tables` but activation rejects with "runtime tables not
-  supported yet" + a clear doc note (no half-schemas in the DB).
-
-Governed design (if built):
-
-1. Manifest `tables: [{name, columns: [{name, type: text|int|bool|timestamp|json}]}]`, names
-   forced to `mod_<slug>_<name>` (server-side prefix, regex validated), max 8 tables / 24 columns.
-2. Panel-run DDL at activation (idempotent `CREATE TABLE IF NOT EXISTS`), dialect-aware type map
-   (sqlite/mysql/postgres), executed only through a new repository (`mod_tables_repo.go`) — handler
-   layer stays SQL-free. Registry table `mod_tables(mod_slug, table_name, schema_version,
-   created_at)` via migration (082 if 081 = settings), so the admin can list/drop.
-3. Additive `ALTER TABLE … ADD COLUMN` only for new optional columns (no drops/renames/type
-   changes in v1).
-4. Drop: explicit admin action only (delete mod keeps tables; document).
-5. Access remains through `ks.db` (existing SQL guard); table-name allowlist check for the
-   `mod_<slug>_` prefix in `ValidateModSQL`/hostops so a mod cannot write another mod's tables.
-6. THREAT_MODEL + docs/vs/mod.md §7 update; tests for DDL generation per dialect (unit), prefix
-   enforcement, activation idempotency.
-
-## M10 — Developer tooling
-
-Gap: no scaffold, no hot reload, no mod test harness, thin docs (`docs/vs/mod.md` §10).
-
-1. **Scaffold CLI** (`internal/cli/`, cobra pattern from `root.go:50-58`):
-   - `kspanel mod init <dir>` — writes a starter `manifest.json` (v2, one hook, one slot, sample
-     `settings`), `backend/main.js`, `frontend/bundle.js` stub, README; prints next steps.
-   - `kspanel mod pack <dir> [-o out.kspm]` — validates the manifest (reuse
-     `repository.ParseManifest` + v2 validator) and zips the directory with the same zip-slip
-     rules the upload path uses (reuse `modengine/pkgstore.go` helpers if exported, else extract a
-     shared writer).
-2. **Mod test harness**: new package `modengine/modtest` — exported `Harness` wrapping the tagged
-   runtime with `FakeOps` (promote the fake from `hostbindings_test.go`), helpers to seed grants,
-   emit events, capture `ks.log`, inspect `ks.storage` + settings. Document in
-   `aiskills/mods.md`; add one example test under `modengine/modtest/example_test.go`.
-3. **Docs**: expand `internal/aiskills/mods.md` to a complete authoring guide (manifest fields,
-   binding reference incl. new settings/timers, event catalogue pointer to `mod_events.go`,
-   build-a-bundle recipe, pack/publish, testing). Keep the size cap + Topics sync; run
-   `TestAIDocsCoverage`.
-4. **Hot reload (stretch)**: `KSPANEL_MOD_DEV=1` watches `mod-work/<slug>` (fsnotify-free: poll
-   mtime every 2s) and re-activates changed active mods; log-only otherwise. Skip if time-boxed.
-
-Verify: run `kspanel mod init` + `mod pack` in a temp dir and validate the produced `.kspm` via the
-existing upload validation; harness example test passes; aiskills tests pass.
-
-## M11 — Vendored JS deps in `.kspm`
-
-Gap: single-script mods, no module loader (`docs/vs/mod.md` §4 honest minus "no vendored JS deps" —
-add the row when done; §7 Data/§10).
-
-Design:
-
-1. **Loader in the sandbox** (`sandbox.go`, goja): `require(rel)` resolving against the mod workdir
-   (CommonJS subset: `module.exports`, `exports`, cache per activation, `.js` + `.json`), paths
-   must resolve inside the workdir (reuse `pkgstore.ReadAsset` semantics / `filepath.Clean` +
-   prefix check). Top-level script gets a `require` global only when the workdir exists.
-2. Missing/unreadable module → JS exception with the resolved path (redacted), mod marked broken
-   per the existing Error Isolation contract.
-3. `runtime_noop`: `require` unavailable (documented), same as today's script behavior.
-4. Packaging: `kspanel mod pack` (M10) already ships `vendor/**` as-is — document the recipe
-   (esbuild `--bundle --format=cjs` into `vendor/`, then `require("./vendor/x.js")`).
-5. Optional: `require("react")`-style bare names are NOT supported — document explicitly.
-
-Tests: resolves relative module + JSON; cache (module body runs once); traversal (`../`) denied;
-missing file throws; nested require; harness example.
-
-## M12 — Background / scheduled work (timers)
-
-Gap: hooks are 5s-capped, no timer/cron/worker API — mods cannot poll or run periodic work.
-
-Design (v1 in-memory, per activation):
-
-1. Bindings: `ks.timers.setTimeout(fn, ms)`, `ks.timers.setInterval(fn, ms)`,
-   `ks.timers.clear(id)` — handles are ints. Limits: min 250ms interval, max 64 live timers per
-   mod, callback runs with the same interrupt budget as hooks (reuse `sandbox.go`'s
-   interruptVM/watchdog helpers) and panic recovery (a throwing tick logs to the diagnostics ring
-   and keeps the schedule).
-2. Lifecycle: all timers die with the runtime (`Stop`) and on deactivate/engine disable — never
-   persisted, script re-registers on activation (document). No `pre:` semantics; a tick is just a
-   VM call.
-3. Isolation: ticks run on the runtime's single goroutine queue (serialize with hooks) so a slow
-   tick cannot re-enter the VM concurrently; queued-tick cap drops + logs.
-4. `runtime_noop` no-op + diagnostic note.
-5. Consider (stretch): `ks.schedule.daily("HH:MM", fn)` — skip unless trivially built on the same
-   queue.
-
-Tests: fake-clock harness (inject `now`/ticker), interval fires, clear works, stop cancels,
-throwing tick keeps running, cap enforcement, no concurrent VM entry (race test `-race`).
-
-## M13 — Panel endpoint registration (mod HTTP routes)
-
-Gap: mods cannot add HTTP endpoints; they only observe events (Laravel/service-provider panels can).
-
-Design:
-
-1. **Host route** in `server.go` (mods group, ~578-609): `r.Route("/api/mods/v1/ext/{slug}", ...)`
-   with a wildcard handler, gated like assets (`ACCESS_ADMIN_PANEL`) — panel-session routes only in
-   v1. External webhooks (token-auth, unauthenticated path) are a stretch and must mint a per-mod
-   secret at activation via `secretbox` — do not build in v1.
-2. **Bindings**: `ks.routes.on(method, path, fn)` at activate (path limited to the mod's namespace,
-   no `..`, max 32 routes), `ks.routes.off(...)` optional. Handler signature:
-   `fn(req) -> {status, headers?, body}` with `req = {method, path, query, headers (allowlist),
-   body}` (body cap 1 MiB, response cap 1 MiB, JSON content type default).
-3. **Dispatch**: `modengine` gains `HandleExtRequest(slug, method, path, query, headers, body)
-   (status, headers, body, err)` → route to the active runtime's registered JS fn with the hook
-   timeout; unknown slug/route → 404; engine disabled → 503. Engine never touches `http.ResponseWriter`
-   (panel handler owns the HTTP layer, same split as today).
-4. Limits: per-slug inflight cap + simple token-bucket (shared with hooks is fine) to keep one mod
-   from pinning the panel.
-5. Docs: aiskills + THREAT_MODEL (new request surface: authenticated admin endpoints only, no
-   public exposure in v1).
-
-Tests: handler dispatch deny/allow matrix (no capability, no route, engine off), req/resp mapping,
-body cap, timeout, routing to the owning slug only.
-
-## M14 — Custom / inter-mod events + shared KV (stretch)
-
-Gap: `ks.events` only subscribes to host events; no emit, and `ks.storage` is per-slug isolated, so
-mods cannot talk to each other.
-
-Design:
-
-1. `ks.events.emit(name, payload)` → bus event `mod:<slug>:<name>` dispatched post-style (async,
-   no veto). Payload JSON cap 64 KiB; `name` `[a-z0-9_.-]{1,64}`.
-2. Cross-mod subscription already works (`ks.events.on("mod:a:hello", fn)`) — document; add
-   self-emit loop protection (max dispatch depth 8 per emit chain; drop + log beyond).
-3. Manifest optional `emits: ["name", …]` for discoverability (Studio badge + docs); not enforced.
-4. Shared KV (optional, only if M14 is picked up): `ks.storage.shared(ns)` requires the namespace
-   declared identically in both manifests + a `storage.shared` capability grant; implement as
-   `mod_storage` rows with `mod_slug = "@shared:" + ns`. Skip if not explicitly requested.
-
-Tests: emit → other mod receives (harness), cap enforcement, loop protection, self-emit allowed but
-bounded.
-
-## M15 — Admin screens + sidebar nav (slot-based)
-
-Gap: mods can only inject components into fixed additive host slots (M6); they cannot ship a
-full-screen admin page with its own route + nav entry the way Ptero v2 `ui.screens` and Pelican
-Filament pages can (`docs/vs/mod.md` §8). Depends on M6 (bundle loader + `<Slot>` mounts).
-
-Design:
-
-1. **Slot catalog** (extends the M6 catalog): `mod.screen` — full-screen content area, context
-   `{slug, path}`, declared props `{title, icon?, nav?: bool, order?}`. The mod's `uiBundle` (M6)
-   registers the component as usual.
-2. **Frontend route**: add `/mods/view/:slug/*` in `src/app/router.tsx` (SPA-side only; no new
-   backend route). It renders `<Slot name="mod.screen" mod={slug} context={{slug, path}} …/>`, so a
-   deep link and a sidebar entry land on the same screen.
-3. **Slot mod filter**: extend `<Slot>` (`shared/components/ui/Slot.tsx`) with an optional
-   `mod?: string` prop that mounts only registrations owned by that slug; `undefined` keeps today's
-   name-only behaviour. Needed so two screen mods don't render into each other's route.
-4. **Sidebar nav**: `shared/components/layout/Sidebar.tsx` builds a "Mods" section from the cached
-   slots registry (the M6 fetch): every active `mod.screen` slot with `nav !== false` becomes one
-   entry (label = props.title, icon = props.icon fallback, order = props.order). No new endpoint —
-   `refreshSlots()` after activate/deactivate adds/removes entries.
-5. **Gate**: the route renders (and the nav shows) only for admin-panel sessions, matching the
-   `ACCESS_ADMIN_PANEL` gate the slots API already enforces. No per-mod MODS_* scoping in v1 — the
-   admin's activation decision is the gate.
-6. **Studio + docs**: `mod.screen` preset in the Slots editor + props hint; aiskills/mods.md recipe
-   (declare slot + nav props → bundle registers the component).
-7. **Sample**: optional `hello-screen` builtin sample (or extend Hello Slot) exercising route + nav.
-
-Tests / verify:
-
-- Frontend: typecheck/lint/build; `<Slot mod>` filter test (vitest if present, else typecheck);
-  Playwright smoke: activate a screen sample → sidebar entry appears → `/mods/view/<slug>` renders →
-  deactivate → entry gone.
-- Backend: none required (slots handler already passes props through); extend the existing slots
-  handler test to assert `mod.screen` props survive the snapshot.
-- Docs: `docs/vs/mod.md` §8 row when M6+M15 land; aiskills/mods.md.
-- `bash rebuild.sh`.
-
-Out of scope for this item (excluded by design, see exclusions above): host component replacement
-and table-column injection — KS keeps additive-only injection.
+The database should store Mod metadata, permissions, settings, activation state, ownership, and other necessary records. Actual package files and assets must live on disk.
 
 ---
 
-## Suggested order
+# 2. Permanent Mod Storage Location
 
-M6 (visible gap, unblocks samples) → M15 (same UI seam: screen route + nav) → M8 (migration path
-warm-up) → M7 (manifest/graph) → M10 (tooling + docs; harness reused by the rest) → M11 → M9
-(assess) → M12 → M13 → M14. Re-score `docs/vs/mod.md` §12 + verdict after each item, and keep the
-"honest minus" rows truthful — a row only moves when the code actually ships.
+Create a dedicated Mod storage directory.
+
+Default location:
+
+`~/.ks/panel/mods/`
+
+Resolve `~` using the actual home directory of the operating-system account running the KS Panel backend.
+
+Do not hardcode a particular user's home directory.
+
+For example:
+
+`/home/paneluser/.ks/panel/mods/`
+
+or the equivalent Windows home directory where supported.
+
+The directory structure should look like:
+
+```text
+~/.ks/
+└── panel/
+    └── mods/
+        ├── example-mod/
+        │   ├── manifest.json
+        │   ├── icon.png
+        │   ├── README.md
+        │   │
+        │   ├── frontend/
+        │   │   ├── bundle.js
+        │   │   ├── styles.css
+        │   │   └── components/
+        │   │
+        │   ├── backend/
+        │   │   ├── main.js
+        │   │   └── helpers.js
+        │   │
+        │   ├── assets/
+        │   │   ├── images/
+        │   │   ├── videos/
+        │   │   └── fonts/
+        │   │
+        │   ├── config/
+        │   │   └── settings.json
+        │   │
+        │   └── .data/
+        │
+        ├── another-mod/
+        │   ├── manifest.json
+        │   ├── icon.png
+        │   ├── frontend/
+        │   ├── backend/
+        │   ├── assets/
+        │   └── .data/
+        │
+        └── .system/
+            ├── snapshots/
+            ├── quarantine/
+            └── metadata/
+```
+
+This is an example structure, not a requirement that every Mod must contain every directory.
+
+Only the files a Mod actually needs should be present.
+
+### Important storage rules
+
+1. Every installed Mod gets its own directory named after its unique slug.
+2. All package files are extracted into that directory.
+3. The directory is the canonical installed copy.
+4. Do not store every Mod as a ZIP inside `mod-packages/`.
+5. Do not create a second permanent extraction directory such as `mod-work/`.
+6. Do not rely on a temporary extraction directory for normal Mod operation.
+7. Mod assets must remain available after a panel restart.
+8. Deactivating a Mod must not delete its directory or files.
+9. Updating a Mod must not accidentally erase its persistent data.
+10. Deleting a Mod should remove its directory only after the user confirms the deletion.
+
+The `.data/` directory is reserved for persistent runtime data. Protect it from package overwrites and exclude it from package exports by default. Do not allow package archives to supply or overwrite this reserved directory.
+
+---
+
+# 3. Mod Storage Location Settings
+
+Add a dedicated **Settings button** to the action pill on the main Mods page.
+
+The action pill should provide access to the Mod storage configuration.
+
+This setting must allow an administrator to change where KS Panel stores installed Mod directories.
+
+### Settings UI
+
+Create a clean settings interface containing:
+
+- Current storage location.
+- Default storage location.
+- Custom storage path input.
+- Directory validation.
+- Save/apply action.
+- Storage status.
+- Error messages.
+- Migration confirmation when existing Mod directories need to be moved.
+
+Example:
+
+```text
+Mod Storage Settings
+
+Current Location
+/home/paneluser/.ks/panel/mods/
+
+Default Location
+~/.ks/panel/mods/
+
+Custom Location
+/var/lib/ks-panel/mods/
+
+[Validate Directory]
+[Save Location]
+```
+
+### Requirements
+
+- The default location must be `~/.ks/panel/mods/`.
+- The administrator can specify another directory on the panel host.
+- The location must be stored persistently.
+- The directory must survive panel restarts.
+- The backend must be responsible for creating and validating the directory.
+- The UI must display the actual resolved absolute path.
+- Do not treat the path as a directory on the administrator's browser computer. It is a path on the machine running KS Panel.
+- Do not allow an unauthorized user to change the location.
+
+### Changing the storage location
+
+Implement safe storage relocation.
+
+When the administrator changes the root directory:
+
+1. Validate the destination.
+2. Check whether it is writable.
+3. Check available directory permissions.
+4. Detect existing Mod directories.
+5. Display what will be migrated.
+6. Require confirmation before migrating existing Mods.
+7. Copy the existing Mod directories into a staging directory at the destination.
+8. Verify the copied files and their integrity.
+9. Switch the active storage configuration only after successful verification.
+10. Preserve the original directory until the migration has been successfully committed.
+11. Recover safely if any step fails.
+
+Do not silently delete the previous directory.
+
+Do not allow invalid paths, symlink-based escape from the chosen root, dangerous filesystem targets, or accidental replacement of unrelated data.
+
+---
+
+# 4. `.kspm` Package Structure
+
+Every installable Mod must be distributed as a `.kspm` file.
+
+A `.kspm` file is a ZIP archive using a specific KS Panel Mod package structure.
+
+Example:
+
+```text
+example-mod.kspm
+│
+├── manifest.json
+├── icon.png
+├── README.md
+│
+├── frontend/
+│   ├── bundle.js
+│   ├── styles.css
+│   └── components/
+│       └── ExampleComponent.js
+│
+├── backend/
+│   ├── main.js
+│   └── helpers.js
+│
+├── assets/
+│   ├── logo.png
+│   ├── preview.png
+│   └── intro.mp4
+│
+└── config/
+    └── defaults.json
+```
+
+The package must contain a canonical `manifest.json` at the archive root.
+
+Do not search arbitrary JSON files to guess which one is the Mod manifest.
+
+Do not support multiple competing manifest files.
+
+Do not use YAML as a fallback.
+
+Do not require a `spec.json` override.
+
+### Manifest example
+
+Use a unified JSON-based Mod definition.
+
+Example:
+
+```json
+{
+  "name": "Example Mod",
+  "slug": "example-mod",
+  "version": "1.0.0",
+  "description": "An example KS Panel Mod.",
+  "author": "Example Developer",
+  "icon": "icon.png",
+
+  "entrypoints": {
+    "frontend": "frontend/bundle.js",
+    "backend": "backend/main.js"
+  },
+
+  "permissionsRequested": [],
+
+  "slots": [],
+  "hooks": [],
+  "schedules": [],
+  "settings": [],
+  "permissionsDeclared": [],
+
+  "requires": {},
+  "provides": [],
+  "conflicts": []
+}
+```
+
+This is an illustrative structure. Inspect the current Mod engine and preserve the existing capabilities and required data.
+
+### Manifest requirements
+
+- JSON only.
+- One unified manifest definition.
+- One canonical filename.
+- Strict validation.
+- Unique Mod slug.
+- Valid file references.
+- Explicit entrypoints.
+- Valid permissions.
+- Valid settings definitions.
+- Valid hooks, slots, and schedules.
+- Dependency and conflict checks where applicable.
+- Proper validation of file paths referenced by the manifest.
+
+Do not add `manifestVersion`, `engineVersion`, or `apiVersion` schema-generation fields.
+
+Do not implement version-specific manifest parsers.
+
+The Mod's own `version` field is allowed because it identifies the Mod's release, not a generation of the KS Panel Mod format.
+
+---
+
+# 5. Remove the Old YAML Mod System Completely
+
+Completely remove YAML-based Mod functionality from the Mod system.
+
+This includes:
+
+- YAML Mod definitions.
+- YAML Mod manifests.
+- YAML parsing for Mods.
+- YAML-based Mod loading.
+- YAML-based Mod installation.
+- YAML-based Mod configuration.
+- YAML Mod validation.
+- YAML Mod editors.
+- YAML Mod examples.
+- YAML Mod import/export.
+- YAML Mod-specific compatibility layers.
+- YAML Mod-specific API handlers.
+- YAML Mod-specific frontend components.
+- YAML Mod-specific documentation.
+- Unused Mod YAML dependencies.
+
+Do not keep the YAML implementation hidden behind a compatibility flag.
+
+Do not keep two parallel Mod systems.
+
+Do not retain old Mod format fallback logic.
+
+**Important scope restriction:** Remove YAML functionality belonging to the Mod system. Do not accidentally remove unrelated KS Panel features that use YAML, such as the separate instance-pages system, unless a direct dependency on the Mod redesign requires a carefully verified change.
+
+After implementation, the Mod system must have one package format: `.kspm`.
+
+---
+
+# 6. Remove Mod Schema Generations
+
+The Mod system must have one unified definition and one unified implementation.
+
+Remove the old Mod manifest generation architecture:
+
+- No Mod manifest v1.
+- No Mod manifest v2.
+- No Mod manifest v3.
+- No engineVersion generation branches.
+- No apiVersion generation branches.
+- No legacy `manifest.ksmod` fallback.
+- No version-specific manifest conversion.
+- No compatibility parser for old unreleased Mod formats.
+
+Refactor existing types into one unified model.
+
+For example:
+
+- `ModManifestV2` becomes a unified `ModManifest`.
+- Unify validation into one manifest validator.
+- Unify package loading.
+- Unify runtime initialization.
+- Unify frontend bundle discovery.
+- Unify backend entrypoint handling.
+
+Do not remove the Mod's own release version field or operational runtime modes such as noop/goja merely because they are not package schema generations.
+
+This is a pre-release redesign. Do not spend implementation effort maintaining unreleased legacy formats.
+
+---
+
+# 7. Installation Workflow
+
+The primary installation method must be `.kspm` ZIP upload.
+
+### Installation sequence
+
+1. Administrator opens the Mods page.
+2. Clicks Install Mod.
+3. Selects a `.kspm` file.
+4. Panel receives the uploaded archive.
+5. Backend validates the archive.
+6. Backend reads and validates `manifest.json`.
+7. Backend validates the Mod slug.
+8. Backend checks whether the Mod already exists.
+9. Backend validates the package's directory structure and entrypoints.
+10. Backend checks all archive security restrictions.
+11. Backend extracts the archive into a temporary staging directory.
+12. Backend verifies the extracted files.
+13. Backend commits the directory atomically to:
+
+`<configured-mod-root>/<slug>/`
+
+14. Database records are created or updated.
+15. Mod permissions are seeded as ungranted.
+16. Mod is installed in the inactive state.
+17. The frontend refreshes the Mods list.
+
+Do not activate a Mod automatically after installation.
+
+The administrator must explicitly approve permissions and activate it.
+
+### Package installation errors
+
+Provide useful errors for:
+
+- Invalid ZIP.
+- Invalid `.kspm`.
+- Missing `manifest.json`.
+- Invalid manifest JSON.
+- Invalid slug.
+- Duplicate Mod.
+- Missing entrypoint.
+- Invalid asset path.
+- Unsupported archive structure.
+- Excessive archive size.
+- Excessive file count.
+- Insufficient disk space.
+- Destination not writable.
+- Extraction failure.
+- Package integrity failure.
+
+Do not expose internal filesystem paths or sensitive server information to unauthorized users.
+
+---
+
+# 8. Package Security
+
+ZIP extraction must be treated as untrusted input.
+
+Implement strong validation.
+
+At minimum, defend against:
+
+- ZIP Slip.
+- Path traversal.
+- Absolute paths.
+- Windows drive-prefix paths.
+- Backslash-based traversal.
+- Null bytes.
+- Symlink entries.
+- Duplicate paths after normalization.
+- Case-collision problems where relevant.
+- ZIP bombs.
+- Excessive entry counts.
+- Excessive total uncompressed size.
+- Excessive individual file size.
+- Invalid file types.
+- Archive entries targeting reserved system directories.
+
+Use configurable, bounded extraction limits. Keep limits practical for legitimate Mods containing images and video while preventing resource exhaustion.
+
+Use streaming extraction rather than unnecessarily loading the entire archive into memory.
+
+Validate all paths after normalization and ensure every extracted destination remains inside the staging directory.
+
+The installer must never write archive-controlled paths directly into arbitrary host locations.
+
+Use staging and atomic commit so a failed installation cannot leave a partially installed Mod.
+
+Do not trust the file extension alone. Verify that the uploaded file is actually a valid ZIP archive.
+
+---
+
+# 9. Mod File Access and Asset Serving
+
+All Mod resources must be loaded from the configured storage root.
+
+Example:
+
+`~/.ks/panel/mods/example-mod/`
+
+The existing asset API must be updated to use the new directory structure.
+
+Example API design:
+
+```text
+GET /api/mods/assets/{slug}/{path}
+```
+
+The endpoint must support nested files.
+
+Examples:
+
+```text
+/api/mods/assets/example-mod/icon.png
+/api/mods/assets/example-mod/assets/logo.png
+/api/mods/assets/example-mod/assets/intro.mp4
+/api/mods/assets/example-mod/frontend/styles.css
+```
+
+Requirements:
+
+- Correct MIME type.
+- Correct content length where available.
+- Safe handling of binary files.
+- Appropriate caching.
+- Cache invalidation after updates.
+- Path traversal protection.
+- Authentication and authorization.
+- Access checks for Mod state where needed.
+- Efficient streaming for larger assets.
+- Correct handling of files with spaces and special characters.
+
+Do not read all assets into memory just to serve them.
+
+Never expose `.data/`, `.system/`, snapshots, internal metadata, or private runtime files through the public asset endpoint.
+
+Only serve files intentionally available to the relevant Mod frontend.
+
+---
+
+# 10. Preserve and Integrate Existing Mod Engine Features
+
+Do not redesign the package format by destroying the actual Mod engine.
+
+Inspect and preserve the useful existing functionality.
+
+The following functionality must continue working with the new folder-based package architecture.
+
+### Mod lifecycle
+
+- Install.
+- Activate.
+- Deactivate.
+- Update.
+- Delete.
+- Rollback.
+- Lifecycle status.
+- Runtime status.
+- Error isolation.
+- Engine-wide kill switch.
+
+### Permission system
+
+- Requested capabilities.
+- Explicit administrator approval.
+- Capability grants.
+- Grant revocation.
+- Custom Mod permissions.
+- Permission ownership.
+- Permission checks on every host operation.
+- Fail-closed behavior.
+
+Installing a Mod must not automatically grant its requested permissions.
+
+### Backend runtime
+
+Preserve the existing Goja integration and its sandbox boundaries.
+
+Preserve:
+
+- `ks.events`.
+- `ks.settings`.
+- `ks.storage`.
+- `ks.db`.
+- `ks.files`.
+- `ks.exec`.
+- `ks.console`.
+- `ks.container`.
+- `ks.vm`.
+- `ks.permissions`.
+- `ks.capabilities`.
+- `ks.log`.
+
+Only declared backend entrypoints may be executed.
+
+Do not execute arbitrary `.js` files just because they exist in a package.
+
+Do not expose raw operating-system access, unrestricted filesystem access, unrestricted network access, `require`, `process`, or other dangerous host interfaces to Mod code.
+
+All existing capability checks must remain effective.
+
+### Frontend integration
+
+Preserve:
+
+- Frontend bundle loading.
+- React component registration.
+- Mod slots.
+- Slot ordering.
+- Slot context.
+- Mod screens.
+- Frontend error boundaries.
+- Bundle synchronization.
+- Asset loading.
+- Activate/deactivate refresh behavior.
+
+Frontend code must be loaded from the actual installed Mod directory.
+
+### Other functionality
+
+Preserve:
+
+- Event hooks.
+- Pre-hooks and post-hooks.
+- Cron schedules.
+- Typed Mod settings.
+- Namespaced Mod storage.
+- Logs.
+- Runtime diagnostics.
+- Dependency and conflict checks.
+- Mod ownership.
+- Mod download.
+- Rollback snapshots.
+
+All these features must work with the new storage architecture.
+
+Do not remove a functioning feature simply because its implementation currently depends on the old package store or extracted work directory. Refactor that dependency instead.
+
+---
+
+# 11. Update and Rollback System
+
+Updating a Mod must replace its package-owned files without accidentally destroying its persistent data.
+
+### Update process
+
+1. Upload the new `.kspm`.
+2. Validate the archive and manifest.
+3. Confirm the slug matches the installed Mod.
+4. Require the Mod to be inactive before updating.
+5. Create a recoverable snapshot of the current package.
+6. Stage the replacement files.
+7. Preserve `.data/`.
+8. Validate the new package.
+9. Atomically replace the package-owned files.
+10. Update database metadata and package integrity information.
+11. Re-evaluate permissions.
+12. Newly requested capabilities must require administrator approval.
+13. Mark the Mod as installed/inactive until explicitly activated.
+
+### Rollback
+
+Preserve the existing rollback functionality.
+
+Snapshots should be stored safely under the internal storage area.
+
+Rollback must restore:
+
+- Previous manifest.
+- Previous Mod package files.
+- Previous package integrity information.
+- Relevant metadata.
+
+Do not restore old persistent runtime data over newer data unless that is explicitly part of the rollback design.
+
+A failed update or rollback must leave the previous working Mod recoverable.
+
+---
+
+# 12. Download and Export
+
+Every installed Mod must be downloadable as a `.kspm` file.
+
+The download process must:
+
+1. Read the actual installed Mod directory.
+2. Read the canonical manifest.
+3. Package its distributable files.
+4. Preserve directory structure.
+5. Include the icon and assets.
+6. Include frontend and backend files.
+7. Exclude `.system/`.
+8. Exclude `.data/` by default.
+9. Exclude temporary files and internal snapshots.
+10. Produce a valid `.kspm` ZIP archive.
+
+The downloaded archive must be installable again through the normal installation workflow.
+
+Do not require a second package storage directory just to support downloads.
+
+---
+
+# 13. Mod Studio and Other Installation Methods
+
+Inspect the existing Mod Studio, sample Mods, URL installation, and JSON installation code.
+
+The final system must have one installation format: `.kspm`.
+
+Apply these rules:
+
+- File upload installs `.kspm`.
+- URL installation, if retained, must download and validate a `.kspm` archive.
+- Built-in sample Mods must use actual `.kspm` packages.
+- Mod Studio may remain as a package-authoring tool, but its output must be a complete `.kspm` package.
+- Mod Studio must not install a raw manifest directly into the database.
+- Direct JSON-only Mod installation must be removed.
+- YAML-based installation must be removed.
+
+Do not introduce alternative installation formats.
+
+If an existing feature cannot be preserved without bypassing the package model, refactor it to produce or consume `.kspm`.
+
+---
+
+# 14. Database and Filesystem Responsibilities
+
+Keep the separation clear.
+
+### Database
+
+The database should store:
+
+- Mod ID.
+- Name.
+- Slug.
+- Description.
+- Mod release version.
+- Author.
+- Installation timestamp.
+- Owner ID.
+- Active state.
+- Permissions.
+- Permission grants.
+- Typed settings.
+- Runtime status metadata.
+- Package integrity hash.
+- Update/history metadata.
+- Persistent Mod storage records where already required.
+- Configured Mod storage root.
+
+### Filesystem
+
+The filesystem stores:
+
+- `manifest.json`.
+- Mod icon.
+- Frontend code.
+- Backend code.
+- Images.
+- Videos.
+- Fonts.
+- Stylesheets.
+- JSON configuration files.
+- Documentation.
+- Other package resources.
+- Persistent `.data/` directory.
+- Internal snapshots and recovery metadata.
+
+Do not store large files as database blobs.
+
+Do not store the same installed Mod files in multiple permanent locations.
+
+Make the configured storage root the single source of truth for installed package files.
+
+---
+
+# 15. Startup and Recovery
+
+When KS Panel starts:
+
+1. Load the configured Mod root.
+2. Resolve its absolute path.
+3. Verify that the directory exists or create it.
+4. Verify permissions.
+5. Scan installed Mod directories.
+6. Read and validate each `manifest.json`.
+7. Reconcile filesystem Mods with database records.
+8. Verify package integrity where recorded.
+9. Detect missing directories.
+10. Detect directories containing invalid Mod packages.
+11. Detect interrupted installation/update states.
+12. Recover from valid snapshots where possible.
+13. Quarantine invalid packages safely.
+14. Boot active Mods using the existing lifecycle engine.
+
+One broken Mod must not crash the entire panel.
+
+Do not silently delete unknown directories or package files during startup.
+
+Do not automatically activate a Mod whose permissions are incomplete or whose integrity checks fail.
+
+Report recovery problems through appropriate logs and diagnostics.
+
+---
+
+# 16. API and Frontend Refactoring
+
+Review every existing Mod API route and frontend component.
+
+Refactor all Mod-related APIs to use the unified package architecture.
+
+There must be no separate Mod API generation for old manifest generations.
+
+Remove versioned Mod-specific API paths introduced only for the previous engine generations and replace them with consistent, unversioned Mod routes where appropriate.
+
+For example:
+
+```text
+GET    /api/mods
+POST   /api/mods
+GET    /api/mods/{id}
+PUT    /api/mods/{id}
+DELETE /api/mods/{id}
+
+POST   /api/mods/upload
+POST   /api/mods/{id}/update
+POST   /api/mods/{id}/activate
+POST   /api/mods/{id}/deactivate
+GET    /api/mods/{id}/download
+
+GET    /api/mods/storage
+PUT    /api/mods/storage
+
+GET    /api/mods/slots
+GET    /api/mods/assets/{slug}/{path}
+```
+
+These are suggested route shapes. Follow the repository's existing router and conventions, avoiding conflicts and duplicate APIs.
+
+Update:
+
+- API handlers.
+- Route registration.
+- API client.
+- TypeScript interfaces.
+- Mod list page.
+- Mod detail page.
+- Install dialog.
+- Update flow.
+- Download flow.
+- Storage settings UI.
+- Mod Studio, if retained.
+- Samples.
+- Logs.
+- Schedules.
+- Slot loader.
+
+The Mods page must show correct package information and status.
+
+The Settings button must be accessible from the Mods page action pill.
+
+Keep the existing UI design language and shared components.
+
+Do not create an unrelated design system or redesign the rest of KS Panel.
+
+---
+
+# 17. Security and Permission Requirements
+
+Retain and strengthen the existing security model.
+
+Required safeguards:
+
+- ZIP validation.
+- Safe extraction.
+- Path confinement.
+- Symlink rejection.
+- Archive size limits.
+- Entry count limits.
+- File size limits.
+- Manifest validation.
+- Slug validation.
+- Backend entrypoint validation.
+- Package integrity verification.
+- Capability-based permissions.
+- Explicit administrator approval.
+- Permission re-checks on host API calls.
+- Safe asset serving.
+- Storage path authorization.
+- Safe storage relocation.
+- Secure snapshots.
+- Safe deletion.
+- Proper ownership checks.
+- Error isolation.
+
+The Mods system must not permit a malicious archive or Mod to write arbitrary files outside its own allowed directory.
+
+Do not weaken the current Goja sandbox or expose extra host permissions while changing the package format.
+
+---
+
+# 18. Testing Requirements
+
+Add or update comprehensive tests.
+
+### Backend tests
+
+Test:
+
+- Default storage path resolution.
+- Custom storage path configuration.
+- Invalid storage directory rejection.
+- Storage directory creation.
+- Storage relocation.
+- Failed relocation recovery.
+- Valid `.kspm` installation.
+- Invalid ZIP rejection.
+- Missing manifest rejection.
+- Invalid manifest rejection.
+- Duplicate Mod handling.
+- Nested asset extraction.
+- PNG and MP4 assets.
+- Path traversal protection.
+- Symlink rejection.
+- ZIP bomb protection.
+- Excessive archive entry rejection.
+- File size enforcement.
+- Atomic installation.
+- Failed installation cleanup.
+- Mod directory discovery.
+- Restart persistence.
+- Asset serving.
+- Update.
+- Rollback.
+- `.data/` preservation.
+- Package export.
+- Re-import of exported packages.
+- Permission grants.
+- Activation and deactivation.
+- Runtime error isolation.
+
+### Frontend tests
+
+Test:
+
+- Mods page loading.
+- Mod list.
+- Mod installation.
+- Upload validation feedback.
+- Settings button.
+- Storage configuration.
+- Directory validation feedback.
+- Migration confirmation.
+- Update interface.
+- Download interface.
+- Error messages.
+- Mod details.
+- Permissions.
+- Logs.
+- Existing Mod controls.
+
+### Integration tests
+
+Where practical, test a complete flow:
+
+```text
+Create a .kspm package
+        ↓
+Upload the package
+        ↓
+Validate the ZIP
+        ↓
+Extract into configured storage
+        ↓
+Create database records
+        ↓
+Display Mod in the UI
+        ↓
+Grant permissions
+        ↓
+Activate Mod
+        ↓
+Load backend/frontend resources
+        ↓
+Restart panel
+        ↓
+Discover and load installed Mod again
+        ↓
+Download Mod as .kspm
+        ↓
+Reinstall exported package
+```
+
+---
+
+# 19. Existing Codebase Inspection
+
+Before changing code, inspect the actual repository.
+
+Pay particular attention to:
+
+Backend:
+
+- `internal/models/mod.go`
+- `internal/models/modmanifest_validate.go`
+- `internal/modengine/`
+- `internal/modengine/pkgstore.go`
+- `internal/modengine/engine.go`
+- `internal/modengine/sandbox.go`
+- `internal/modengine/runtime.go`
+- `internal/modengine/storage.go`
+- `internal/modengine/settings.go`
+- `internal/modengine/hostops.go`
+- `internal/modengine/status.go`
+- `internal/api/handlers/mod_handler.go`
+- `internal/api/handlers/mod_status_handler.go`
+- `internal/api/handlers/mod_hostops.go`
+- `internal/api/server.go`
+- `internal/scheduler/scheduler.go`
+
+Frontend:
+
+- `panel/frontend/src/features/mods/`
+- `panel/frontend/src/features/mods/api/mods.ts`
+- `panel/frontend/src/shared/types/mod.ts`
+- `panel/frontend/src/shared/components/layout/Sidebar.tsx`
+
+Also inspect database migrations, tests, documentation, build scripts, examples, and all references to the existing Mod package storage.
+
+The paths above are based on the existing project audit. Verify actual current paths before editing.
+
+Do not assume the written architecture document is more accurate than the current source code.
+
+---
+
+# 20. Complete Removal and Repository Audit
+
+Search the complete repository for obsolete Mod architecture references.
+
+Search for terms including:
+
+```text
+yaml
+yaml.v
+ModManifestV2
+engineVersion
+apiVersion
+manifest.ksmod
+spec.json
+mod-packages
+mod-work
+.ksextracted
+/api/mods/v1
+/api/mods/v2
+/api/mods/v3
+```
+
+Review every match.
+
+Remove references that belong to the old Mod implementation.
+
+Do not blindly delete unrelated YAML functionality or unrelated storage systems.
+
+Remove:
+
+- Obsolete source code.
+- Obsolete types.
+- Unused validators.
+- Unused handlers.
+- Unused frontend components.
+- Unused dependencies.
+- Obsolete database migrations where safe.
+- Outdated tests.
+- Old sample packages.
+- Obsolete documentation.
+- Dead compatibility branches.
+
+Do not leave dead code simply because the new implementation works alongside it.
+
+Update the documentation to describe the actual final system.
+
+---
+
+# 21. Final Acceptance Criteria
+
+The implementation is complete only when all of the following are true:
+
+- KS Panel Mods use `.kspm` ZIP packages.
+- Every installed Mod lives in its own directory.
+- Default storage is `~/.ks/panel/mods/`.
+- Administrators can change storage from the Mods page action pill.
+- Storage survives a panel restart.
+- Existing package files are served from the configured directory.
+- ZIP installation is secure and atomic.
+- Exported `.kspm` packages can be installed again.
+- Images, videos, code, stylesheets, and other assets work.
+- Persistent Mod data is protected during updates.
+- The existing runtime and permissions continue working.
+- YAML-based Mod functionality is completely removed.
+- Old Mod manifest generations are completely removed.
+- There is only one unified Mod package definition.
+- There are no parallel Mod package storage systems.
+- There are no unnecessary versioned Mod API generations.
+- No unrelated KS Panel features are broken.
+
+### Verification
+
+Run the project's real checks, including:
+
+```bash
+gofmt -w .
+go test ./...
+```
+
+Run the frontend's actual:
+
+```text
+TypeScript typecheck
+Lint
+Production build
+```
+
+Also run:
+
+```bash
+bash rebuild.sh
+```
+
+Use the repository's actual test and build commands where they differ from these examples.
+
+Fix all regressions caused by the changes.
+
+Do not report tests as passing unless they were actually executed and passed.
+
+---
+
+# Final Instruction
+
+Implement this as a complete redesign of the existing KS Panel Mod system.
+
+Do not just create a design document or provide recommendations.
+
+Do not stop after inspecting the repository.
+
+Do not implement only the upload dialog or storage settings button.
+
+Complete the backend, frontend, filesystem architecture, package validation, installation, updating, deletion, export, recovery, migrations, documentation, and tests.
+
+Keep the existing useful Mod engine capabilities while replacing the old package/storage architecture.
+
+**Final architecture:**
+
+`.kspm ZIP package → validation → secure extraction → configured Mods directory → one permanent folder per Mod → runtime loads files from that folder.`
+
+The only Mod package format is `.kspm`.
+
+The installed Mod is a real folder on disk.
+
+The default Mod storage location is `~/.ks/panel/mods/`.
+
+There is no YAML-based Mod system and no old Mod schema-generation system.
