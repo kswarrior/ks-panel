@@ -58,6 +58,35 @@ const MiniToggle: React.FC<{ checked: boolean; onChange: (v: boolean) => void; l
   </label>
 );
 
+type FilesActionField =
+  | 'allow_upload'
+  | 'allow_url_upload'
+  | 'allow_download'
+  | 'allow_mkdir'
+  | 'allow_write'
+  | 'allow_rename'
+  | 'allow_copy'
+  | 'allow_delete'
+  | 'allow_chmod'
+  | 'allow_archive'
+  | 'allow_extract'
+  | 'allow_search';
+
+const FILES_ACTION_TOGGLES: Array<{ field: FilesActionField; label: string; hint: string }> = [
+  { field: 'allow_upload', label: 'Upload files / folders', hint: 'Browser upload, folder upload and drag & drop' },
+  { field: 'allow_url_upload', label: 'Upload from URL', hint: 'Fetch a remote URL into the current folder' },
+  { field: 'allow_download', label: 'Download', hint: 'File and folder downloads (preview stays available)' },
+  { field: 'allow_mkdir', label: 'New folder', hint: 'Create folders' },
+  { field: 'allow_write', label: 'Create / edit files', hint: 'New empty file and saving edits in the code editor' },
+  { field: 'allow_rename', label: 'Rename / move', hint: 'Rename entries, drag-move and cut / paste' },
+  { field: 'allow_copy', label: 'Copy', hint: 'Copy entries and paste them elsewhere' },
+  { field: 'allow_delete', label: 'Delete', hint: 'Delete files and folders (with confirmation)' },
+  { field: 'allow_chmod', label: 'Permissions', hint: 'Change file mode (chmod)' },
+  { field: 'allow_archive', label: 'Archive', hint: 'Compress files or folders' },
+  { field: 'allow_extract', label: 'Extract', hint: 'Unpack zip / tar archives' },
+  { field: 'allow_search', label: 'Search', hint: 'Search inside the current folder' },
+];
+
 const CheckRow: React.FC<{ checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; disabled?: boolean }> = ({
   checked,
   onChange,
@@ -461,6 +490,67 @@ export const TemplateControlsSection: React.FC<ControlsSectionProps> = ({
                 label="Lock to root"
                 hint="Users cannot browse above the root directory (the up button and breadcrumbs stop at the root; the API rejects paths outside it)"
               />
+              <div className="border-t border-white/5 pt-2 mt-1">
+                <MiniToggle
+                  checked={pageConfig('files').read_only}
+                  onChange={(v) => updatePage('files', { read_only: v })}
+                  label="Read-only mode"
+                  hint="Master switch: browse, preview, download and search stay available; every upload, edit, rename, copy, delete, chmod, archive and extract is rejected by the API"
+                />
+                {pageConfig('files').read_only && (
+                  <p className="pb-1 text-[11px] text-amber-300/90">Read-only mode overrides the action toggles below.</p>
+                )}
+              </div>
+              <div className="border-t border-white/5 pt-2 mt-1">
+                <p className={labelCls}>Allowed actions</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+                  {FILES_ACTION_TOGGLES.map(({ field, label, hint }) => (
+                    <MiniToggle
+                      key={field}
+                      checked={Boolean(pageConfig('files')[field])}
+                      onChange={(v) => updatePage('files', { [field]: v } as Partial<ControlPageConfig>)}
+                      label={label}
+                      hint={hint}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div className="border-t border-white/5 pt-2 mt-1 space-y-2">
+                <p className={labelCls}>Blocked file types &amp; names</p>
+                <label className="block min-w-0">
+                  <span className="block text-[11px] uppercase tracking-wide text-gray-500 mb-1">Blocked extensions</span>
+                  <input
+                    value={pageConfig('files').blocked_ext}
+                    onChange={(e) => updatePage('files', { blocked_ext: e.target.value })}
+                    placeholder="php, exe, sh"
+                    aria-label="Blocked file extensions"
+                    className="glass-field font-mono w-full min-w-0"
+                  />
+                  <span className="mt-1 block text-[11px] text-gray-500">Comma-separated, no dots. Rejects uploads, new files and rename / copy destinations with these extensions.</span>
+                </label>
+                <label className="block min-w-0">
+                  <span className="block text-[11px] uppercase tracking-wide text-gray-500 mb-1">Blocked names</span>
+                  <input
+                    value={pageConfig('files').blocked_names}
+                    onChange={(e) => updatePage('files', { blocked_names: e.target.value })}
+                    placeholder="authorized_keys, .htaccess"
+                    aria-label="Blocked file names"
+                    className="glass-field font-mono w-full min-w-0"
+                  />
+                  <span className="mt-1 block text-[11px] text-gray-500">Comma-separated exact file names (case-insensitive). Applies to uploads, new files and rename / copy destinations.</span>
+                </label>
+                <label className="block min-w-0">
+                  <span className="block text-[11px] uppercase tracking-wide text-gray-500 mb-1">Only inside folder</span>
+                  <input
+                    value={pageConfig('files').blocked_scope}
+                    onChange={(e) => updatePage('files', { blocked_scope: e.target.value })}
+                    placeholder="/ (all locations)"
+                    aria-label="Blocked scope folder"
+                    className="glass-field font-mono w-full min-w-0"
+                  />
+                  <span className="mt-1 block text-[11px] text-gray-500">Limit the blocks above to this folder and its subfolders. Leave empty (or <code className="font-mono text-gray-400">/</code>) to apply everywhere.</span>
+                </label>
+              </div>
             </>,
           )}
           {pageRow(
