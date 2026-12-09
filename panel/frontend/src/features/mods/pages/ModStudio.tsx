@@ -200,14 +200,15 @@ const ModStudio: React.FC = () => {
   // parseRawToDraft is the synchronous core shared by commitRaw (blur path)
   // and install (which must use the just-typed buffer, not the stale draft
   // state that setDraft hasn't flushed yet).
-  const parseRawToDraft = (rawText: string): ModStudioDraft => {
-    const parsed = JSON.parse(rawText) as ModManifestV2;
+  const parseRawToDraft = (rawText: string, base: ModStudioDraft): ModStudioDraft => {
+    const parsed = JSON.parse(rawText) as ModManifest;
     return {
+      ...base,
       name: parsed.name ?? '',
       slug: parsed.slug ?? '',
       version: parsed.version ?? '',
       description: parsed.description ?? '',
-      engineVersion: (parsed.engineVersion === 2 ? 2 : 1) as 1 | 2,
+      author: parsed.author ?? '',
       permissionsRequested: Array.isArray(parsed.permissionsRequested)
         ? parsed.permissionsRequested
         : [],
@@ -216,9 +217,8 @@ const ModStudio: React.FC = () => {
       permissionsDeclared: Array.isArray(parsed.permissionsDeclared)
         ? parsed.permissionsDeclared
         : [],
-      backendScript: parsed.backendScriptSource ?? '',
-      uiBundleSource: parsed.uiBundleSource ?? '',
-      uiBundle: parsed.uiBundle ?? '',
+      backendPath: parsed.entrypoints?.backend ?? '',
+      frontendPath: parsed.entrypoints?.frontend ?? '',
       spec: (parsed.spec as Record<string, any>) ?? {},
     };
   };
@@ -226,13 +226,13 @@ const ModStudio: React.FC = () => {
     if (rawDraft === null) return;
     setRawError('');
     try {
-      const next = parseRawToDraft(rawDraft);
+      const next = parseRawToDraft(rawDraft, draft);
       setDraft(next);
       setRawDraft(null);
     } catch (e: any) {
       setRawError('invalid JSON: ' + (e?.message || String(e)));
     }
-  }, [rawDraft]);
+  }, [rawDraft, draft]);
 
   // validate() and the showIssues state must be declared BEFORE install()
   // (which references them) — otherwise the `validate` reference in install's
@@ -246,6 +246,19 @@ const ModStudio: React.FC = () => {
     if (!d.name.trim()) issues.push('Name is required.');
     if (!d.slug.trim()) issues.push('Slug is required.');
     if (/[^a-z0-9-]/.test(d.slug)) issues.push('Slug must be lowercase letters, digits, and dashes only.');
+    if (d.author.trim().length > 128) issues.push('Author must be 128 characters or fewer.');
+    if (d.slots.length > 0 && !d.frontendBundle.trim()) {
+      issues.push('A frontend bundle is required when the mod declares slots.');
+    }
+    if (d.hooks.length > 0 && !d.backendScript.trim()) {
+      issues.push('A backend script is required when the mod declares hooks.');
+    }
+    if (d.frontendPath.trim() && !d.frontendBundle.trim()) {
+      issues.push('Frontend entry path is set but the bundle is empty.');
+    }
+    if (d.backendPath.trim() && !d.backendScript.trim()) {
+      issues.push('Backend entry path is set but the script is empty.');
+    }
     for (const s of d.slots) {
       if (!s.name || !s.component) issues.push(`Slot missing name or component.`);
     }
@@ -281,7 +294,7 @@ const ModStudio: React.FC = () => {
     let effectiveDraft = draft;
     if (rawDraft !== null) {
       try {
-        effectiveDraft = parseRawToDraft(rawDraft);
+        effectiveDraft = parseRawToDraft(rawDraft, draft);
         setDraft(effectiveDraft);
         setRawDraft(null);
       } catch (e: any) {
@@ -293,25 +306,19 @@ const ModStudio: React.FC = () => {
       }
     }
     try {
-      const manifest = emitStudioManifest(effectiveDraft);
-      if (!manifest.name || !manifest.slug) {
+      if (!effectiveDraft.name.trim() || !effectiveDraft.slug.trim()) {
         setInstallError('Name and slug are required (edit them in the Meta tab).');
         setTab('meta');
         setShowIssues(true);
         return;
       }
-      // Refuse to send a manifest the validation pass already flagged so the
-      // admin sees the issue list *before* the server rejects it. The "X
-      // issue(s)" button still toggles the list — we only block the send.
-      // Validate effectiveDraft (the just-parsed raw buffer when present),
-      // not the stale `draft` state.
       const v = validateDraftOf(effectiveDraft);
       if (!v.ok) {
         setInstallError(`Cannot install: ${v.issues.length} validation issue(s) — fix them and try again.`);
         setShowIssues(true);
         return;
       }
-      await createModFromStudio(manifest, 'studio');
+      await uploadModPackage(buildStudioPackageFile(effectiveDraft), 'studio');
       setInstallOk('Mod installed — now review its requested permissions on the Mods page.');
       setTimeout(() => {
         navigate('/mods');
