@@ -58,6 +58,23 @@ function basename(path: string): string {
   return i < 0 ? clean : clean.slice(i + 1);
 }
 
+// normalizeLocalPath mirrors normalizeControlRootPath for paths coming from
+// the UI (breadcrumbs, listings, search hits) so root comparisons are stable.
+function normalizeLocalPath(path: string): string {
+  const raw = String(path || '').trim();
+  const abs = raw.startsWith('/') ? raw : `/${raw}`;
+  const parts: string[] = [];
+  for (const part of abs.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      parts.pop();
+      continue;
+    }
+    parts.push(part);
+  }
+  return `/${parts.join('/')}`;
+}
+
 function fmtDate(ts: number): string {
   if (!ts) return '—';
   const d = new Date(ts * 1000);
@@ -287,9 +304,24 @@ async function runLimited<T>(items: T[], limit: number, fn: (item: T) => Promise
   return results;
 }
 
-const InstanceFiles: React.FC<{ instanceId: number }> = ({ instanceId }) => {
+const InstanceFiles: React.FC<{
+  instanceId: number;
+  /** Configured Files root (instance_controls.shortcuts.files.root). */
+  filesRoot?: string;
+  /** When true, navigation and API calls stay inside filesRoot. */
+  filesRootLock?: boolean;
+}> = ({ instanceId, filesRoot, filesRootLock }) => {
   const confirm = useConfirm();
-  const [dir, setDir] = useState('/');
+  // A root of "/" (or no root) covers the whole instance filesystem, so the
+  // lock has nothing to clamp.
+  const filesRootDir = filesRootLock && filesRoot ? normalizeLocalPath(filesRoot) : '';
+  const lockedRoot = filesRootDir !== '' && filesRootDir !== '/' ? filesRootDir : '';
+  const filesFloor = lockedRoot || '/';
+  const withinFilesRoot = useCallback(
+    (path: string) => lockedRoot === '' || normalizeLocalPath(path) === lockedRoot || normalizeLocalPath(path).startsWith(`${lockedRoot}/`),
+    [lockedRoot],
+  );
+  const [dir, setDir] = useState(filesFloor);
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -360,6 +392,14 @@ const InstanceFiles: React.FC<{ instanceId: number }> = ({ instanceId }) => {
 
   useEffect(() => { void load(dir); }, [dir, load]);
 
+  // Config arrives with the instance snapshot; if the root moved while the
+  // page was mounted, snap back inside the new subtree.
+  useEffect(() => {
+    if (lockedRoot !== '' && !withinFilesRoot(dirRef.current)) {
+      setDir(lockedRoot);
+    }
+  }, [lockedRoot, withinFilesRoot]);
+
   useEffect(() => {
     let alive = true;
     fetchDiskUsage(instanceId, dir)
@@ -402,11 +442,12 @@ const InstanceFiles: React.FC<{ instanceId: number }> = ({ instanceId }) => {
   }, [ctxMenu]);
 
   const navigate = (target: string) => {
+    const next = target || '/';
     setQuery('');
     setSearchResult(null);
     setSelected(new Set());
     setLimit(200);
-    setDir(target || '/');
+    setDir(withinFilesRoot(next) ? next : filesFloor);
   };
 
   const visibleEntries = useMemo(() => {
@@ -426,15 +467,23 @@ const InstanceFiles: React.FC<{ instanceId: number }> = ({ instanceId }) => {
   const selectedEntries = useMemo(() => entries.filter((e) => selected.has(e.name)), [entries, selected]);
 
   const crumbs = useMemo(() => {
-    const parts = dir.split('/').filter(Boolean);
-    const rows: Array<{ label: string; path: string }> = [{ label: '/', path: '/' }];
-    let acc = '';
-    for (const part of parts) {
-      acc += `/${part}`;
-      rows.push({ label: part, path: acc });
+    const dirParts = normalizeLocalPath(dir).split('/').filter(Boolean);
+    const rows: Array<{ label: string; path: string }> = [];
+    let start = 0;
+    if (lockedRoot !== '') {
+      // Locked: the first crumb is the root itself — nothing above it is
+      // reachable (and the backend rejects paths outside it).
+      const rootParts = lockedRoot.split('/').filter(Boolean);
+      start = rootParts.length;
+      rows.push({ label: rootParts[rootParts.length - 1] || lockedRoot, path: lockedRoot });
+    } else {
+      rows.push({ label: '/', path: '/' });
+    }
+    for (let i = start; i < dirParts.length; i++) {
+      rows.push({ label: dirParts[i], path: `/${dirParts.slice(0, i + 1).join('/')}` });
     }
     return rows;
-  }, [dir]);
+  }, [dir, lockedRoot]);
 
   const toggleSort = (key: 'name' | 'size' | 'mod_time') => {
     if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));

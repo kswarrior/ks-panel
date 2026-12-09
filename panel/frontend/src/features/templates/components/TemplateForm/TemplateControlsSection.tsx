@@ -438,6 +438,30 @@ export const TemplateControlsSection: React.FC<ControlsSectionProps> = ({
             c.show_files_page,
             (v) => onUpdate({ show_files_page: v }),
             'File manager',
+            <>
+              <div className="py-2 min-w-0">
+                <label className="block min-w-0">
+                  <span className="block text-[11px] uppercase tracking-wide text-gray-500 mb-1">Root directory</span>
+                  <input
+                    value={pageConfig('files').root}
+                    onChange={(e) => updatePage('files', { root: e.target.value })}
+                    placeholder="/"
+                    aria-label="Files root directory"
+                    title="Directory the Files page opens in, e.g. /mc. Leave empty for /."
+                    className="glass-field font-mono w-full min-w-0"
+                  />
+                </label>
+                <p className="text-[11px] text-gray-500 mt-1">
+                  The Files page opens here by default. Set a path like <code className="font-mono text-gray-400">/mc</code>; leave empty for <code className="font-mono text-gray-400">/</code>.
+                </p>
+              </div>
+              <MiniToggle
+                checked={pageConfig('files').root_lock}
+                onChange={(v) => updatePage('files', { root_lock: v })}
+                label="Lock to root"
+                hint="Users cannot browse above the root directory (the up button and breadcrumbs stop at the root; the API rejects paths outside it)"
+              />
+            </>,
           )}
           {pageRow(
             'ports',
