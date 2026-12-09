@@ -1365,7 +1365,7 @@ const InstanceFiles: React.FC<{
             <rect x="3" y="11" width="18" height="10" rx="2" />
             <path d="M7 11V7a5 5 0 0 1 10 0v4" />
           </svg>
-          Read-only mode — browse, preview, download and search only. Uploads, edits, renames, copies and deletes are disabled.
+          Read-only mode — uploads, edits, renames, copies, archives and deletes are disabled. Browsing and previews stay available.
         </div>
       )}
 
@@ -1633,27 +1633,27 @@ const InstanceFiles: React.FC<{
         return (
           <div className="fixed z-[95] w-56 overflow-hidden rounded-lg border border-white/10 bg-neutral-900 py-1 shadow-2xl" style={{ left: ctxMenu.x, top: ctxMenu.y }} onClick={(e) => e.stopPropagation()}>
             {item(entry.is_dir ? 'Open folder' : 'Open', () => void openEntry(entry))}
-            {item('Download', () => void downloadEntry(entry))}
-            {item('Rename…', () => askRename(entry))}
-            {item('Copy', () => setInternalClipboard('copy', selected.has(entry.name) ? selectedEntries.map((e) => e.name) : [entry.name]))}
-            {item('Cut', () => setInternalClipboard('cut', selected.has(entry.name) ? selectedEntries.map((e) => e.name) : [entry.name]))}
-            {clipboard && item(`Paste into ${entry.is_dir ? entry.name : dir}`, () => {
+            {canDownload && item('Download', () => void downloadEntry(entry))}
+            {canRename && item('Rename…', () => askRename(entry))}
+            {canCopy && item('Copy', () => setInternalClipboard('copy', selected.has(entry.name) ? selectedEntries.map((e) => e.name) : [entry.name]))}
+            {canRename && item('Cut', () => setInternalClipboard('cut', selected.has(entry.name) ? selectedEntries.map((e) => e.name) : [entry.name]))}
+            {clipboard && (clipboard.mode === 'cut' ? canRename : canCopy) && item(`Paste into ${entry.is_dir ? entry.name : dir}`, () => {
               void pasteClipboardTo(entry.is_dir ? joinPath(dir, entry.name) : dir);
             })}
             {item('Copy path', () => void copyText(joinPath(dir, entry.name), 'Path'))}
             {!entry.is_dir && item('Copy contents', () => void copyContents(entry))}
-            {!entry.is_dir && item('Archive…', () => {
+            {!entry.is_dir && canArchive && item('Archive…', () => {
               setPrompt({
                 title: `Archive ${entry.name}`,
                 label: 'Archive name',
                 initial: `${entry.name}.tar.gz`,
                 actionLabel: 'Archive',
-                validate: (v) => (/\.(zip|tar\.gz)$/i.test(v) ? '' : 'Name must end with .zip or .tar.gz'),
+                validate: (v) => (/\.(zip|tar\.gz)$/i.test(v) ? filesPolicyBlockReason(policy, joinPath(dir, v)) || '' : 'Name must end with .zip or .tar.gz'),
                 onSubmit: async (name) => { await startArchive([entry.name], name); },
               });
             })}
-            {item('Permissions…', () => askChmod(entry))}
-            {item('Delete', () => void remove(entry), true)}
+            {canChmod && item('Permissions…', () => askChmod(entry))}
+            {canDelete && item('Delete', () => void remove(entry), true)}
           </div>
         );
       })()}
@@ -1670,8 +1670,14 @@ const InstanceFiles: React.FC<{
             onChange={onEditorChange}
             onSave={(id) => void saveTab(id)}
             onReload={(id) => void reloadTab(id)}
-            onDownload={(tab) => { void downloadPath(instanceId, tab.path, false).catch((e) => toast(errText(e, 'Download failed'), 'error')); }}
-            onToggleReadOnly={(id, readOnly) => setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, readOnly } : t)))}
+            onDownload={(tab) => {
+              if (!canDownload) { toast('Downloads are disabled for this Files page', 'error'); return; }
+              void downloadPath(instanceId, tab.path, false).catch((e) => toast(errText(e, 'Download failed'), 'error'));
+            }}
+            onToggleReadOnly={(id, readOnly) => {
+              if (canWrite === false && readOnly === false) { toast('Editing is disabled for this Files page', 'error'); return; }
+              setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, readOnly } : t)));
+            }}
             onLanguageChange={(id, language) => setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, language } : t)))}
             onCloseAll={() => void closeAllTabs()}
             onToast={toast}
