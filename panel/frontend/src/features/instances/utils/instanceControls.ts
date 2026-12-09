@@ -11,6 +11,100 @@ import { parseSpecDocument } from '@/features/templates/utils/templateSpecYaml';
 
 export type OverviewDefaultTab = 'details' | 'monitoring' | 'manage' | 'activity';
 
+// Built-in control pages that can be renamed / re-pathed / re-iconed from
+// the template Controls tab. Keys are the canonical page slugs; the stored
+// per-page config lives in `instance_controls.shortcuts.<key>` (the legacy
+// key name is kept so existing specs and the backend automation gates keep
+// reading the same block).
+export type ControlPageKey =
+  | 'details'
+  | 'monitoring'
+  | 'manage'
+  | 'activity'
+  | 'terminal'
+  | 'files'
+  | 'ports'
+  | 'automation'
+  | 'users'
+  | 'databases';
+
+export const CONTROL_PAGE_KEYS: ControlPageKey[] = [
+  'details',
+  'monitoring',
+  'manage',
+  'activity',
+  'terminal',
+  'files',
+  'ports',
+  'automation',
+  'users',
+  'databases',
+];
+
+// ControlPageConfig — per-page presentation (URL slug, display name, icon)
+// plus the automation run limits the backend reads from
+// `shortcuts.automation`. Missing keys fall back to the defaults below.
+export interface ControlPageConfig {
+  // URL path segment the page opens at (e.g. "files").
+  slug: string;
+  // Display name in the floating menu / page switcher.
+  label: string;
+  // Custom SVG markup (inner paths or a full <svg>); empty = built-in icon.
+  icon_svg: string;
+  // Icon tint (CSS color); empty = built-in tone.
+  icon_color: string;
+  // Automation-only options (ignored by other pages).
+  allow_edit: boolean;
+  allow_shell: boolean;
+  allow_power: boolean;
+  allow_actions: boolean;
+  allow_backup: boolean;
+  max_timeout_sec: number;
+  max_concurrent_runs: number;
+  max_active_jobs: number;
+}
+
+export type ControlPageConfigs = Record<ControlPageKey, ControlPageConfig>;
+
+function pageConfig(slug: string, label: string): ControlPageConfig {
+  return {
+    slug,
+    label,
+    icon_svg: '',
+    icon_color: '',
+    allow_edit: true,
+    allow_shell: true,
+    allow_power: true,
+    allow_actions: true,
+    allow_backup: true,
+    max_timeout_sec: 1800,
+    max_concurrent_runs: 0,
+    max_active_jobs: 0,
+  };
+}
+
+export const DEFAULT_CONTROL_PAGES: ControlPageConfigs = {
+  details: pageConfig('details', 'Details'),
+  monitoring: pageConfig('monitoring', 'Monitoring'),
+  manage: pageConfig('manage', 'Manage'),
+  activity: pageConfig('activity', 'Activity'),
+  terminal: pageConfig('terminal', 'Terminal'),
+  files: pageConfig('files', 'Files'),
+  ports: pageConfig('ports', 'Ports'),
+  automation: pageConfig('automation', 'Automation'),
+  users: pageConfig('users', 'Users'),
+  databases: pageConfig('databases', 'Databases'),
+};
+
+// defaultControlPages returns a detached copy so editors never mutate the
+// shared defaults.
+export function defaultControlPages(): ControlPageConfigs {
+  return CONTROL_PAGE_KEYS.reduce((out, key) => {
+    out[key] = { ...DEFAULT_CONTROL_PAGES[key] };
+    return out;
+  }, {} as ControlPageConfigs);
+}
+
 export interface InstanceControls {
   // Floating menu — info row.
   show_info_row: boolean;
@@ -48,6 +142,8 @@ export interface InstanceControls {
   allow_external_id_copy: boolean;
   allow_node_link: boolean;
   allow_template_link: boolean;
+  // Per-control-page config (slug / label / icon + automation limits).
+  shortcuts: ControlPageConfigs;
 }
 
 export const DEFAULT_INSTANCE_CONTROLS: InstanceControls = {
@@ -79,12 +175,58 @@ export const DEFAULT_INSTANCE_CONTROLS: InstanceControls = {
   allow_external_id_copy: true,
   allow_node_link: true,
   allow_template_link: true,
+  shortcuts: defaultControlPages(),
 };
 
 const VALID_DEFAULT_TABS: OverviewDefaultTab[] = ['details', 'monitoring', 'manage', 'activity'];
 
 function boolOr(v: unknown, fallback: boolean): boolean {
   return typeof v === 'boolean' ? v : fallback;
+}
+
+function numberOr(v: unknown, fallback: number, cap: number, min = 0): number {
+  if (v === undefined || v === null || v === '') return fallback;
+  const n = typeof v === 'number' ? Math.floor(v) : parseInt(String(v), 10);
+  if (!Number.isFinite(n) || n < min) return fallback;
+  return Math.max(min, Math.min(cap, n));
+}
+
+export function normalizeControlPageSlug(v: unknown): string {
+  if (typeof v !== 'string') return '';
+  const s = v.trim().replace(/^\/+|\/+$/g, '').trim();
+  return s;
+}
+
+// resolveControlPage normalises one shortcuts.<key> entry; absent/garbled
+// entries fall back field-by-field so old snapshots keep working.
+function resolveControlPage(raw: unknown, fallback: ControlPageConfig): ControlPageConfig {
+  const r: Record<string, any> =
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, any>) : {};
+  const slug = normalizeControlPageSlug(r.slug) || fallback.slug;
+  const label = typeof r.label === 'string' && r.label.trim() !== '' ? r.label.trim() : fallback.label;
+  return {
+    slug,
+    label,
+    icon_svg: typeof r.icon_svg === 'string' ? r.icon_svg : fallback.icon_svg,
+    icon_color: typeof r.icon_color === 'string' ? r.icon_color.trim() : fallback.icon_color,
+    allow_edit: boolOr(r.allow_edit, fallback.allow_edit),
+    allow_shell: boolOr(r.allow_shell, fallback.allow_shell),
+    allow_power: boolOr(r.allow_power, fallback.allow_power),
+    allow_actions: boolOr(r.allow_actions, fallback.allow_actions),
+    allow_backup: boolOr(r.allow_backup, fallback.allow_backup),
+    max_timeout_sec: numberOr(r.max_timeout_sec, fallback.max_timeout_sec, 1800, 1),
+    max_concurrent_runs: numberOr(r.max_concurrent_runs, fallback.max_concurrent_runs, 64),
+    max_active_jobs: numberOr(r.max_active_jobs, fallback.max_active_jobs, 1000),
+  };
+}
+
+function resolveControlPages(raw: unknown): ControlPageConfigs {
+  const r: Record<string, any> =
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, any>) : {};
+  return CONTROL_PAGE_KEYS.reduce((out, key) => {
+    out[key] = resolveControlPage(r[key], DEFAULT_CONTROL_PAGES[key]);
+    return out;
+  }, {} as ControlPageConfigs);
 }
 
 // resolveInstanceControls normalises a template spec or instance config
@@ -150,12 +292,85 @@ export function resolveInstanceControls(
     allow_external_id_copy: boolOr(c.allow_external_id_copy, d.allow_external_id_copy),
     allow_node_link: boolOr(c.allow_node_link, d.allow_node_link),
     allow_template_link: boolOr(c.allow_template_link, d.allow_template_link),
+    shortcuts: resolveControlPages(c.shortcuts),
   };
+}
+
+// controlPageSlug/Label/Icon expose the resolved per-page config with the
+// canonical fallback applied.
+export function controlPageSlug(controls: InstanceControls, key: ControlPageKey): string {
+  return normalizeControlPageSlug(controls.shortcuts?.[key]?.slug) || DEFAULT_CONTROL_PAGES[key].slug;
+}
+
+export function controlPageLabel(controls: InstanceControls, key: ControlPageKey): string {
+  const label = controls.shortcuts?.[key]?.label;
+  return typeof label === 'string' && label.trim() !== '' ? label.trim() : DEFAULT_CONTROL_PAGES[key].label;
+}
+
+export function controlPageIconSvg(controls: InstanceControls, key: ControlPageKey): string {
+  return controls.shortcuts?.[key]?.icon_svg || '';
+}
+
+export function controlPageIconColor(controls: InstanceControls, key: ControlPageKey): string {
+  return controls.shortcuts?.[key]?.icon_color || '';
+}
+
+// controlPageKeyForSlug resolves a URL slug (canonical key OR a configured
+// page slug) to its control page key. Unknown slugs return null.
+export function controlPageKeyForSlug(
+  controls: InstanceControls,
+  rawSlug: unknown,
+): ControlPageKey | null {
+  const slug = normalizeControlPageSlug(rawSlug);
+  if (slug === '') return null;
+  for (const key of CONTROL_PAGE_KEYS) {
+    if (slug === key) return key;
+    if (controlPageSlug(controls, key) === slug) return key;
+  }
+  return null;
+}
+
+// controlPageSlugs lists every configured control-page slug (canonical keys
+// included) — used for validation and for de-duplicating custom nav entries.
+export function controlPageSlugs(controls: InstanceControls): string[] {
+  const out = new Set<string>(CONTROL_PAGE_KEYS);
+  for (const key of CONTROL_PAGE_KEYS) out.add(controlPageSlug(controls, key));
+  return [...out];
+}
+
+const CONTROL_PAGE_FIELDS: (keyof ControlPageConfig)[] = [
+  'slug',
+  'label',
+  'icon_svg',
+  'icon_color',
+  'allow_edit',
+  'allow_shell',
+  'allow_power',
+  'allow_actions',
+  'allow_backup',
+  'max_timeout_sec',
+  'max_concurrent_runs',
+  'max_active_jobs',
+];
+
+export function isControlPageCustom(
+  controls: InstanceControls,
+  key: ControlPageKey,
+): boolean {
+  const cur = controls.shortcuts?.[key];
+  const def = DEFAULT_CONTROL_PAGES[key];
+  if (!cur) return false;
+  return CONTROL_PAGE_FIELDS.some((f) => cur[f] !== def[f]);
 }
 
 // isControlsCustom reports whether the block carries any non-default value
 // (used to decide if serializeSpec should persist it).
 export function isControlsCustom(c: InstanceControls): boolean {
   const d = DEFAULT_INSTANCE_CONTROLS;
-  return (Object.keys(d) as (keyof InstanceControls)[]).some((k) => c[k] !== d[k]);
+  if ((Object.keys(d) as (keyof InstanceControls)[])
+    .filter((k) => k !== 'shortcuts')
+    .some((k) => c[k] !== d[k])) {
+    return true;
+  }
+  return CONTROL_PAGE_KEYS.some((key) => isControlPageCustom(c, key));
 }
