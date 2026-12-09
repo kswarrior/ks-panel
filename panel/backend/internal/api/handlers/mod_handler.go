@@ -406,121 +406,61 @@ type modUpsertDTO struct {
 	PermissionsRequested []repository.PermissionReq `json:"permissionsRequested"`
 }
 
-// CreateModHandler installs a mod package (.kspm zip) or, for the Studio / URL
-// / JSON paths, a bare manifest that the panel wraps into a .kspm on disk so
-// every mod is downloadable. Accepted content types:
-//
-//   - application/json: the body is the v1/v2 mod manifest DTO directly (the
-//     Studio + the install-from-JSON paths). The panel synthesises a minimal
-//     .kspm (manifest.json + spec.json) and stores it.
-//   - multipart/form-data: a "package" file part holding the .kspm zip the
-//     admin picked in the Upload button. The zip must carry a manifest.json
-//     (or *.ksmod) at its root; an optional spec.json overrides the manifest's
-//     embedded spec. Everything else in the zip (backend/JS, frontend bundles,
-//     pages/) is extracted to the mod's workdir on activation.
-//
-// Either way the manifest is parsed through ParseManifest so the requested
-// capabilities are validated against the well-known set, the resulting
-// mod_permissions rows start granted = false, and the .kspm package is
-// persisted on disk under <datadir>/mod-packages/<slug>.kspm before the row is
-// committed visible. Returns 201 with the new mod.
+// CreateModHandler installs a mod from an uploaded .kspm package. The
+// multipart "package" part is the only accepted input: a zip with a canonical
+// manifest.json at the archive root. The package is extracted into the storage
+// root first, then the DB row is created; a DB failure removes the freshly
+// installed tree so a duplicate slug never clobbers an existing install.
 func CreateModHandler(w http.ResponseWriter, r *http.Request) {
 	uid, err := UserIDFromContext(r)
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-
-	var rawManifest []byte
-	var specOverride []byte
-	// packageBytes is the .kspm zip to persist on disk. For the multipart paths
-	// it's the uploaded zip verbatim; for the JSON/Studio/URL paths it's
-	// synthesised from the manifest+spec so every mod is downloadable.
-	packageBytes := []byte{}
-	// source tags the install provenance so the mod card + audit timeline can
-	// show where the package came from. JSON bodies default to "json"; multipart
-	// file uploads are "file"; the Studio path (POSTed as JSON but authored
-	// in-browser) overrides this to "studio" via the X-KS-Source header.
-	source := models.ModSourceJSON
+	source := models.ModSourceFile
 	if hs := strings.TrimSpace(r.Header.Get("X-KS-Source")); hs != "" {
 		switch strings.ToLower(hs) {
-		case models.ModSourceFile, models.ModSourceURL, models.ModSourceStudio, models.ModSourceJSON:
+		case models.ModSourceFile, models.ModSourceURL, models.ModSourceStudio:
 			source = strings.ToLower(hs)
 		}
 	}
-
-	ct := r.Header.Get("Content-Type")
-	if strings.HasPrefix(ct, "application/json") {
-		rawManifest, err = io.ReadAll(io.LimitReader(r.Body, 8<<20)) // 8 MiB manifest cap
-		if err != nil {
-			http.Error(w, "read body: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-	} else if strings.HasPrefix(ct, "multipart/") {
-		// Mods install ONLY from a .kspm zip now — the bare .ksmod/.json manifest
-		// upload was removed in favour of bundling pages/code/frontend/backend
-		// assets into one package. The Studio + JSON paths still exist for
-		// authoring without a zip; the panel wraps their manifest into a .kspm.
-		source = models.ModSourceFile // multipart always wins (a file was uploaded)
-		// Cap the whole body at modPackageMaxBytes so an oversized upload can't
-		// pin the goroutine. ParseMultipartForm spills to a temp file past the
-		// memory threshold, so the 8 MiB in-memory cap is the threshold, not max.
-		r.Body = http.MaxBytesReader(w, r.Body, modPackageMaxBytes+1024)
-		if err := r.ParseMultipartForm(8 << 20); err != nil {
-			http.Error(w, "invalid multipart payload: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		file, _, ferr := r.FormFile("package")
-		if ferr != nil {
-			http.Error(w, `missing 'package' file part — mods install from a .kspm zip. Upload a package.`,
-				http.StatusBadRequest)
-			return
-		}
-		defer file.Close()
-		zipBytes, rerr := io.ReadAll(io.LimitReader(file, modPackageMaxBytes+1))
-		if rerr != nil {
-			http.Error(w, "read package: "+rerr.Error(), http.StatusBadRequest)
-			return
-		}
-		if int64(len(zipBytes)) > modPackageMaxBytes {
-			http.Error(w, fmt.Sprintf("package too large (max %d MiB)", modPackageMaxBytes>>20),
-				http.StatusRequestEntityTooLarge)
-			return
-		}
-		if !modengine.IsZipBytes(zipBytes) {
-			http.Error(w, "package is not a valid .kspm zip (missing zip header)", http.StatusBadRequest)
-			return
-		}
-		rawManifest, specOverride, err = modengine.ReadManifestFromZip(zipBytes)
-		if err != nil {
-			http.Error(w, "read package: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		packageBytes = zipBytes
-	} else {
-		http.Error(w, "unsupported content type; use application/json or multipart/form-data", http.StatusUnsupportedMediaType)
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		http.Error(w, "unsupported content type; upload a .kspm package with multipart/form-data", http.StatusUnsupportedMediaType)
 		return
 	}
-
+	r.Body = http.MaxBytesReader(w, r.Body, modPackageMaxBytes+1024)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		http.Error(w, "invalid multipart payload: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	file, _, ferr := r.FormFile("package")
+	if ferr != nil {
+		http.Error(w, `missing 'package' file part - upload a .kspm package`, http.StatusBadRequest)
+		return
+	}
+	defer file.Close()
+	zipBytes, rerr := io.ReadAll(io.LimitReader(file, modPackageMaxBytes+1))
+	if rerr != nil {
+		http.Error(w, "read package: "+rerr.Error(), http.StatusBadRequest)
+		return
+	}
+	if int64(len(zipBytes)) > modPackageMaxBytes {
+		http.Error(w, fmt.Sprintf("package too large (max %d MiB)", modPackageMaxBytes>>20), http.StatusRequestEntityTooLarge)
+		return
+	}
+	if !modengine.IsZipBytes(zipBytes) {
+		http.Error(w, "package is not a valid .kspm zip (missing zip header)", http.StatusBadRequest)
+		return
+	}
+	rawManifest, err := modengine.ReadManifestFromZip(zipBytes)
+	if err != nil {
+		http.Error(w, "read package: "+err.Error(), http.StatusBadRequest)
+		return
+	}
 	in, err := repository.ParseManifest(rawManifest)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
-	}
-	if len(specOverride) > 0 {
-		in.Spec = specOverride
-	}
-
-	// For the JSON / Studio / URL-no-zip paths we synthesise a .kspm so the mod
-	// is downloadable and the v2 engine's file-based backendScript resolution
-	// has a consistent workdir story. The uploaded-zip path already has bytes.
-	if len(packageBytes) == 0 {
-		b, berr := modengine.BuildPackageZip(rawManifest, in.Spec, modengine.PackageExtra(models.ParseV2Manifest(rawManifest)))
-		if berr != nil {
-			http.Error(w, "build package: "+berr.Error(), http.StatusInternalServerError)
-			return
-		}
-		packageBytes = b
 	}
 
 	repo, closeFn := openModRepo()
@@ -529,7 +469,21 @@ func CreateModHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer closeFn()
-
+	exists, err := repo.ModSlugExists(in.Slug)
+	if err != nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	if exists {
+		http.Error(w, "a mod with this slug already exists", http.StatusConflict)
+		return
+	}
+	installed, err := modengine.InstallPackage(in.Slug, zipBytes, false)
+	if err != nil {
+		log.Printf("CreateMod: install %q: %v", in.Slug, err)
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	mod, err := repo.CreateMod(repository.CreateModInput{
 		Name:                 in.Name,
 		Slug:                 in.Slug,
@@ -540,9 +494,12 @@ func CreateModHandler(w http.ResponseWriter, r *http.Request) {
 		PermissionsRequested: in.PermissionsRequested,
 		UploadedBy:           uid,
 		Source:               source,
-		PackageSize:          int64(len(packageBytes)),
+		PackageSize:          installed.Size,
 	})
 	if err != nil {
+		if rerr := modengine.RemoveModDir(in.Slug); rerr != nil {
+			log.Printf("CreateMod: clean up %q after DB error: %v", in.Slug, rerr)
+		}
 		log.Println("CreateMod error:", err)
 		var incompat *models.IncompatibilityError
 		if errors.As(err, &incompat) {
@@ -555,7 +512,6 @@ func CreateModHandler(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
-		// Duplicate slug -> UNIQUE violation; report a friendly 409.
 		if strings.Contains(err.Error(), "UNIQUE") || strings.Contains(err.Error(), "unique") {
 			http.Error(w, "a mod with this slug already exists", http.StatusConflict)
 			return
@@ -563,23 +519,12 @@ func CreateModHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-
-	// Persist the .kspm zip on disk so the download + activation paths resolve
-	// it. A failure here leaves an installable row with package_size set but no
-	// backing file: the download handler synthesises on demand and the v2 engine
-	// degrades to manifest-only. We log rather than roll back so a flaky disk
-	// doesn't strand the (already-inserted) mod the admin just uploaded.
-	if err := modengine.SavePackage(in.Slug, packageBytes); err != nil {
-		log.Printf("CreateMod: save .kspm for %q: %v", in.Slug, err)
-	} else {
-		recordModInstallHistory(repo, mod, packageBytes, uid, "installed", "initial install")
-	}
-
+	recordModInstallHistory(repo, mod, zipBytes, uid, "installed", "initial install")
 	RecordActivity(r, repository.ActivityInput{
 		Category:    models.ActivityCategoryMod,
 		Action:      "create",
 		TargetLabel: in.Name,
-		Message:     fmt.Sprintf("uploaded mod %q (slug=%s, source=%s, %d permission requests, %.1f KiB package)", in.Name, in.Slug, source, len(in.PermissionsRequested), float64(len(packageBytes))/1024.0),
+		Message:     fmt.Sprintf("installed mod %q (slug=%s, source=%s, %d permission requests, %.1f KiB package)", in.Name, in.Slug, source, len(in.PermissionsRequested), float64(installed.Size)/1024.0),
 	})
 	writeJSONStatus(w, http.StatusCreated, toModResponse(repo, mod))
 }
