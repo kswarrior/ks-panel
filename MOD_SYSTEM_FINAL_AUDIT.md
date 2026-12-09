@@ -9,7 +9,7 @@ settings, lifecycle/status, scheduler, and the mod frontend.
 
 **PASS** for the scoped verification below. Every gate ended with a real
 build/test/typecheck run, and the final gate (`bash rebuild.sh`) completed at
-version **1.0.410**.
+version **1.0.411**.
 
 Caveats are recorded under *Residual gaps*: no live panel was started against a
 real DB with an active Goja mod in this environment, and this checkout's
@@ -28,8 +28,8 @@ real DB with an active Goja mod in this environment, and this checkout's
 | Frontend typecheck | `cd panel/frontend && npm run typecheck` | PASS (`tsc --noEmit`) |
 | Frontend lint | `cd panel/frontend && npm run lint` | PASS (`tsc --noEmit`) |
 | Frontend tests | `cd panel/frontend && npm test` | PASS — 23/23 (`tests/*.test.mjs`) |
-| Final gate | `bash rebuild.sh` | PASS — frontend + `kspanel` 63M + `ksedge` 16M, checksums stamped, `version.json` = 1.0.410 |
-| Final hashes | `release/version.json` | `kspanel` `1dad61a818f8…3364a`, `ksedge` `23a1d8c8312b…2a4f` |
+| Final gate | `bash rebuild.sh` | PASS — frontend + `kspanel` 63M + `ksedge` 16M, checksums stamped, `version.json` = 1.0.411 |
+| Final hashes | `release/version.json` | `kspanel` `8a08810f052e…0997`, `ksedge` `86ce6a7c6a8a…e9e5` |
 
 ## Feature checklist
 
