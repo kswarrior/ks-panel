@@ -2,6 +2,8 @@
 // Keep the capability codes in sync with internal/models/mod.go's CapXxx
 // constants — the backend repo rejects any other string at insert time.
 
+import { buildKspm } from '@/shared/lib/kspm';
+
 // One capability a mod declared it needs in its manifest's
 // `permissionsRequested[]`. The panel treats activation as unsafe until
 // every row for the mod has `granted === true` — the admin must explicitly
@@ -500,13 +502,12 @@ export interface ModEngineToggleResponse {
 
 // One built-in sample mod advertised by GET /api/mods/samples. `permissions`
 // previews the approval flow before installing; `has_script` says whether
-// the sample ships an inline v2 backend script.
+// the sample package ships backend code.
 export interface ModSample {
   key: string;
   name: string;
   description: string;
   icon: string;
-  engine_version: number;
   permissions: PermissionRequest[];
   has_script: boolean;
 }
