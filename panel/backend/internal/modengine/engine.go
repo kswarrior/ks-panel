@@ -714,7 +714,7 @@ func bundleURLFor(man models.ModManifest, workDir, slug, version string) string 
 	if v == "" {
 		v = "0"
 	}
-	return "/api/mods/v1/assets/" + url.PathEscape(slug) + "/" +
+	return "/api/mods/assets/" + url.PathEscape(slug) + "/" +
 		escapeBundlePath(relPath) + "?v=" + url.QueryEscape(v)
 }
 
@@ -726,27 +726,6 @@ func escapeBundlePath(p string) string {
 		parts[i] = url.PathEscape(s)
 	}
 	return strings.Join(parts, "/")
-}
-
-// InlineBundle returns the inline `uiBundleSource` of an ACTIVE mod when the
-// requested asset path matches its effective bundle path. The asset handler
-// falls back to this when no file exists on disk — the Studio / sample / JSON
-// install paths carry the bundle inside the manifest instead of a zip. Returns
-// (nil, false) for unknown slugs, non-matching paths, stopped mods, and mods
-// without inline source (callers then answer 404).
-func (e *ModEngine) InlineBundle(slug, rel string) ([]byte, bool) {
-	e.mu.RLock()
-	entry := e.entries[slug]
-	e.mu.RUnlock()
-	if entry == nil || strings.TrimSpace(entry.manifest.UIBundleSource) == "" {
-		return nil, false
-	}
-	want := path.Clean(entry.manifest.EffectiveUIBundlePath())
-	got := path.Clean(strings.TrimPrefix(filepath.ToSlash(rel), "/"))
-	if got != want {
-		return nil, false
-	}
-	return []byte(entry.manifest.UIBundleSource), true
 }
 
 // defaultEngine is the package-level engine handlers resolve when none is
