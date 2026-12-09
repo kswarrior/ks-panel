@@ -270,11 +270,6 @@ func RunMigrations(d Dialect, db *sql.DB) error {
 			// runtime guard below: the mysql body carries a bare
 			// CREATE INDEX (no IF NOT EXISTS), which would fail with
 			// "duplicate key name" on every re-launch — mirrors 055.
-			if !hasColumn(d, db, "mods", "engine_version") {
-				if _, err := db.Exec("ALTER TABLE mods ADD COLUMN " + addColumnIfNotExistsPrefix(d) + "engine_version INTEGER NOT NULL DEFAULT 1"); err != nil {
-					return fmt.Errorf("migration %s failed: %w", name, err)
-				}
-			}
 			body, rerr := readMigrationsFile(fsys, name)
 			if rerr != nil {
 				return rerr
@@ -920,6 +915,23 @@ func RunMigrations(d Dialect, db *sql.DB) error {
 			if err := guardedCreateIndex(d, db, name, "instance_metrics_history", "instance_metrics_history_retention_idx", "recorded_at"); err != nil {
 				return err
 			}
+			continue
+		case name == "096_drop_mod_engine_versions.sql":
+			// The single unified mod manifest has no engine-generation
+			// column. Drop the legacy columns guarded so a fresh DB (where
+			// 020 no longer adds engine_version) and an upgraded DB both
+			// converge. MySQL has no DROP COLUMN IF EXISTS, hence the
+			// hasColumn pre-check for every dialect.
+			for _, col := range []struct{ table, column string }{
+				{"mods", "engine_version"},
+				{"mod_upgrade_history", "from_engine_version"},
+				{"mod_upgrade_history", "to_engine_version"},
+			} {
+				if err := guardedDropColumn(d, db, col.table, col.column); err != nil {
+					return fmt.Errorf("migration %s failed: %w", name, err)
+				}
+			}
+			log.Printf("Running migration %s", name)
 			continue
 		case name == "065_tickets_attachments_sla_notify.sql":
 			// Ticket attachments + SLA sidecar + notification prefs. The
@@ -1914,6 +1926,17 @@ func addColumnIfNotExistsPrefix(d Dialect) string {
 		return "IF NOT EXISTS "
 	}
 	return ""
+}
+
+// guardedDropColumn drops a column when it exists. MySQL has no
+// DROP COLUMN IF EXISTS on older versions, so every dialect uses the
+// hasColumn pre-check before issuing the bare statement.
+func guardedDropColumn(d Dialect, db *sql.DB, table, column string) error {
+	if !hasColumn(d, db, table, column) {
+		return nil
+	}
+	_, err := db.Exec(fmt.Sprintf("ALTER TABLE %s DROP COLUMN %s", table, column))
+	return err
 }
 
 // readDir reads the dialect's migrations fs and returns the entries in

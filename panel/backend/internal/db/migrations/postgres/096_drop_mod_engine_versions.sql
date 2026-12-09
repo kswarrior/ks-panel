@@ -1,0 +1,7 @@
+-- Remove the legacy manifest-generation columns. The migration runner applies
+-- these guarded DROP COLUMN statements with an information_schema/pragma
+-- pre-check so the file is idempotent on every engine.
+--
+--   ALTER TABLE mods DROP COLUMN engine_version;
+--   ALTER TABLE mod_upgrade_history DROP COLUMN from_engine_version;
+--   ALTER TABLE mod_upgrade_history DROP COLUMN to_engine_version;
