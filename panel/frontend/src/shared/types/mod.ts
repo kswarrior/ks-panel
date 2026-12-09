@@ -132,7 +132,6 @@ export const MOD_SOURCES: ModSourceMeta[] = [
   { key: 'file',   label: 'Uploaded file', dot: 'bg-sky-400',   badge: 'bg-sky-900/40 text-sky-200 border-sky-700/50' },
   { key: 'url',    label: 'Installed from URL', dot: 'bg-violet-400', badge: 'bg-violet-900/40 text-violet-200 border-violet-700/50' },
   { key: 'studio', label: 'Built in Mod Studio', dot: 'bg-emerald-400', badge: 'bg-emerald-900/40 text-emerald-200 border-emerald-700/50' },
-  { key: 'json',   label: 'Posted as JSON', dot: 'bg-amber-400', badge: 'bg-amber-900/40 text-amber-200 border-amber-700/50' },
   { key: 'sample', label: 'Built-in sample', dot: 'bg-teal-400', badge: 'bg-teal-900/40 text-teal-200 border-teal-700/50' },
 ];
 
@@ -275,13 +274,9 @@ export interface ModActivateConflict {
 }
 
 // ---------------------------------------------------------------------------
-// Mod Engine v2 client-side types.
+// Unified `.kspm` manifest.
 // ---------------------------------------------------------------------------
 
-// v2 manifest extension. Every field below the v1 set is OPTIONAL — a v1
-// manifest decodes into an object with `engineVersion === 1` and empty v2
-// arrays, which is the contract the React slot loader branches on so an
-// admin-uploaded v1 mod never tries to fetch a JS bundle.
 export interface ModRequires {
   mods?: Record<string, string>;
   panel?: string;
@@ -289,52 +284,38 @@ export interface ModRequires {
   sdk?: string;
 }
 
-export interface ModManifestV2 {
+export interface ModEntrypoints {
+  frontend?: string;
+  backend?: string;
+}
+
+export interface ModManifest {
   name: string;
   slug: string;
   version?: string;
   description?: string;
-  // Manifest schema version. 1/2 are historical; 3 opts into requires/
-  // provides/conflicts and marketplace metadata. engineVersion 3 is accepted
-  // by the backend as a shorthand for apiVersion 3.
-  apiVersion?: 1 | 2 | 3;
-  // 1 = static v1 manifest (no JS runtime). 2 = event-driven Goja engine.
-  engineVersion: 1 | 2 | 3;
-  // Entry JS file the panel's embedded VM evaluates on activation.
-  backendScript?: string;
-  // Inline script source (self-contained dev manifest). Preferred over the
-  // file path when both are set.
-  backendScriptSource?: string;
-  // Zip-relative path of the mod's frontend bundle inside its .kspm package
-  // (default "frontend/bundle.js"). Served at
-  // /api/mods/v1/assets/<slug>/<uiBundle>; the slot loader injects it as an
-  // ES module when the mod declares slots.
-  uiBundle?: string;
-  // Inline JS variant of the frontend bundle (mirrors backendScriptSource).
-  // Studio / sample / JSON installs have no package zip, so the bundle
-  // travels inside the manifest; the asset handler serves it at the uiBundle
-  // path and it wins over a file with the same name. Capped at 1 MiB.
-  uiBundleSource?: string;
+  author?: string;
+  // Package-relative entry files. Omitted fields fall back to
+  // frontend/bundle.js and backend/main.js at runtime.
+  entrypoints?: ModEntrypoints;
   // Frontend injection points the mod registers into the panel layout.
   slots?: SlotDefinition[];
-  // Event listeners (pre/post) the backendScript subscribes to.
+  // Event listeners (pre/post) the backend entrypoint subscribes to.
   hooks?: HookDefinition[];
-  // Cron schedules the engine runs while the mod is active (M12). Runtime
-  // only — re-registered on each activation from this manifest block.
+  // Cron schedules the engine runs while the mod is active.
   schedules?: ModScheduleDefinition[];
   // Custom mod-scoped RBAC keys surfaced next to the host capabilities.
   permissionsDeclared?: CustomPermission[];
   // Typed settings the admin configures on the mod's detail page; the mod
-  // reads them at runtime via ks.settings.get(key). Keep the schema rules in
-  // sync with models.ValidateSettings in internal/models/mod.go.
+  // reads them at runtime via ks.settings.get(key).
   settings?: ModSettingDefinition[];
-  // v3 dependency + compatibility block. Both the flat map form
+  // Dependency + compatibility block. Both the flat map form
   // ({"other-mod": ">=1.2.3"}) and the structured form are accepted.
   requires?: ModRequires;
-  // v3 ownership tokens; two active mods may not provide the same token.
+  // Ownership tokens; two active mods may not provide the same token.
   provides?: string[];
   conflicts?: string[];
-  // v3 marketplace metadata (untrusted, rendered only).
+  // Marketplace metadata (untrusted, rendered only).
   publisher?: string;
   license?: string;
   homepage?: string;
@@ -347,7 +328,7 @@ export interface ModManifestV2 {
   permissionsRequested?: PermissionRequest[];
 }
 
-// One frontend injection point a v2 mod declares. The panel renders a <Slot
+// One frontend injection point a mod declares. The panel renders a <Slot
 // name="…" /> at each well-known location; the registry looks up every active
 // mod that declared a slot of that name and mounts its `component`.
 //
@@ -439,7 +420,7 @@ export interface ModSettingsResponse {
   settings: ModSettingView[];
 }
 
-// One slot served by /api/mods/v1/slots. `mod` is the owning slug; the loader
+// One slot served by /api/mods/slots. `mod` is the owning slug; the loader
 // maps (slot name) -> registration and resolves the React component from the
 // mod's bundle registry. `bundle_url` (absent for mods that ship no bundle)
 // is the ES-module URL the loader injects, with a version cache-buster.
@@ -457,7 +438,7 @@ export interface RegisteredSlot {
 // the UI can warn "scripts not executing" when the panel ships in noop mode.
 export type ModEngineMode = 'noop' | 'goja';
 
-// Shape of the /api/mods/v1/slots response. `enabled` mirrors the engine
+// Shape of the /api/mods/slots response. `enabled` mirrors the engine
 // kill switch (additive field; absent on older backends).
 export interface SlotRegistryResponse {
   mode: ModEngineMode;
