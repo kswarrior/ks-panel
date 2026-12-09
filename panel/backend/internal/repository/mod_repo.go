@@ -170,13 +170,12 @@ type CreateModInput struct {
 	PermissionsRequested []PermissionReq
 	UploadedBy           int64
 	// Source / SourceURL track the install provenance for the audit
-	// timeline + mod card ("url", "file", "studio", "json"). SourceURL is
+	// timeline + mod card ("file", "url", "studio", "sample"). SourceURL is
 	// only meaningful when Source == "url".
 	Source    string
 	SourceURL string
-	// PackageSize records the byte size of the .kspm zip the panel stored on
-	// disk for this mod; 0 means no on-disk package (synthesize on download).
-	// The handler sets it after persisting the package file.
+	// PackageSize records the byte size of the installed folder on disk; the
+	// package is always extracted, never kept as a second zip copy.
 	PackageSize int64
 }
 

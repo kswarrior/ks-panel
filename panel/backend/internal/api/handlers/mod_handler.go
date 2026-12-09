@@ -391,9 +391,10 @@ func RollbackModHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, toModResponse(repo, mod))
 }
 
-// modUpsertDTO is the JSON body the frontend sends when it creates/updates a
-// mod through the form (as opposed to uploading a .kspm package). It mirrors the
-// manifest shape directly so the admin can hand-author a mod without a file.
+// modUpsertDTO is the JSON body the frontend sends when it edits an installed
+// mod's editable metadata (name/version/description/spec). Package contents and
+// the requested-permission set are immutable here; changing either requires an
+// upgrade upload instead.
 type modUpsertDTO struct {
 	Name                 string                     `json:"name"`
 	Slug                 string                     `json:"slug"`
@@ -527,7 +528,7 @@ func CreateModHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // installFromURLDTO is the JSON body the Mods page sends to
-// POST /api/mods/url. `url` is the manifest URL the panel should fetch;
+// POST /api/mods/url. `url` is the .kspm package URL the panel should fetch;
 // the response shape mirrors the standard create handler so the SPA can reuse
 // the same install flow.
 type installFromURLDTO struct {
@@ -665,10 +666,9 @@ func fetchManifestFromURL(ctx context.Context, raw string) ([]byte, error) {
 			fmt.Sprintf("origin returned HTTP %d for %s", resp.StatusCode, u.String()),
 		}
 	}
-	// We accept text-ish content types (raw manifests) AND zip content types
-	// (.kspm packages). The downstream ParseManifest / ReadManifestFromZip
-	// calls reject anything that isn't valid JSON or a valid zip regardless,
-	// so we whitelist broadly by prefix and let the sniff (IsZipBytes) decide.
+	// The response must be a .kspm archive. We still accept the common zip
+	// content types plus octet-stream (many file hosts mislabel downloads);
+	// the IsZipBytes sniff and ReadManifestFromZip validation decide.
 	ct := resp.Header.Get("Content-Type")
 	if ct != "" && !strings.HasPrefix(ct, "application/json") &&
 		!strings.HasPrefix(ct, "text/") && !strings.HasPrefix(ct, "application/octet-stream") &&
@@ -788,11 +788,11 @@ func portFromHost(hostport, scheme string) string {
 	}
 }
 
-// InstallModFromURLHandler fetches a mod manifest from the supplied URL,
-// parses it through the same path CreateModHandler uses, and inserts it
-// (inactive, pending admin approval). The fetched URL is recorded on the
-// row so the audit timeline + card chip show the install provenance. Gated
-// by MODS_CREATE in the route table.
+// InstallModFromURLHandler fetches a .kspm package from the supplied URL and
+// installs it through the same pipeline CreateModHandler uses (inactive,
+// pending admin approval). The fetched URL is recorded on the row so the audit
+// timeline + card chip show the install provenance. Gated by MODS_CREATE in the
+// route table.
 func InstallModFromURLHandler(w http.ResponseWriter, r *http.Request) {
 	uid, err := UserIDFromContext(r)
 	if err != nil {
@@ -962,11 +962,11 @@ func UpdateModHandler(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, toModResponse(repo, mod))
 }
 
-// UpgradeModHandler replaces an installed mod's manifest + package. It accepts
-// the same content types as CreateModHandler: application/json (a manifest the
-// panel wraps into a .kspm) or multipart/form-data with a "package" zip. The
-// mod must be inactive; the slug is immutable. New/changed capabilities start
-// pending so the admin re-approves the expanded power surface.
+// UpgradeModHandler replaces an installed mod's package. It accepts the same
+// multipart/form-data shape as CreateModHandler ("package" is a .kspm zip). The
+// mod must be inactive; the slug is immutable. Snapshots are taken first,
+// `.data/` is preserved, and new/changed capabilities start pending so the
+// admin re-approves the expanded power surface.
 func UpgradeModHandler(w http.ResponseWriter, r *http.Request) {
 	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
 	if err != nil {
@@ -1751,8 +1751,8 @@ func BootModEngine(ctx context.Context) {
 }
 
 // DownloadModHandler streams the installed mod's .kspm package back to the
-// admin. The archive is re-zipped from the canonical on-disk directory (the
-// single source of truth), excluding .data and .system, so the download can be
+// admin. The archive is re-zipped from the canonical folder-per-mod directory
+// (single source of truth), excluding .data and .system, so the download can be
 // uploaded again through the normal install pipeline. VIEW-gated so a
 // read-only admin can still pull a package.
 func DownloadModHandler(w http.ResponseWriter, r *http.Request) {

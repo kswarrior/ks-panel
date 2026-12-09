@@ -608,10 +608,10 @@ func NewRouter() http.Handler {
 		r.Route("/api/mods", func(r chi.Router) {
 			r.With(requireUmbrellaOrAction(modsG, permissions.ActionView)).Get("/", handlers.ListModsHandler)
 			r.With(requireUmbrellaOrAction(modsG, permissions.ActionCreate)).Post("/", handlers.CreateModHandler)
-			// Install-from-URL: server-side fetch of a public manifest URL,
-			// then the same parse + insert path the file upload uses. SSRF-
-			// guarded (only public IPs, DNS-pinned, size/time capped) — see
-			// InstallModFromURLHandler for the full policy.
+			// Install-from-URL: server-side fetch of a public .kspm package,
+			// then the same validation + extraction pipeline the file upload
+			// uses. SSRF-guarded (only public IPs, DNS-pinned, size/time
+			// capped) — see InstallModFromURLHandler for the full policy.
 			r.With(requireUmbrellaOrAction(modsG, permissions.ActionCreate)).Post("/url", handlers.InstallModFromURLHandler)
 			// Static literals before param routes so chi's radix tree resolves
 			// "/samples" and "/engine" as literals instead of capturing them
@@ -637,10 +637,10 @@ func NewRouter() http.Handler {
 			r.With(requireUmbrellaOrAction(modsG, permissions.ActionView)).Get("/{id}/status", handlers.ModStatusHandler)
 			r.With(requireUmbrellaOrAction(modsG, permissions.ActionEdit)).Post("/{id}/rollback", handlers.RollbackModHandler)
 			r.With(requireUmbrellaOrAction(modsG, permissions.ActionDelete)).Delete("/{id}", handlers.DeleteModHandler)
-			// Download the mod's .kspm package zip (the on-disk bundle if it
-			// was uploaded as a zip, else synthesised from manifest+spec so
-			// every mod is downloadable). View-gated so a read-only admin can
-			// pull a package too.
+			// Download the mod's .kspm package zip, re-zipped from the
+			// installed folder (excluding .data/.system) so it can be
+			// re-installed. View-gated so a read-only admin can pull a
+			// package too.
 			r.With(requireUmbrellaOrAction(modsG, permissions.ActionView)).Get("/{id}/download", handlers.DownloadModHandler)
 			// Per-capability approval: the admin's explicit "yes/no" for each
 			// requested permission. Activation refuses to flip until every
