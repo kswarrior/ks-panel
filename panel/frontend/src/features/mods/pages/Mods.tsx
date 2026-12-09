@@ -237,21 +237,16 @@ const Mods: React.FC = () => {
   }, [filterOpen]);
 
   // ---- upload flow ---------------------------------------------------------
-  // Packages are .kspm zip archives (manifest.json + bundled frontend/backend/
-  // page assets). We can't parse the manifest client-side without a zip lib,
-  // so the selected file is just stored; the server parses + validates the
-  // manifest inside the zip and returns the resulting mod for the card list.
+  // Packages are .kspm zip archives (manifest.json + the files its entrypoints
+  // reference). The server validates and extracts the archive, then returns
+  // the resulting mod for the card list.
   const onPickUpload = (file: File) => {
     setUploadFile(file);
     setUploadError('');
-    // Light sanity check: the user picked a file with a zip-ish extension /
-    // type. The server does the real zip-header + manifest validation.
-    // .ksmod is the legacy single-file spelling the backend still accepts
-    // inside a package, so don't warn on it.
-    const nameOk = /\.(kspm|ksmp|ksmod|zip)$/i.test(file.name);
+    const nameOk = /\.kspm$/i.test(file.name);
     const typeOk = file.type === '' || /zip/i.test(file.type);
     if (!nameOk && !typeOk) {
-      setUploadError('That does not look like a .kspm package (zip). The panel will still try to read it.');
+      setUploadError('That does not look like a .kspm package. The panel will still validate the archive.');
     }
   };
 
@@ -272,7 +267,7 @@ const Mods: React.FC = () => {
   };
 
   const doUrlInstall = async () => {
-    if (!urlInput.trim()) { setUrlError('Enter a manifest URL.'); return; }
+    if (!urlInput.trim()) { setUrlError('Enter a .kspm package URL.'); return; }
     setUrlBusy(true);
     setUrlError('');
     try {
@@ -814,6 +809,19 @@ return (
             </button>
           )}
           <button
+            onClick={() => void openStorage()}
+            aria-label="Mod storage settings"
+            className="ks-tab inline-flex items-center justify-center"
+            style={PILL_TAB_STYLE}
+            title="Mod storage settings"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4">
+              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+              <path d="M12 11v4" />
+              <path d="M10 13h4" />
+            </svg>
+          </button>
+          <button
             onClick={openInstall}
             aria-label="Install Mod"
             className="ks-tab inline-flex items-center justify-center"
@@ -1146,7 +1154,7 @@ return (
               <span className="text-xs text-gray-400">Package file</span>
               <input
                 type="file"
-                accept=".kspm,.ksmp,.ksmod,.zip,application/zip,application/x-zip-compressed"
+                accept=".kspm,application/zip,application/x-zip-compressed"
                 onChange={(e) => { const f = e.target.files?.[0] || null; if (f) onPickUpload(f); }}
                 className="block w-full mt-1 text-sm text-gray-300 file:mr-3 file:px-3 file:py-1.5 file:rounded file:border-0 file:bg-white file:text-black file:text-sm hover:file:bg-gray-200"
               />
@@ -1171,22 +1179,23 @@ return (
         {installTab === 'url' && (
           <>
             <p className="text-xs text-gray-400">
-              Paste a manifest URL. The panel fetches it <span className="text-emerald-300">server-side</span>{' '}
-              (SSRF-guarded — only public hosts, DNS-pinned, size + time capped), parses the body,
-              and installs the mod <span className="text-amber-300">inactive</span> through the same path as a file upload.
+              Paste a <code className="text-gray-300">.kspm</code> package URL. The panel fetches it{' '}
+              <span className="text-emerald-300">server-side</span> (SSRF-guarded — only public hosts,
+              DNS-pinned, size + time capped), validates the archive, and installs it{' '}
+              <span className="text-amber-300">inactive</span> through the same path as a file upload.
             </p>
             <label className="block">
-              <span className="text-xs text-gray-400">Manifest URL</span>
+              <span className="text-xs text-gray-400">Package URL</span>
               <input
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="https://example.com/mods/my-mod.ksmod"
+                placeholder="https://example.com/mods/my-mod.kspm"
                 className="block w-full mt-1 bg-black/30 border border-white/10 rounded-md text-sm text-white px-3 py-1.5 font-mono focus:outline-none focus:border-white/40"
               />
             </label>
             <p className="text-[11px] text-gray-500">
-              The response must be valid JSON. The fetched URL is recorded on the mod row so the audit timeline shows
-              the install provenance.
+              The response must be a .kspm zip with manifest.json at its root. The fetched URL is recorded
+              on the mod row so the audit timeline shows the install provenance.
             </p>
             {urlError && <p className="text-red-400 text-xs">{urlError}</p>}
           </>
