@@ -1329,27 +1329,29 @@ const InstanceFiles: React.FC<{
       </div>
 
       <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-2">
-        <div className="relative min-w-[180px] flex-1">
-          <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500">{icon(<><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>)}</span>
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search this folder…"
-            className="w-full rounded-lg border border-white/10 bg-black/20 py-1.5 pl-8 pr-3 text-xs text-white outline-none placeholder:text-gray-600 focus:border-sky-400/50"
-          />
-          {query && (
-            <button type="button" onClick={() => setQuery('')} className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-gray-500 hover:text-white" aria-label="Clear search">
-              {icon(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>)}
-            </button>
-          )}
-        </div>
-        <button type="button" className={button} onClick={() => askCreate(false)}>{icon(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="12" y1="18" x2="12" y2="12" /><line x1="9" y1="15" x2="15" y2="15" /></>)} <span className="hidden sm:inline">New file</span></button>
-        <button type="button" className={button} onClick={() => askCreate(true)}>{icon(<><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" /><line x1="12" y1="10" x2="12" y2="16" /><line x1="9" y1="13" x2="15" y2="13" /></>)} <span className="hidden sm:inline">New folder</span></button>
-        <button type="button" className={button} onClick={() => fileInput.current?.click()}>{icon(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></>)} <span className="hidden sm:inline">Upload</span></button>
-        <button type="button" className={button} onClick={() => folderInput.current?.click()} title="Upload a folder">{icon(<><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" /><polyline points="12 11 12 17" /><polyline points="9 14 12 11 15 14" /></>)} <span className="hidden md:inline">Folder</span></button>
-        <button type="button" className={button} onClick={askUploadUrl}>{icon(<><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5" /><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" /></>)} <span className="hidden md:inline">From URL</span></button>
-        {dir !== '/' && <button type="button" className={button} onClick={archiveFolder}>{icon(<><rect x="3" y="3" width="18" height="18" rx="2" /><line x1="12" y1="3" x2="12" y2="9" /><line x1="10" y1="6" x2="14" y2="6" /></>)} <span className="hidden md:inline">Archive</span></button>}
-        {clipboard && (
+        {canSearch && (
+          <div className="relative min-w-[180px] flex-1">
+            <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-500">{icon(<><circle cx="11" cy="11" r="7" /><line x1="21" y1="21" x2="16.65" y2="16.65" /></>)}</span>
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search this folder…"
+              className="w-full rounded-lg border border-white/10 bg-black/20 py-1.5 pl-8 pr-3 text-xs text-white outline-none placeholder:text-gray-600 focus:border-sky-400/50"
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery('')} className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-gray-500 hover:text-white" aria-label="Clear search">
+                {icon(<><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></>)}
+              </button>
+            )}
+          </div>
+        )}
+        {canWrite && <button type="button" className={button} onClick={() => askCreate(false)}>{icon(<><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="12" y1="18" x2="12" y2="12" /><line x1="9" y1="15" x2="15" y2="15" /></>)} <span className="hidden sm:inline">New file</span></button>}
+        {canMkdir && <button type="button" className={button} onClick={() => askCreate(true)}>{icon(<><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" /><line x1="12" y1="10" x2="12" y2="16" /><line x1="9" y1="13" x2="15" y2="13" /></>)} <span className="hidden sm:inline">New folder</span></button>}
+        {canUpload && <button type="button" className={button} onClick={() => fileInput.current?.click()}>{icon(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></>)} <span className="hidden sm:inline">Upload</span></button>}
+        {canUpload && <button type="button" className={button} onClick={() => folderInput.current?.click()} title="Upload a folder">{icon(<><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z" /><polyline points="12 11 12 17" /><polyline points="9 14 12 11 15 14" /></>)} <span className="hidden md:inline">Folder</span></button>}
+        {canUrlUpload && <button type="button" className={button} onClick={askUploadUrl}>{icon(<><path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.5 1.5" /><path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.5-1.5" /></>)} <span className="hidden md:inline">From URL</span></button>}
+        {canArchive && dir !== '/' && <button type="button" className={button} onClick={archiveFolder}>{icon(<><rect x="3" y="3" width="18" height="18" rx="2" /><line x1="12" y1="3" x2="12" y2="9" /><line x1="10" y1="6" x2="14" y2="6" /></>)} <span className="hidden md:inline">Archive</span></button>}
+        {clipboard && (clipboard.mode === 'cut' ? canRename : canCopy) && (
           <button type="button" className={button} onClick={() => void pasteClipboard()} title={`Paste ${clipboard.names.length} item(s) from ${clipboard.dir}`}>
             {icon(<><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></>)} Paste ({clipboard.names.length})
           </button>
@@ -1357,18 +1359,27 @@ const InstanceFiles: React.FC<{
         <input ref={fileInput} type="file" multiple className="hidden" onChange={(e) => startUploads(e.target.files)} />
         <input ref={folderInput} type="file" multiple className="hidden" {...({ webkitdirectory: '', directory: '' } as any)} onChange={(e) => startUploads(e.target.files)} />
       </div>
+      {policy.readOnly && (
+        <div className="flex items-center gap-2 border-b border-amber-400/20 bg-amber-500/[0.08] px-3 py-1.5 text-[11px] text-amber-200">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="10" rx="2" />
+            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          </svg>
+          Read-only mode — browse, preview, download and search only. Uploads, edits, renames, copies and deletes are disabled.
+        </div>
+      )}
 
       {selected.size > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 border-b border-sky-400/20 bg-sky-500/[0.08] px-3 py-1.5 text-[11px] text-sky-100">
           <span className="mr-1 font-semibold">{selected.size} selected</span>
-          <button type="button" className={button} onClick={() => void bulkDownload()}>Download</button>
-          <button type="button" className={button} onClick={() => bulkCopyMove('copy')}>Copy to…</button>
-          <button type="button" className={button} onClick={() => bulkCopyMove('move')}>Move to…</button>
-          <button type="button" className={button} onClick={() => bulkArchive()}>Archive</button>
-          <button type="button" className={button} onClick={bulkChmod}>Permissions</button>
-          <button type="button" className={button} onClick={() => setInternalClipboard('copy', selectedEntries.map((e) => e.name))}>Copy</button>
-          <button type="button" className={button} onClick={() => setInternalClipboard('cut', selectedEntries.map((e) => e.name))}>Cut</button>
-          <button type="button" className={`${button} hover:text-red-200`} onClick={() => void bulkDelete()}>Delete</button>
+          {canDownload && <button type="button" className={button} onClick={() => void bulkDownload()}>Download</button>}
+          {canCopy && <button type="button" className={button} onClick={() => bulkCopyMove('copy')}>Copy to…</button>}
+          {canRename && <button type="button" className={button} onClick={() => bulkCopyMove('move')}>Move to…</button>}
+          {canArchive && <button type="button" className={button} onClick={() => bulkArchive()}>Archive</button>}
+          {canChmod && <button type="button" className={button} onClick={bulkChmod}>Permissions</button>}
+          {canCopy && <button type="button" className={button} onClick={() => setInternalClipboard('copy', selectedEntries.map((e) => e.name))}>Copy</button>}
+          {canRename && <button type="button" className={button} onClick={() => setInternalClipboard('cut', selectedEntries.map((e) => e.name))}>Cut</button>}
+          {canDelete && <button type="button" className={`${button} hover:text-red-200`} onClick={() => void bulkDelete()}>Delete</button>}
           <button type="button" className={`${button} ml-auto`} onClick={() => setSelected(new Set())}>Clear</button>
         </div>
       )}
@@ -1513,7 +1524,7 @@ const InstanceFiles: React.FC<{
                   return (
                     <tr
                       key={entry.name}
-                      draggable
+                      draggable={canRename}
                       onDragStart={(e) => onRowDragStart(e, entry)}
                       onDragEnd={() => { setDropTarget(null); dragPayload.current = null; }}
                       onContextMenu={(e) => {
@@ -1545,23 +1556,31 @@ const InstanceFiles: React.FC<{
                       <td className="hidden px-3 py-1.5 font-mono text-[11px] text-gray-500 lg:table-cell">{entry.mode || '—'}</td>
                       <td className="whitespace-nowrap px-3 py-1.5">
                         <div className="flex items-center justify-end gap-0.5 opacity-70 transition group-hover:opacity-100">
-                          {isArchive && (
+                          {isArchive && canExtract && (
                             <button type="button" className={iconButton} onClick={() => void extract(entry)} title="Extract archive" aria-label="Extract archive">
                               {icon(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></>)}
                             </button>
                           )}
-                          <button type="button" className={iconButton} onClick={() => void downloadEntry(entry)} title="Download" aria-label="Download">
-                            {icon(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></>)}
-                          </button>
-                          <button type="button" className={iconButton} onClick={() => askRename(entry)} title="Rename" aria-label="Rename">
-                            {icon(<><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></>)}
-                          </button>
-                          <button type="button" className={iconButton} onClick={() => askChmod(entry)} title="Permissions" aria-label="Permissions">
-                            {icon(<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />)}
-                          </button>
-                          <button type="button" className={`${iconButton} hover:text-red-300`} onClick={() => void remove(entry)} title="Delete" aria-label="Delete">
-                            {icon(<><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /></>)}
-                          </button>
+                          {canDownload && (
+                            <button type="button" className={iconButton} onClick={() => void downloadEntry(entry)} title="Download" aria-label="Download">
+                              {icon(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></>)}
+                            </button>
+                          )}
+                          {canRename && (
+                            <button type="button" className={iconButton} onClick={() => askRename(entry)} title="Rename" aria-label="Rename">
+                              {icon(<><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></>)}
+                            </button>
+                          )}
+                          {canChmod && (
+                            <button type="button" className={iconButton} onClick={() => askChmod(entry)} title="Permissions" aria-label="Permissions">
+                              {icon(<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />)}
+                            </button>
+                          )}
+                          {canDelete && (
+                            <button type="button" className={`${iconButton} hover:text-red-300`} onClick={() => void remove(entry)} title="Delete" aria-label="Delete">
+                              {icon(<><path d="M3 6h18" /><path d="M8 6V4h8v2" /><path d="M19 6l-1 14H6L5 6" /></>)}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
