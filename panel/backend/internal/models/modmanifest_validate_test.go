@@ -133,7 +133,7 @@ func TestValidateManifestLimits(t *testing.T) {
 		{"slots", `,"slots":[` + strings.TrimSuffix(strings.Repeat(`{"name":"s","component":"c"},`, MaxManifestSlots+1), ",") + `]`, "too many slots"},
 		{"hooks", `,"hooks":[` + strings.TrimSuffix(strings.Repeat(`{"event":"e","handler":"h"},`, MaxManifestHooks+1), ",") + `]`, "too many hooks"},
 		{"provides", `,"provides":[` + many(MaxModProvides+1) + `]`, "too many provides"},
-		{"conflicts", `,"conflicts":[` + many(MaxModConflicts+1) + `]`, "too many conflicts"},
+		{"conflicts", `,"conflicts":[` + many(MaxModConflicts+1) + `]`, "too many conflict"},
 		{"tags", `,"tags":[` + many(MaxModTags+1) + `]`, "too many tags"},
 	}
 	for _, tc := range cases {

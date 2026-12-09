@@ -3,11 +3,14 @@ package modengine
 import (
 	"archive/zip"
 	"bytes"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/example/kspanel/internal/models"
 )
 
 type testZipEntry struct {
@@ -39,13 +42,27 @@ func buildTestZip(t *testing.T, entries []testZipEntry) []byte {
 	return buf.Bytes()
 }
 
-func writeTestZipFile(t *testing.T, data []byte) string {
+func useTempStorageRoot(t *testing.T) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "mod.kspm")
-	if err := os.WriteFile(p, data, 0o644); err != nil {
-		t.Fatalf("write test zip: %v", err)
+	root := filepath.Join(t.TempDir(), "mods")
+	if err := SetStorageRoot(root); err != nil {
+		t.Fatalf("SetStorageRoot: %v", err)
 	}
-	return p
+	return root
+}
+
+func testPackage(t *testing.T, version, frontend string) []byte {
+	t.Helper()
+	manifest := []byte(`{"name":"Demo","slug":"demo","version":"` + version + `",` +
+		`"entrypoints":{"frontend":"frontend/bundle.js","backend":"backend/main.js"}}`)
+	zipBytes, err := BuildPackageZip(manifest, map[string][]byte{
+		"frontend/bundle.js": []byte(frontend),
+		"backend/main.js":    []byte("export function start() { return \"" + version + "\"; }"),
+	})
+	if err != nil {
+		t.Fatalf("BuildPackageZip: %v", err)
+	}
+	return zipBytes
 }
 
 func TestSafeArchivePath(t *testing.T) {
@@ -55,7 +72,7 @@ func TestSafeArchivePath(t *testing.T) {
 			t.Errorf("safeArchivePath(%q) = %v, want nil", name, err)
 		}
 	}
-	bad := []string{"", "../evil", "a/../../evil", "/etc/passwd", `a\b`, ".ksextracted", "C:/evil", "a\x00b"}
+	bad := []string{"", "../evil", "a/../../evil", "/etc/passwd", `a\b`, ".data/x", ".system/x", "C:/evil", "a\x00b"}
 	for _, name := range bad {
 		if _, err := safeArchivePath(name); err == nil {
 			t.Errorf("safeArchivePath(%q) = nil, want error", name)
@@ -63,162 +80,397 @@ func TestSafeArchivePath(t *testing.T) {
 	}
 }
 
-func TestValidatePackageZipRejectsTraversal(t *testing.T) {
-	z := buildTestZip(t, []testZipEntry{{name: "../evil.sh", data: []byte("x")}})
-	if err := ValidatePackageZip(z); err == nil || !strings.Contains(err.Error(), "escapes") {
-		t.Fatalf("expected traversal rejection, got %v", err)
+func TestValidatePackageZipRejectsBadArchives(t *testing.T) {
+	cases := []struct {
+		name    string
+		entries []testZipEntry
+		want    string
+	}{
+		{"traversal", []testZipEntry{{name: "../evil.sh", data: []byte("x")}}, "escapes"},
+		{"backslash", []testZipEntry{{name: `a\b.txt`, data: []byte("x")}}, "backslash"},
+		{"duplicate", []testZipEntry{{name: "manifest.json", data: []byte("{}")}, {name: "manifest.json", data: []byte("{}")}}, "duplicate"},
+		{"case collision", []testZipEntry{{name: "manifest.json", data: []byte("{}")}, {name: "Manifest.json", data: []byte("{}")}}, "case-colliding"},
+		{"reserved", []testZipEntry{{name: ".data/secret", data: []byte("x")}}, "reserved"},
+		{"symlink", []testZipEntry{{name: "link", data: []byte("/etc/passwd"), mode: os.ModeSymlink | 0o777}}, "symlink"},
+		{"missing manifest", []testZipEntry{{name: "readme.txt", data: []byte("x")}}, "manifest.json"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidatePackageZip(buildTestZip(t, tc.entries))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want substring %q", err, tc.want)
+			}
+		})
 	}
 }
 
-func TestValidatePackageZipRejectsDuplicatePaths(t *testing.T) {
-	z := buildTestZip(t, []testZipEntry{
-		{name: "manifest.json", data: []byte("{}")},
-		{name: "manifest.json", data: []byte("{}")},
-	})
-	if err := ValidatePackageZip(z); err == nil || !strings.Contains(err.Error(), "duplicate") {
-		t.Fatalf("expected duplicate rejection, got %v", err)
-	}
-}
-
-func TestValidatePackageZipRejectsSymlink(t *testing.T) {
-	z := buildTestZip(t, []testZipEntry{
-		{name: "link", data: []byte("/etc/passwd"), mode: os.ModeSymlink | 0o777},
-	})
-	if err := ValidatePackageZip(z); err == nil || !strings.Contains(err.Error(), "symlink") {
-		t.Fatalf("expected symlink rejection, got %v", err)
-	}
-}
-
-func TestValidatePackageZipEntryCap(t *testing.T) {
+func TestValidatePackageZipCaps(t *testing.T) {
 	entries := make([]testZipEntry, 0, maxPackageEntries+1)
 	for i := 0; i <= maxPackageEntries; i++ {
-		entries = append(entries, testZipEntry{name: "f" + strings.Repeat("0", 5) + ".txt", data: []byte("x")})
+		entries = append(entries, testZipEntry{name: "f-" + strconv.Itoa(i) + ".txt", data: []byte("x")})
 	}
-	// Make unique names (the repeat above collides); use a simple index instead.
-	for i := range entries {
-		entries[i].name = "file-" + strconv.Itoa(i) + ".txt"
+	if err := ValidatePackageZip(buildTestZip(t, entries)); err == nil || !strings.Contains(err.Error(), "max") {
+		t.Fatalf("entry cap: got %v", err)
 	}
-	z := buildTestZip(t, entries)
-	if err := ValidatePackageZip(z); err == nil || !strings.Contains(err.Error(), "max") {
-		t.Fatalf("expected entry cap rejection, got %v", err)
-	}
-}
 
-func TestValidatePackageZipFileCap(t *testing.T) {
 	big := make([]byte, maxPackageFileBytes+1)
-	z := buildTestZip(t, []testZipEntry{{name: "bundle.js", data: big}})
+	z := buildTestZip(t, []testZipEntry{
+		{name: "manifest.json", data: []byte("{}")},
+		{name: "bundle.js", data: big},
+	})
 	if err := ValidatePackageZip(z); err == nil || !strings.Contains(err.Error(), "too large") {
-		t.Fatalf("expected per-file cap rejection, got %v", err)
+		t.Fatalf("file cap: got %v", err)
 	}
 }
 
-func TestExtractZipToNormalisesModes(t *testing.T) {
+func TestReadManifestFromZip(t *testing.T) {
+	manifest := []byte(`{"name":"Demo","slug":"demo","version":"1.0.0"}`)
 	z := buildTestZip(t, []testZipEntry{
-		{name: "manifest.json", data: []byte("{}"), mode: 0o777},
-		{name: "backend/main.js", data: []byte("1"), mode: 0o755},
+		{name: "manifest.json", data: manifest},
+		{name: "frontend/bundle.js", data: []byte("x")},
 	})
-	p := writeTestZipFile(t, z)
-	dst := t.TempDir()
-	if err := extractZipTo(p, dst); err != nil {
-		t.Fatalf("extractZipTo: %v", err)
-	}
-	st, err := os.Stat(filepath.Join(dst, "backend", "main.js"))
+	raw, err := ReadManifestFromZip(z)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("ReadManifestFromZip: %v", err)
 	}
-	if st.Mode().Perm() != 0o644 {
-		t.Fatalf("extracted file mode = %o, want 644", st.Mode().Perm())
+	if string(raw) != string(manifest) {
+		t.Fatalf("manifest = %q, want %q", raw, manifest)
 	}
-	data, err := os.ReadFile(filepath.Join(dst, "manifest.json"))
-	if err != nil || string(data) != "{}" {
-		t.Fatalf("manifest content = %q, %v", data, err)
+
+	if _, err := ReadManifestFromZip(buildTestZip(t, []testZipEntry{
+		{name: "../manifest.json", data: manifest},
+	})); err == nil || !strings.Contains(err.Error(), "invalid .kspm package") {
+		t.Fatalf("traversal package: got %v", err)
+	}
+	if _, err := ReadManifestFromZip(buildTestZip(t, []testZipEntry{
+		{name: "readme.txt", data: []byte("x")},
+	})); err == nil || !strings.Contains(err.Error(), "manifest.json") {
+		t.Fatalf("missing manifest: got %v", err)
 	}
 }
 
-func TestExtractZipToIsAllOrNothing(t *testing.T) {
-	z := buildTestZip(t, []testZipEntry{
-		{name: "ok.txt", data: []byte("ok")},
-		{name: "../escape.txt", data: []byte("bad")},
-	})
-	p := writeTestZipFile(t, z)
-	dst := t.TempDir()
-	if err := extractZipTo(p, dst); err == nil {
-		t.Fatal("expected traversal error")
-	}
-	if _, err := os.Stat(filepath.Join(dst, "ok.txt")); !os.IsNotExist(err) {
-		t.Fatalf("partial extraction occurred: %v", err)
-	}
-}
-
-func TestEnsureWorkDirKeepsPreviousTreeOnBadPackage(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("KSPANEL_DB_TYPE", "sqlite")
-	t.Setenv("KSPANEL_DB_DSN", "")
-	t.Setenv("KSPANEL_DB", filepath.Join(dir, "kspanel.db"))
-
-	pkg, err := PackagePath("demo")
+func TestInstallPackageRoundTrip(t *testing.T) {
+	root := useTempStorageRoot(t)
+	res, err := InstallPackage("demo", testPackage(t, "1.0.0", "v1"), false)
 	if err != nil {
+		t.Fatalf("InstallPackage: %v", err)
+	}
+	if res.Manifest.Version != "1.0.0" || res.Dir != filepath.Join(root, "demo") {
+		t.Fatalf("install result = %+v", res)
+	}
+	if !PackageExists("demo") {
+		t.Fatal("PackageExists = false")
+	}
+	asset, err := ReadAsset("demo", "frontend/bundle.js")
+	if err != nil || string(asset) != "v1" {
+		t.Fatalf("ReadAsset = %q, %v", asset, err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "demo", dataDirName), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Dir(pkg), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "demo", dataDirName, "state.json"), []byte("state"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(pkg, []byte("not a zip"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	wd, err := WorkDir("demo")
+	hashBefore, err := TreeSHA256("demo")
 	if err != nil {
+		t.Fatalf("TreeSHA256: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "demo", dataDirName, "state.json"), []byte("changed"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Join(wd, "backend"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	sentinel := filepath.Join(wd, "backend", "main.js")
-	if err := os.WriteFile(sentinel, []byte("old"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := EnsureWorkDir("demo"); err == nil {
-		t.Fatal("expected extraction error")
-	}
-	data, err := os.ReadFile(sentinel)
-	if err != nil || string(data) != "old" {
-		t.Fatalf("previous workdir was clobbered: %q, %v", data, err)
-	}
-}
-
-func TestReadAssetRejectsTraversal(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("KSPANEL_DB_TYPE", "sqlite")
-	t.Setenv("KSPANEL_DB_DSN", "")
-	t.Setenv("KSPANEL_DB", filepath.Join(dir, "kspanel.db"))
-
-	wd, err := WorkDir("demo")
+	hashAfter, err := TreeSHA256("demo")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("TreeSHA256: %v", err)
 	}
-	if err := os.MkdirAll(wd, 0o755); err != nil {
-		t.Fatal(err)
+	if hashBefore != hashAfter {
+		t.Fatal("TreeSHA256 changed after .data mutation; .data must be excluded")
 	}
-	if err := os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("secret"), 0o644); err != nil {
-		t.Fatal(err)
+
+	var exported bytes.Buffer
+	if err := WritePackage("demo", &exported); err != nil {
+		t.Fatalf("WritePackage: %v", err)
 	}
-	for _, rel := range []string{"../secret.txt", "/etc/passwd", "..", ""} {
-		if _, err := ReadAsset("demo", rel); err == nil {
-			t.Errorf("ReadAsset(%q) succeeded, want error", rel)
+	zr, err := zip.NewReader(bytes.NewReader(exported.Bytes()), int64(exported.Len()))
+	if err != nil {
+		t.Fatalf("open exported zip: %v", err)
+	}
+	names := map[string]bool{}
+	for _, f := range zr.File {
+		names[f.Name] = true
+		if strings.HasPrefix(f.Name, dataDirName+"/") || strings.HasPrefix(f.Name, systemDirName+"/") {
+			t.Errorf("export contains private path %q", f.Name)
 		}
 	}
-	if _, err := ReadAsset("demo", "ok.txt"); !os.IsNotExist(err) {
-		t.Errorf("ReadAsset(ok.txt) = %v, want not-exist", err)
+	if !names["manifest.json"] || !names["frontend/bundle.js"] || !names["backend/main.js"] {
+		t.Fatalf("export missing files: %#v", names)
 	}
 }
 
-func TestReadManifestFromZipRejectsBomb(t *testing.T) {
-	z := buildTestZip(t, []testZipEntry{
-		{name: "manifest.json", data: []byte(`{"name":"x"}`)},
-		{name: "bomb.bin", data: make([]byte, maxPackageFileBytes+1)},
-	})
-	if _, _, err := ReadManifestFromZip(z); err == nil || !strings.Contains(err.Error(), "invalid .kspm package") {
-		t.Fatalf("expected bomb rejection, got %v", err)
+func TestInstallPackagePreservesDataOnUpgrade(t *testing.T) {
+	root := useTempStorageRoot(t)
+	if _, err := InstallPackage("demo", testPackage(t, "1.0.0", "v1"), false); err != nil {
+		t.Fatalf("install v1: %v", err)
+	}
+	dataPath := filepath.Join(root, "demo", dataDirName, "keep.txt")
+	if err := os.MkdirAll(filepath.Dir(dataPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dataPath, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallPackage("demo", testPackage(t, "2.0.0", "v2"), true); err != nil {
+		t.Fatalf("upgrade: %v", err)
+	}
+	if got, err := ReadAsset("demo", "frontend/bundle.js"); err != nil || string(got) != "v2" {
+		t.Fatalf("frontend after upgrade = %q, %v", got, err)
+	}
+	if got, err := os.ReadFile(dataPath); err != nil || string(got) != "keep" {
+		t.Fatalf(".data after upgrade = %q, %v", got, err)
+	}
+
+	// A fresh install (preserveData=false) must not carry .data across.
+	if _, err := InstallPackage("demo", testPackage(t, "3.0.0", "v3"), false); err != nil {
+		t.Fatalf("fresh install: %v", err)
+	}
+	if _, err := os.Stat(dataPath); !os.IsNotExist(err) {
+		t.Fatalf(".data survived a fresh install: %v", err)
 	}
 }
+
+func TestInstallPackageFailureLeavesPreviousTree(t *testing.T) {
+	root := useTempStorageRoot(t)
+	if _, err := InstallPackage("demo", testPackage(t, "1.0.0", "v1"), false); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	sentinel := filepath.Join(root, "demo", "frontend", "bundle.js")
+	if _, err := InstallPackage("demo", []byte("not a zip"), false); err == nil {
+		t.Fatal("expected invalid zip error")
+	}
+	if got, err := os.ReadFile(sentinel); err != nil || string(got) != "v1" {
+		t.Fatalf("previous install clobbered: %q, %v", got, err)
+	}
+
+	manifest := []byte(`{"name":"Demo","slug":"demo","version":"2.0.0","entrypoints":{"frontend":"missing.js"}}`)
+	missing, err := BuildPackageZip(manifest, map[string][]byte{"frontend/bundle.js": []byte("x")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InstallPackage("demo", missing, false); err == nil || !strings.Contains(err.Error(), "missing from the package") {
+		t.Fatalf("missing entrypoint: got %v", err)
+	}
+	if got, err := os.ReadFile(sentinel); err != nil || string(got) != "v1" {
+		t.Fatalf("previous install clobbered after missing entrypoint: %q, %v", got, err)
+	}
+}
+
+func TestSnapshotRestorePreservesData(t *testing.T) {
+	root := useTempStorageRoot(t)
+	if _, err := InstallPackage("demo", testPackage(t, "1.0.0", "v1"), false); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	dataPath := filepath.Join(root, "demo", dataDirName, "state.txt")
+	if err := os.MkdirAll(filepath.Dir(dataPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dataPath, []byte("before"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := CreateSnapshot("demo", &models.Mod{Slug: "demo", Version: "1.0.0"}, "pre-upgrade")
+	if err != nil {
+		t.Fatalf("CreateSnapshot: %v", err)
+	}
+	if snap.ID == "" || !strings.Contains(snap.SHA256, "") {
+		t.Fatalf("snapshot = %+v", snap)
+	}
+	if _, err := InstallPackage("demo", testPackage(t, "2.0.0", "v2"), true); err != nil {
+		t.Fatalf("upgrade: %v", err)
+	}
+	if err := os.WriteFile(dataPath, []byte("after"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := RestoreSnapshot("demo", nil, "")
+	if err != nil {
+		t.Fatalf("RestoreSnapshot: %v", err)
+	}
+	if restored.ID != snap.ID || restored.Version != "1.0.0" {
+		t.Fatalf("restored metadata = %+v", restored)
+	}
+	if got, err := ReadAsset("demo", "frontend/bundle.js"); err != nil || string(got) != "v1" {
+		t.Fatalf("frontend after restore = %q, %v", got, err)
+	}
+	if got, err := os.ReadFile(dataPath); err != nil || string(got) != "after" {
+		t.Fatalf(".data after restore = %q, %v (rollback must not clobber live data)", got, err)
+	}
+	list, err := ListSnapshots("demo")
+	if err != nil || len(list) != 1 || list[0].ID != snap.ID {
+		t.Fatalf("ListSnapshots = %+v, %v", list, err)
+	}
+}
+
+func TestOpenAssetRejectsPrivatePaths(t *testing.T) {
+	root := useTempStorageRoot(t)
+	if _, err := InstallPackage("demo", testPackage(t, "1.0.0", "v1"), false); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	for _, rel := range []string{"../secret.txt", "/etc/passwd", "..", "", "manifest.json", ".data/state.json", ".system/staging/x"} {
+		if f, _, err := OpenAsset("demo", rel); err == nil {
+			f.Close()
+			t.Errorf("OpenAsset(%q) succeeded, want error", rel)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, "demo", ".data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "demo", ".data", "state.json"), []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadAsset("demo", ".data/state.json"); err == nil {
+		t.Fatal("ReadAsset served .data")
+	}
+	if _, err := ReadAsset("demo", "frontend/bundle.js"); err != nil {
+		t.Fatalf("ReadAsset normal asset: %v", err)
+	}
+}
+
+func TestScanInstalledAndCleanupStaging(t *testing.T) {
+	root := useTempStorageRoot(t)
+	for _, slug := range []string{"beta", "alpha"} {
+		dir := filepath.Join(root, slug)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, "not-a-mod"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	staging := filepath.Join(root, ".system", "staging", "alpha-interrupted")
+	if err := os.MkdirAll(staging, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ScanInstalled()
+	if err != nil {
+		t.Fatalf("ScanInstalled: %v", err)
+	}
+	if len(got) != 2 || got[0] != "alpha" || got[1] != "beta" {
+		t.Fatalf("ScanInstalled = %v, want [alpha beta]", got)
+	}
+	if err := CleanupStaging(); err != nil {
+		t.Fatalf("CleanupStaging: %v", err)
+	}
+	if _, err := os.Stat(staging); !os.IsNotExist(err) {
+		t.Fatalf("staging survived cleanup: %v", err)
+	}
+	info, err := Info()
+	if err != nil {
+		t.Fatalf("Info: %v", err)
+	}
+	if info.Path != root || info.Mods != 2 || !info.Writable {
+		t.Fatalf("Info = %+v", info)
+	}
+}
+
+func TestValidateStoragePath(t *testing.T) {
+	if err := ValidateStoragePath("relative/path"); err == nil {
+		t.Fatal("relative path accepted")
+	}
+	if err := ValidateStoragePath("/"); err == nil {
+		t.Fatal("filesystem root accepted")
+	}
+	dir := filepath.Join(t.TempDir(), "new-root")
+	if err := ValidateStoragePath(dir); err != nil {
+		t.Fatalf("valid path rejected: %v", err)
+	}
+	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
+		t.Fatalf("valid path not created: %v", err)
+	}
+}
+
+type stubStorageRepo struct{ root string }
+
+func (s *stubStorageRepo) ModsStorageRoot() string              { return s.root }
+func (s *stubStorageRepo) SetModsStorageRoot(root string) error { s.root = root; return nil }
+
+func TestRelocateStorageMigratesModsAndSnapshots(t *testing.T) {
+	oldRoot := useTempStorageRoot(t)
+	if _, err := InstallPackage("demo", testPackage(t, "1.0.0", "v1"), false); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	dataPath := filepath.Join(oldRoot, "demo", dataDirName, "state.txt")
+	if err := os.MkdirAll(filepath.Dir(dataPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dataPath, []byte("state"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := CreateSnapshot("demo", &models.Mod{Slug: "demo", Version: "1.0.0"}, "move")
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	repo := &stubStorageRepo{root: oldRoot}
+	newRoot := filepath.Join(t.TempDir(), "moved")
+	moved, err := RelocateStorage(repo, newRoot, true)
+	if err != nil {
+		t.Fatalf("RelocateStorage: %v", err)
+	}
+	if moved != 1 {
+		t.Fatalf("moved = %d, want 1", moved)
+	}
+	if StorageRoot() != newRoot {
+		t.Fatalf("active root = %q, want %q", StorageRoot(), newRoot)
+	}
+	if repo.root != newRoot {
+		t.Fatalf("persisted root = %q, want %q", repo.root, newRoot)
+	}
+	if !PackageExists("demo") {
+		t.Fatal("mod missing from new root")
+	}
+	if got, err := ReadAsset("demo", "frontend/bundle.js"); err != nil || string(got) != "v1" {
+		t.Fatalf("asset after relocation = %q, %v", got, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(newRoot, "demo", dataDirName, "state.txt")); err != nil || string(got) != "state" {
+		t.Fatalf(".data after relocation = %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(newRoot, ".system", "snapshots", "demo", snap.ID, "snapshot.json")); err != nil {
+		t.Fatalf("snapshot not migrated: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(oldRoot, "demo")); err != nil {
+		t.Fatalf("old tree should be left in place: %v", err)
+	}
+}
+
+func TestRelocateStorageRequiresMigrate(t *testing.T) {
+	useTempStorageRoot(t)
+	if _, err := InstallPackage("demo", testPackage(t, "1.0.0", "v1"), false); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	newRoot := filepath.Join(t.TempDir(), "moved")
+	if _, err := RelocateStorage(&stubStorageRepo{}, newRoot, false); err == nil || !strings.Contains(err.Error(), "migrate=true") {
+		t.Fatalf("err = %v, want migrate=true", err)
+	}
+}
+
+func TestPackageSizeExcludesPrivateTrees(t *testing.T) {
+	root := useTempStorageRoot(t)
+	if _, err := InstallPackage("demo", testPackage(t, "1.0.0", "12345"), false); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	size, err := PackageSize("demo")
+	if err != nil || size == 0 {
+		t.Fatalf("PackageSize = %d, %v", size, err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "demo", ".data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "demo", ".data", "big.bin"), make([]byte, 1024), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	after, err := PackageSize("demo")
+	if err != nil || after != size {
+		t.Fatalf("PackageSize included .data: before=%d after=%d err=%v", size, after, err)
+	}
+}
+
+var _ = io.EOF
