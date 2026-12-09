@@ -149,6 +149,9 @@ func normalizeFileRoot(raw string) string {
 // empty/relative path is treated like the edge does (empty → "/") and fails
 // closed once a root is configured.
 func filePathUnderRoot(p, root string) bool {
+	if root == "/" {
+		return true
+	}
 	raw := strings.TrimSpace(p)
 	if raw == "" {
 		raw = "/"
