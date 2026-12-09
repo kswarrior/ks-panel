@@ -15,35 +15,44 @@ func manifestOpts() ManifestValidationOptions {
 	}
 }
 
-func TestValidateManifestKeepsV1AndV2Working(t *testing.T) {
-	v1 := []byte(`{"name":"Legacy","slug":"legacy","version":"1.0.0"}`)
-	if _, err := ValidateManifest(v1, manifestOpts()); err != nil {
-		t.Fatalf("v1 manifest rejected: %v", err)
+func TestValidateManifestUnified(t *testing.T) {
+	base := []byte(`{"name":"Unified","slug":"unified","version":"1.0.0",` +
+		`"description":"one format","author":"Acme",` +
+		`"entrypoints":{"frontend":"frontend/bundle.js","backend":"backend/main.js"},` +
+		`"settings":[{"key":"enabled","type":"toggle"}],` +
+		`"slots":[{"name":"dashboard.cards","component":"Card"}],` +
+		`"hooks":[{"event":"post:instance.start","phase":"post","handler":"onStart"}],` +
+		`"schedules":[{"name":"hourly_sync","cron":"0 * * * *","handler":"sync","timezone":"UTC"}],` +
+		`"permissionsDeclared":[{"key":"audit"}],` +
+		`"provides":["slot:new"],"publisher":"Acme","tags":["tools"]}`)
+	if _, err := ValidateManifest(base, manifestOpts()); err != nil {
+		t.Fatalf("unified manifest rejected: %v", err)
 	}
-	v2 := []byte(`{"name":"V2","slug":"v2","version":"1.0.0","engineVersion":2,"settings":[{"key":"enabled","type":"toggle"}]}`)
-	if _, err := ValidateManifest(v2, manifestOpts()); err != nil {
-		t.Fatalf("v2 manifest rejected: %v", err)
+
+	minimal := []byte(`{"name":"Minimal","slug":"minimal","version":"1.0.0"}`)
+	if _, err := ValidateManifest(minimal, manifestOpts()); err != nil {
+		t.Fatalf("minimal manifest rejected: %v", err)
 	}
 }
 
-func TestValidateManifestRequiresAPIV3ForNewFields(t *testing.T) {
-	raw := []byte(`{"name":"Old","slug":"old","version":"1.0.0","engineVersion":2,"requires":{"dep":"^1.0.0"}}`)
-	if _, err := ValidateManifest(raw, manifestOpts()); err == nil || !strings.Contains(err.Error(), "apiVersion 3") {
-		t.Fatalf("expected apiVersion 3 gate, got %v", err)
-	}
-	v3 := []byte(`{"name":"New","slug":"new","version":"1.0.0","apiVersion":3,"requires":{"dep":"^1.0.0"},"provides":["slot:new"],"publisher":"Acme","tags":["tools"]}`)
-	if _, err := ValidateManifest(v3, manifestOpts()); err != nil {
-		t.Fatalf("v3 manifest rejected: %v", err)
-	}
-	// engineVersion: 3 is the documented shorthand for apiVersion 3.
-	shorthand := []byte(`{"name":"Short","slug":"short","version":"1.0.0","engineVersion":3,"requires":{"dep":"*"}}`)
-	if _, err := ValidateManifest(shorthand, manifestOpts()); err != nil {
-		t.Fatalf("engineVersion 3 shorthand rejected: %v", err)
+func TestValidateManifestRejectsGenerationSchemas(t *testing.T) {
+	for _, field := range []string{
+		`"apiVersion":3`,
+		`"engineVersion":2`,
+		`"backendScript":"x.js"`,
+		`"backendScriptSource":"var x = 1;"`,
+		`"uiBundle":"ui/main.js"`,
+		`"uiBundleSource":"var x = 1;"`,
+	} {
+		raw := []byte(`{"name":"Old","slug":"old","version":"1.0.0",` + field + `}`)
+		if _, err := ValidateManifest(raw, manifestOpts()); err == nil {
+			t.Errorf("generation field %s was accepted", field)
+		}
 	}
 }
 
 func TestValidateManifestDependencies(t *testing.T) {
-	base := `"name":"Dep","slug":"dep","version":"1.0.0","apiVersion":3`
+	base := `"name":"Dep","slug":"dep","version":"1.0.0"`
 	valid := []string{
 		`{` + base + `,"requires":{"other":"^1.2.3"}}`,
 		`{` + base + `,"requires":{"mods":{"other":">=1.0.0"},"panel":">=1.0.0","engine":">=2","sdk":"*"}}`,
@@ -69,7 +78,7 @@ func TestValidateManifestDependencies(t *testing.T) {
 }
 
 func TestValidateManifestCompatibility(t *testing.T) {
-	base := `{"name":"Compat","slug":"compat","version":"1.0.0","apiVersion":3`
+	base := `{"name":"Compat","slug":"compat","version":"1.0.0"`
 	if _, err := ValidateManifest([]byte(base+`,"requires":{"panel":">=1.0.0"}}`), manifestOpts()); err != nil {
 		t.Fatalf("compatible panel rejected: %v", err)
 	}
@@ -89,7 +98,7 @@ func TestValidateManifestCompatibility(t *testing.T) {
 }
 
 func TestValidateManifestProvidesConflicts(t *testing.T) {
-	base := `{"name":"Owner","slug":"owner","version":"1.0.0","apiVersion":3`
+	base := `{"name":"Owner","slug":"owner","version":"1.0.0"`
 	valid := []string{
 		base + `,"provides":["slot:instance.detail.tabs","component:widget","page:/reports"]}`,
 		base + `,"conflicts":["other-mod","slot:other"]}`,
@@ -109,6 +118,28 @@ func TestValidateManifestProvidesConflicts(t *testing.T) {
 	for _, raw := range invalid {
 		if _, err := ValidateManifest([]byte(raw), manifestOpts()); err == nil {
 			t.Errorf("invalid ownership accepted: %s", raw)
+		}
+	}
+}
+
+func TestValidateManifestLimits(t *testing.T) {
+	base := `"name":"Limits","slug":"limits","version":"1.0.0"`
+	many := func(n int) string { return strings.Repeat(`"x",`, n) + `"x"` }
+	cases := []struct {
+		name  string
+		extra string
+		want  string
+	}{
+		{"slots", `,"slots":[` + strings.TrimSuffix(strings.Repeat(`{"name":"s","component":"c"},`, MaxManifestSlots+1), ",") + `]`, "too many slots"},
+		{"hooks", `,"hooks":[` + strings.TrimSuffix(strings.Repeat(`{"event":"e","handler":"h"},`, MaxManifestHooks+1), ",") + `]`, "too many hooks"},
+		{"provides", `,"provides":[` + many(MaxModProvides+1) + `]`, "too many provides"},
+		{"conflicts", `,"conflicts":[` + many(MaxModConflicts+1) + `]`, "too many conflicts"},
+		{"tags", `,"tags":[` + many(MaxModTags+1) + `]`, "too many tags"},
+	}
+	for _, tc := range cases {
+		raw := []byte(`{` + base + tc.extra + `}`)
+		if _, err := ValidateManifest(raw, manifestOpts()); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %q", tc.name, err, tc.want)
 		}
 	}
 }
