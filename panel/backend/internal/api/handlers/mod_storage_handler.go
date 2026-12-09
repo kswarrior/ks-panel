@@ -13,8 +13,9 @@ import (
 )
 
 type modStorageDTO struct {
-	Path    string `json:"path"`
-	Migrate bool   `json:"migrate"`
+	Path         string `json:"path"`
+	Migrate      bool   `json:"migrate"`
+	ValidateOnly bool   `json:"validate_only"`
 }
 
 type modStorageResponse struct {
@@ -60,6 +61,19 @@ func SetModStorageHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer closeFn()
+	if dto.ValidateOnly {
+		if err := modengine.ValidateStoragePath(dto.Path); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		def, _ := modengine.DefaultStorageRoot()
+		writeJSON(w, map[string]any{
+			"path":         dto.Path,
+			"default_path": def,
+			"valid":        true,
+		})
+		return
+	}
 	moved, err := modengine.RelocateStorage(repo, dto.Path, dto.Migrate)
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
