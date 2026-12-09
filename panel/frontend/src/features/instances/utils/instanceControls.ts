@@ -8,6 +8,7 @@
 // Allow-all defaults: a missing/unparseable block (old templates) enables
 // everything, so behaviour is backward compatible.
 import { parseSpecDocument } from '@/features/templates/utils/templateSpecYaml';
+import { BUILTIN_PAGE_SLUGS, isPageAllowed, normalizePageSlug } from '@/shared/utils/instancePages';
 
 export type OverviewDefaultTab = 'details' | 'monitoring' | 'manage' | 'activity';
 
@@ -336,6 +337,28 @@ export function controlPageSlugs(controls: InstanceControls): string[] {
   const out = new Set<string>(CONTROL_PAGE_KEYS);
   for (const key of CONTROL_PAGE_KEYS) out.add(controlPageSlug(controls, key));
   return [...out];
+}
+
+// resolveControlPageTarget validates a configured landing slug (template
+// `home_page`, controls `more_page`) against the instance spec. A configured
+// control-page alias is mapped to its page (keeping the alias in the URL);
+// built-ins and allow-listed custom pages resolve as before. Returns null
+// when the target would be a dead page.
+export function resolveControlPageTarget(
+  raw: unknown,
+  spec: Record<string, any> | null | undefined,
+  controls: InstanceControls,
+): string | null {
+  const slug = normalizePageSlug(raw);
+  if (!slug || slug === '.') return null;
+  const [root, ...rest] = slug.split('/');
+  const key = controlPageKeyForSlug(controls, root);
+  const canonical = key ? [key, ...rest].join('/') : slug;
+  if (BUILTIN_PAGE_SLUGS.includes(canonical)) {
+    return key ? [controlPageSlug(controls, key), ...rest].join('/') : canonical;
+  }
+  if (isPageAllowed(canonical, spec)) return canonical;
+  return null;
 }
 
 const CONTROL_PAGE_FIELDS: (keyof ControlPageConfig)[] = [

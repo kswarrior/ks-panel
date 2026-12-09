@@ -20,7 +20,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Navigate, Outlet, useNavigate, useParams } from 'react-router-dom';
 import { useInstance, parseConfig } from '@/shared/hooks/useInstance';
 import { useInstanceNavSync } from '@/shared/components/layout/InstanceNavContext';
-import { getPageContent, getPageLabel, isPageAllowed, isPageViewAllowed, pageRequiredPermissions, resolveRedirectTarget, type PageContent } from '@/shared/utils/instancePages';
+import { getPageContent, getPageLabel, isPageAllowed, isPageViewAllowed, pageRequiredPermissions, type PageContent } from '@/shared/utils/instancePages';
 import { pageNavigateTarget } from '@/shared/lib/customPageSdk';
 import CustomPageView from '@/shared/components/ui/CustomPageView';
 import ErrorBoundary from '@/shared/components/ui/ErrorBoundary';
@@ -34,7 +34,11 @@ import InstanceUsers from '@/features/instances/pages/InstanceUsers';
 import InstanceDatabases from '@/features/instances/pages/InstanceDatabases';
 import InstanceAutomation from '@/features/instances/pages/InstanceAutomation';
 import InstanceAutomationEditor from '@/features/instances/pages/InstanceAutomationEditor';
-import { resolveInstanceControls } from '@/features/instances/utils/instanceControls';
+import {
+  controlPageKeyForSlug,
+  resolveControlPageTarget,
+  resolveInstanceControls,
+} from '@/features/instances/utils/instanceControls';
 import InstanceSftpCard from '@/features/instances/components/InstanceSftpCard';
 import { useInstanceAccess } from '@/features/instances/hooks/useInstanceAccess';
 import { instanceAllows, instancePermissionForPageSlug } from '@/features/instances/utils/instancePermissions';
@@ -160,7 +164,15 @@ export const InstanceDynamicPage: React.FC = () => {
   // files/edit resolve to their own spec row (slug "files/edit"), not just
   // the family's main page.
   const spec = instance.config ? parseConfig(instance.config) : null;
-  const slug = (wildcard ?? '').replace(/\/+$/, '');
+  const controls = resolveInstanceControls(instance.config);
+  const rawSlug = (wildcard ?? '').replace(/\/+$/, '');
+  // A control page may be renamed to a custom URL path from the template
+  // Config → Control Pages tab. Resolve the first URL segment back to its
+  // canonical page key so permissions/built-in gates and rendering still
+  // match, while the URL keeps the configured alias.
+  const rootParts = rawSlug.split('/');
+  const controlRoot = controlPageKeyForSlug(controls, rootParts[0]);
+  const slug = controlRoot ? [controlRoot, ...rootParts.slice(1)].join('/') : rawSlug;
   const effectiveSlug = slug === '' ? '.' : slug;
 
   // Built-in pages map to an instance permission; while access is still
@@ -189,7 +201,6 @@ export const InstanceDynamicPage: React.FC = () => {
     databases: 'show_databases_page',
   };
   if (builtinPageFlag[effectiveSlug]) {
-    const controls = resolveInstanceControls(instance.config);
     if (!controls[builtinPageFlag[effectiveSlug]]) {
       return (
         <div className="ks-card ks-form-card rounded-xl text-center text-gray-400">
@@ -208,7 +219,6 @@ export const InstanceDynamicPage: React.FC = () => {
   // Automation's job editor is a native sub-page (/automation/edit?id=N).
   // It shares the parent page's control gate.
   if (effectiveSlug === 'automation/edit') {
-    const controls = resolveInstanceControls(instance.config);
     if (!controls.show_automation_page) {
       return (
         <div className="ks-card ks-form-card rounded-xl text-center text-gray-400">
@@ -223,7 +233,6 @@ export const InstanceDynamicPage: React.FC = () => {
   // each renders one section of the former Overview page as a real page.
   const controlSlugs = ['details', 'monitoring', 'manage', 'activity'] as const;
   if (effectiveSlug === 'overview') {
-    const controls = resolveInstanceControls(instance.config);
     const flagFor = (s: string) =>
       s === 'details' ? 'show_details_tab' :
       s === 'monitoring' ? 'show_monitoring_tab' :
@@ -236,7 +245,6 @@ export const InstanceDynamicPage: React.FC = () => {
     return <Navigate to={`/instances/${instanceId}/${target}`} replace />;
   }
   if (controlSlugs.includes(effectiveSlug as any)) {
-    const controls = resolveInstanceControls(instance.config);
     const flagName =
       effectiveSlug === 'details' ? 'show_details_tab' :
       effectiveSlug === 'monitoring' ? 'show_monitoring_tab' :
@@ -256,7 +264,7 @@ export const InstanceDynamicPage: React.FC = () => {
   // configured slug (e.g. /overview) instead of default Home. Unknown or
   // disabled slugs fall back to '.' — never a dead page or a loop.
   if (effectiveSlug === '.') {
-    const home = resolveRedirectTarget((spec as any)?.home_page, spec);
+    const home = resolveControlPageTarget((spec as any)?.home_page, spec, controls);
     if (home) {
       return <Navigate to={`/instances/${instanceId}/${home}`} replace />;
     }

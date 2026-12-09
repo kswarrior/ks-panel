@@ -41,8 +41,8 @@ import ErrorBoundary from '@/shared/components/ui/ErrorBoundary';
 import ErrorState from '@/shared/components/ui/ErrorState';
 import type { OverviewSectionDef } from '../components/OverviewSectionSelect';
 import { useOverviewSectionStore } from '../stores/overviewSectionStore';
-import { resolveInstanceControls } from '../utils/instanceControls';
-import { resolveRedirectTarget } from '@/shared/utils/instancePages';
+import { resolveControlPageTarget, resolveInstanceControls } from '../utils/instanceControls';
+
 import { sanitizeSvgIcon } from '@/shared/utils/sanitizeSvgIcon';
 import { KindIcon } from '../components/InstanceFormComponents';
 import InstanceActivityTab from '../components/InstanceActivityTab';
@@ -419,7 +419,7 @@ const InstanceOverview: React.FC<{ instanceId: number; section?: TabId }> = ({ i
   // forward to the template's configured page (default overview). Direct URL
   // visits land here normally — unknown slugs fall back to overview.
   if ((location.state as any)?.fromMore) {
-    const target = resolveRedirectTarget(controls.more_page, spec);
+    const target = resolveControlPageTarget(controls.more_page, spec, controls);
     if (target && target !== 'overview') {
       return <Navigate to={`/instances/${instanceId}/${target}`} replace />;
     }
