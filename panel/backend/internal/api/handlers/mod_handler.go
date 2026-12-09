@@ -811,11 +811,6 @@ func InstallModFromURLHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "url is required", http.StatusBadRequest)
 		return
 	}
-
-	// The URL may point at either a .kspm zip package OR a bare manifest JSON,
-	// so we sniff the response. A bit-stream that isn't a zip is parsed as a raw
-	// manifest and the panel synthesises a minimal .kspm around it (so the mod
-	// is still downloadable and the engine workdir story stays consistent).
 	fetched, ferr := fetchManifestFromURL(r.Context(), dto.URL)
 	if ferr != nil {
 		var ue *allowedURLError
@@ -824,40 +819,22 @@ func InstallModFromURLHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		log.Println("InstallModFromURL fetch error:", ferr)
-		writeJSONStatus(w, http.StatusBadGateway, map[string]any{
-			"error": "fetch failed",
-		})
+		writeJSONStatus(w, http.StatusBadGateway, map[string]any{"error": "fetch failed"})
 		return
 	}
-
-	var rawManifest, specOverride, packageBytes []byte
-	if modengine.IsZipBytes(fetched) {
-		var zerr error
-		rawManifest, specOverride, zerr = modengine.ReadManifestFromZip(fetched)
-		if zerr != nil {
-			http.Error(w, "package from URL is invalid: "+zerr.Error(), http.StatusBadRequest)
-			return
-		}
-		packageBytes = fetched
-	} else {
-		rawManifest = fetched
+	if !modengine.IsZipBytes(fetched) {
+		http.Error(w, "URL must point at a .kspm package", http.StatusBadRequest)
+		return
 	}
-
+	rawManifest, err := modengine.ReadManifestFromZip(fetched)
+	if err != nil {
+		http.Error(w, "package from URL is invalid: "+err.Error(), http.StatusBadRequest)
+		return
+	}
 	in, err := repository.ParseManifest(rawManifest)
 	if err != nil {
 		http.Error(w, "manifest from URL is invalid: "+err.Error(), http.StatusBadRequest)
 		return
-	}
-	if len(specOverride) > 0 {
-		in.Spec = specOverride
-	}
-	if len(packageBytes) == 0 {
-		b, berr := modengine.BuildPackageZip(rawManifest, in.Spec, modengine.PackageExtra(models.ParseV2Manifest(rawManifest)))
-		if berr != nil {
-			http.Error(w, "build package: "+berr.Error(), http.StatusInternalServerError)
-			return
-		}
-		packageBytes = b
 	}
 
 	repo, closeFn := openModRepo()
@@ -866,6 +843,21 @@ func InstallModFromURLHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer closeFn()
+	exists, err := repo.ModSlugExists(in.Slug)
+	if err != nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	if exists {
+		http.Error(w, "a mod with this slug already exists", http.StatusConflict)
+		return
+	}
+	installed, err := modengine.InstallPackage(in.Slug, fetched, false)
+	if err != nil {
+		log.Printf("InstallModFromURL: install %q: %v", in.Slug, err)
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	mod, err := repo.CreateMod(repository.CreateModInput{
 		Name:                 in.Name,
 		Slug:                 in.Slug,
@@ -877,9 +869,12 @@ func InstallModFromURLHandler(w http.ResponseWriter, r *http.Request) {
 		UploadedBy:           uid,
 		Source:               models.ModSourceURL,
 		SourceURL:            dto.URL,
-		PackageSize:          int64(len(packageBytes)),
+		PackageSize:          installed.Size,
 	})
 	if err != nil {
+		if rerr := modengine.RemoveModDir(in.Slug); rerr != nil {
+			log.Printf("InstallModFromURL: clean up %q after DB error: %v", in.Slug, rerr)
+		}
 		log.Println("InstallModFromURL CreateMod error:", err)
 		var incompat *models.IncompatibilityError
 		if errors.As(err, &incompat) {
@@ -893,17 +888,13 @@ func InstallModFromURLHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := modengine.SavePackage(in.Slug, packageBytes); err != nil {
-		log.Printf("InstallModFromURL: save .kspm for %q: %v", in.Slug, err)
-	} else {
-		recordModInstallHistory(repo, mod, packageBytes, uid, "installed", "installed from URL")
-	}
+	recordModInstallHistory(repo, mod, fetched, uid, "installed", "installed from URL")
 	RecordActivity(r, repository.ActivityInput{
 		Category:    models.ActivityCategoryMod,
 		Action:      "create",
 		TargetLabel: in.Name,
 		Message: fmt.Sprintf("installed mod %q from URL %s (slug=%s, %d permission requests, %.1f KiB package)",
-			in.Name, dto.URL, in.Slug, len(in.PermissionsRequested), float64(len(packageBytes))/1024.0),
+			in.Name, dto.URL, in.Slug, len(in.PermissionsRequested), float64(installed.Size)/1024.0),
 	})
 	writeJSONStatus(w, http.StatusCreated, toModResponse(repo, mod))
 }
@@ -1016,55 +1007,43 @@ func UpgradeModHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var rawManifest, specOverride, packageBytes []byte
-	source := ""
-	ct := r.Header.Get("Content-Type")
-	if strings.HasPrefix(ct, "application/json") {
-		rawManifest, err = io.ReadAll(io.LimitReader(r.Body, 8<<20))
-		if err != nil {
-			http.Error(w, "read body: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		if hs := strings.ToLower(strings.TrimSpace(r.Header.Get("X-KS-Source"))); hs == models.ModSourceStudio || hs == models.ModSourceJSON {
-			source = hs
-		}
-	} else if strings.HasPrefix(ct, "multipart/") {
-		r.Body = http.MaxBytesReader(w, r.Body, modPackageMaxBytes+1024)
-		if err := r.ParseMultipartForm(8 << 20); err != nil {
-			http.Error(w, "invalid multipart payload: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		file, _, ferr := r.FormFile("package")
-		if ferr != nil {
-			http.Error(w, `missing 'package' file part`, http.StatusBadRequest)
-			return
-		}
-		defer file.Close()
-		zipBytes, rerr := io.ReadAll(io.LimitReader(file, modPackageMaxBytes+1))
-		if rerr != nil {
-			http.Error(w, "read package: "+rerr.Error(), http.StatusBadRequest)
-			return
-		}
-		if int64(len(zipBytes)) > modPackageMaxBytes {
-			http.Error(w, fmt.Sprintf("package too large (max %d MiB)", modPackageMaxBytes>>20), http.StatusRequestEntityTooLarge)
-			return
-		}
-		if !modengine.IsZipBytes(zipBytes) {
-			http.Error(w, "package is not a valid .kspm zip", http.StatusBadRequest)
-			return
-		}
-		rawManifest, specOverride, err = modengine.ReadManifestFromZip(zipBytes)
-		if err != nil {
-			http.Error(w, "read package: "+err.Error(), http.StatusBadRequest)
-			return
-		}
-		packageBytes = zipBytes
-		source = models.ModSourceFile
-	} else {
-		http.Error(w, "unsupported content type; use application/json or multipart/form-data", http.StatusUnsupportedMediaType)
+	source := models.ModSourceFile
+	if hs := strings.ToLower(strings.TrimSpace(r.Header.Get("X-KS-Source"))); hs == models.ModSourceStudio {
+		source = models.ModSourceStudio
+	}
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+		http.Error(w, "unsupported content type; upload a .kspm package with multipart/form-data", http.StatusUnsupportedMediaType)
 		return
 	}
-
+	r.Body = http.MaxBytesReader(w, r.Body, modPackageMaxBytes+1024)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		http.Error(w, "invalid multipart payload: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	file, _, ferr := r.FormFile("package")
+	if ferr != nil {
+		http.Error(w, `missing 'package' file part - upload a .kspm package`, http.StatusBadRequest)
+		return
+	}
+	defer file.Close()
+	zipBytes, rerr := io.ReadAll(io.LimitReader(file, modPackageMaxBytes+1))
+	if rerr != nil {
+		http.Error(w, "read package: "+rerr.Error(), http.StatusBadRequest)
+		return
+	}
+	if int64(len(zipBytes)) > modPackageMaxBytes {
+		http.Error(w, fmt.Sprintf("package too large (max %d MiB)", modPackageMaxBytes>>20), http.StatusRequestEntityTooLarge)
+		return
+	}
+	if !modengine.IsZipBytes(zipBytes) {
+		http.Error(w, "package is not a valid .kspm zip", http.StatusBadRequest)
+		return
+	}
+	rawManifest, err := modengine.ReadManifestFromZip(zipBytes)
+	if err != nil {
+		http.Error(w, "read package: "+err.Error(), http.StatusBadRequest)
+		return
+	}
 	in, err := repository.ParseManifest(rawManifest)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -1074,61 +1053,29 @@ func UpgradeModHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("manifest slug %q does not match installed slug %q", in.Slug, existing.Slug), http.StatusBadRequest)
 		return
 	}
-	if len(specOverride) > 0 {
-		in.Spec = specOverride
-	}
-	if len(packageBytes) == 0 {
-		b, berr := modengine.BuildPackageZip(rawManifest, in.Spec, modengine.PackageExtra(models.ParseV2Manifest(rawManifest)))
-		if berr != nil {
-			http.Error(w, "build package: "+berr.Error(), http.StatusInternalServerError)
-			return
-		}
-		packageBytes = b
-	}
-	// Snapshot the current package+fields for one-step rollback. Read the old
-	// bytes before anything is overwritten; a read failure other than "no
-	// package" is fatal because a rollback snapshot is part of the upgrade
-	// contract.
-	oldPkg, oldPkgErr := modengine.LoadPackage(existing.Slug)
-	oldPkgPresent := oldPkgErr == nil
-	if oldPkgErr != nil && !errors.Is(oldPkgErr, os.ErrNotExist) {
-		log.Printf("UpgradeMod: read previous package for %q: %v", existing.Slug, oldPkgErr)
-		http.Error(w, "server error", http.StatusInternalServerError)
-		return
-	}
-	oldHash := ""
-	if oldPkgPresent {
-		oldHash = modengine.SHA256Bytes(oldPkg)
-	}
-	if err := modengine.SavePackageSnapshot(existing.Slug, existing, oldPkg); err != nil {
-		log.Printf("UpgradeMod: snapshot for %q: %v", existing.Slug, err)
+	// Snapshot the current tree (excluding .data) for one-step rollback. The
+	// snapshot also records the row fields so a rollback can restore them.
+	backup, berr := modengine.CreateSnapshot(existing.Slug, existing, "before upgrade")
+	if berr != nil {
+		log.Printf("UpgradeMod: snapshot for %q: %v", existing.Slug, berr)
 		http.Error(w, "could not snapshot the current package for rollback", http.StatusInternalServerError)
 		return
 	}
-	// Commit the new package BEFORE the DB row so a successful DB update never
-	// points at bytes that were never written. If the DB transaction then
-	// fails, restore the previous package (or remove the new one) and drop the
-	// snapshot so the installed state stays byte-identical.
-	if err := modengine.SavePackage(in.Slug, packageBytes); err != nil {
-		_ = modengine.RemovePackageSnapshot(existing.Slug)
-		log.Printf("UpgradeMod: save .kspm for %q: %v", in.Slug, err)
-		http.Error(w, "server error", http.StatusInternalServerError)
+	installed, ierr := modengine.InstallPackage(in.Slug, zipBytes, true)
+	if ierr != nil {
+		log.Printf("UpgradeMod: install %q: %v", in.Slug, ierr)
+		http.Error(w, ierr.Error(), http.StatusBadRequest)
 		return
 	}
 	mod, err := repo.UpgradeMod(id, repository.UpgradeModInput{
 		Name: in.Name, Version: in.Version, Description: in.Description,
 		Manifest: rawManifest, Spec: in.Spec, Source: source,
-		PackageSize: int64(len(packageBytes)),
+		PackageSize: installed.Size,
 	})
 	if err != nil {
-		if oldPkgPresent {
-			if rerr := modengine.SavePackage(existing.Slug, oldPkg); rerr != nil {
-				log.Printf("UpgradeMod: restore previous package for %q: %v", existing.Slug, rerr)
-			}
-		} else if rerr := modengine.RemovePackage(existing.Slug); rerr != nil {
-			log.Printf("UpgradeMod: remove failed package for %q: %v", existing.Slug, rerr)
+		if _, rerr := modengine.RestoreSnapshot(existing.Slug, existing, backup.ID); rerr != nil {
+			log.Printf("UpgradeMod: restore previous install for %q: %v", existing.Slug, rerr)
 		}
-		_ = modengine.RemovePackageSnapshot(existing.Slug)
 		var incompat *models.IncompatibilityError
 		if errors.As(err, &incompat) {
 			http.Error(w, incompat.Error(), http.StatusConflict)
@@ -1147,16 +1094,14 @@ func UpgradeModHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	if uid, uerr := UserIDFromContext(r); uerr == nil {
 		if herr := repo.RecordModHistory(repository.ModUpgradeRecord{
-			ModID:             mod.ID,
-			Slug:              mod.Slug,
-			FromVersion:       existing.Version,
-			ToVersion:         mod.Version,
-			FromEngineVersion: existing.EngineVersion,
-			ToEngineVersion:   mod.EngineVersion,
-			PreviousSHA256:    oldHash,
-			PackageSHA256:     modengine.SHA256Bytes(packageBytes),
-			Status:            "applied",
-			CreatedBy:         uid,
+			ModID:          mod.ID,
+			Slug:           mod.Slug,
+			FromVersion:    existing.Version,
+			ToVersion:      mod.Version,
+			PreviousSHA256: backup.SHA256,
+			PackageSHA256:  installed.SHA256,
+			Status:         "applied",
+			CreatedBy:      uid,
 		}); herr != nil {
 			log.Printf("UpgradeMod: record history for %q: %v", mod.Slug, herr)
 		}
