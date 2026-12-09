@@ -54,7 +54,7 @@ func (e *IncompatibilityError) Error() string {
 	return fmt.Sprintf("incompatible %s: requires %s, running %s", e.Component, e.Required, e.Current)
 }
 
-// ModRequires is the v3 dependency + compatibility block. It accepts both the
+// ModRequires is the dependency + compatibility block. It accepts both the
 // legacy flat map ({"other-mod": ">=1.2.3"}) and the structured form
 // ({"mods": {...}, "panel": ">=1.1", "engine": ">=2", "sdk": ">=1"}). The flat
 // form is kept because models/modver.go documented it before the field existed.

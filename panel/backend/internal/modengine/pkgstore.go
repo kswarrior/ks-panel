@@ -40,6 +40,7 @@ import (
 
 	"github.com/example/kspanel/internal/config"
 	"github.com/example/kspanel/internal/models"
+	panelversion "github.com/example/kspanel/internal/version"
 )
 
 const (
@@ -381,6 +382,7 @@ func installPackageLocked(slug string, zipBytes []byte, preserveData bool) (*Ins
 
 func manifestValidationOptions(requireIdentity bool) models.ManifestValidationOptions {
 	return models.ManifestValidationOptions{
+		PanelVersion:    panelversion.Version,
 		EngineVersion:   models.CurrentEngineVersion,
 		SDKVersion:      models.CurrentSDKVersion,
 		RequireIdentity: requireIdentity,

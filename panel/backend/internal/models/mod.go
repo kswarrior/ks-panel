@@ -126,23 +126,19 @@ func AllowedCapabilties() []string {
 }
 
 // ---------------------------------------------------------------------------
-// Mod Engine v2 manifest extensions.
+// Unified manifest runtime extensions.
 //
-// A v1 manifest is just {name, slug, version, description, spec,
-// permissionsRequested[]}. A v2 manifest adds four OPTIONAL blocks on top:
+// Every executable surface is declared in the canonical manifest.json:
 //
-//   backendScript       — entry JS file the Goja VM evaluates on activation
+//   entrypoints         — package-relative frontend/backend entry files
 //   slots               — frontend injection points the mod registers
 //   hooks               — event listeners (pre / post) the script subscribes to
-//   permissionsDeclared  — custom mod RBAC keys (mod-scoped, not host caps)
+//   permissionsDeclared — custom mod RBAC keys (mod-scoped, not host caps)
 //
-// Everything below is intentionally optional and additive: a manifest with none
-// of these fields parses as a v1 manifest and runs through the static v1 path.
-// The engine version (`engineVersion` in the manifest) is the opt-in flag; an
-// absent `engineVersion` field is treated as v1.
+// All blocks are optional and additive; there are no manifest generations.
 // ---------------------------------------------------------------------------
 
-// SlotDefinition is one frontend injection point a v2 mod declares. `name` is
+// SlotDefinition is one frontend injection point a mod declares. `name` is
 // the well-known layout slot the panel renders (e.g. "instance.detail.tabs");
 // `component` is the export name inside the mod's JS bundle that the browser
 // registry will mount when the slot is reached; `props` are passed through
@@ -174,22 +170,22 @@ type SlotDefinition struct {
 	Props     json.RawMessage `json:"props,omitempty"`
 }
 
-// HookDefinition is one event listener a v2 mod registers declaratively in its
+// HookDefinition is one event listener a mod registers declaratively in its
 // manifest. Coupled with a runtime `ks.events.on(name, fn)` call from the
-// backendScript this lets a mod react to host lifecycle events ("pre:instance.stop",
-// "post:instance.deploy", …). Phase is "pre" (cancellable, runs before the host
-// action) or "post" (async, runs after). Handler is the function name the
-// backendScript exported for this hook.
+// backend entrypoint this lets a mod react to host lifecycle events
+// ("pre:instance.stop", "post:instance.deploy", …). Phase is "pre"
+// (cancellable, runs before the host action) or "post" (async, runs after).
+// Handler is the function name the backend entrypoint exported for this hook.
 type HookDefinition struct {
 	Event   string `json:"event"`
 	Phase   string `json:"phase"`   // "pre" | "post"
 	Handler string `json:"handler"` // exported JS function name
 }
 
-// ModScheduleDefinition is one cron-driven timer a v2 mod declares in its
+// ModScheduleDefinition is one cron-driven timer a mod declares in its
 // manifest (`schedules: [...]`). The panel scheduler evaluates the expression
-// in Timezone (empty = panel local zone) and invokes the exported backendScript
-// function named by Handler while the mod is active. Schedules are in-memory
+// in Timezone (empty = panel local zone) and invokes the exported backend
+// entrypoint function named by Handler while the mod is active. Schedules are in-memory
 // and die with the runtime; timers are not persisted across deactivation.
 //
 // Name is a stable identifier unique within the manifest, used for the admin
@@ -212,7 +208,7 @@ type CustomPermission struct {
 	Description string `json:"description,omitempty"`
 }
 
-// ModSettingDefinition is one typed setting a v2 mod declares in its manifest
+// ModSettingDefinition is one typed setting a mod declares in its manifest
 // (`settings: [...]`). The admin edits the values in the panel (typed form on
 // the mod's detail page); the mod reads them at runtime through
 // `ks.settings.get(key)`. Values are stored as TEXT in mod_settings — secrets
@@ -445,14 +441,14 @@ type ModEntrypoints struct {
 // ModManifest is the single unified manifest decoded by the parser. There are
 // no schema generations: every field is part of the one .kspm contract.
 type ModManifest struct {
-	Name        string `json:"name"`
-	Slug        string `json:"slug"`
-	Version     string `json:"version"`
-	Description string `json:"description"`
-	Author      string `json:"author,omitempty"`
-	Entrypoints ModEntrypoints       `json:"entrypoints,omitempty"`
-	Slots       []SlotDefinition     `json:"slots,omitempty"`
-	Hooks       []HookDefinition     `json:"hooks,omitempty"`
+	Name        string                  `json:"name"`
+	Slug        string                  `json:"slug"`
+	Version     string                  `json:"version"`
+	Description string                  `json:"description"`
+	Author      string                  `json:"author,omitempty"`
+	Entrypoints ModEntrypoints          `json:"entrypoints,omitempty"`
+	Slots       []SlotDefinition        `json:"slots,omitempty"`
+	Hooks       []HookDefinition        `json:"hooks,omitempty"`
 	Schedules   []ModScheduleDefinition `json:"schedules,omitempty"`
 	// PermissionsDeclared are mod-scoped RBAC keys (not host capabilities).
 	PermissionsDeclared []CustomPermission     `json:"permissionsDeclared,omitempty"`
