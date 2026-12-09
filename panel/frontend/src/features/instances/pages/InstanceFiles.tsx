@@ -1038,11 +1038,17 @@ const InstanceFiles: React.FC<{
 
   const moveEntries = async (sourceDir: string, names: string[], destDir: string) => {
     if (sourceDir === destDir) return;
+    if (!canRename) { toast('Moving is disabled for this Files page', 'error'); return; }
     const valid = names.filter((name) => {
       const source = joinPath(sourceDir, name);
       return !(destDir === source || destDir.startsWith(`${source}/`));
     });
     if (valid.length !== names.length) toast('Cannot move a folder into itself', 'error');
+    const blocked = valid.filter((name) => filesPolicyBlockReason(policy, joinPath(destDir, name)));
+    if (blocked.length > 0) {
+      toast(`Blocked by policy: ${blocked.slice(0, 3).join(', ')}${blocked.length > 3 ? ` +${blocked.length - 3} more` : ''}`, 'error');
+      return;
+    }
     if (valid.length === 0) return;
     const results = await Promise.allSettled(valid.map((name) => renamePath(instanceId, joinPath(sourceDir, name), joinPath(destDir, name))));
     const reportItems: ReportItem[] = results.map((r, i) => ({
@@ -1058,6 +1064,10 @@ const InstanceFiles: React.FC<{
 
   const pasteClipboardTo = async (destDir: string) => {
     if (!clipboard) return;
+    if (clipboard.mode === 'cut' ? !canRename : !canCopy) {
+      toast(clipboard.mode === 'cut' ? 'Moving is disabled for this Files page' : 'Copying is disabled for this Files page', 'error');
+      return;
+    }
     const names = clipboard.names.filter((name) => {
       const source = joinPath(clipboard.dir, name);
       if (source === joinPath(destDir, name)) return false;
@@ -1066,6 +1076,11 @@ const InstanceFiles: React.FC<{
     if (names.length === 0) {
       if (clipboard.mode === 'cut' && clipboard.dir === destDir) setClipboard(null);
       toast('Nothing to paste here', 'info');
+      return;
+    }
+    const blocked = names.filter((name) => filesPolicyBlockReason(policy, joinPath(destDir, name)));
+    if (blocked.length > 0) {
+      toast(`Blocked by policy: ${blocked.slice(0, 3).join(', ')}${blocked.length > 3 ? ` +${blocked.length - 3} more` : ''}`, 'error');
       return;
     }
     const results = await Promise.allSettled(names.map((name) => {
@@ -1089,6 +1104,7 @@ const InstanceFiles: React.FC<{
 
   const bulkDelete = async () => {
     if (selectedEntries.length === 0) return;
+    if (!canDelete) { toast('Deleting is disabled for this Files page', 'error'); return; }
     const ok = await confirm({
       title: `Delete ${selectedEntries.length} item${selectedEntries.length === 1 ? '' : 's'}?`,
       message: 'Everything selected will be permanently deleted.',
@@ -1107,6 +1123,7 @@ const InstanceFiles: React.FC<{
 
   const bulkChmod = () => {
     if (selectedEntries.length === 0) return;
+    if (!canChmod) { toast('Changing permissions is disabled for this Files page', 'error'); return; }
     setPrompt({
       title: `Permissions for ${selectedEntries.length} item(s)`,
       label: 'Mode (octal)',
@@ -1128,18 +1145,23 @@ const InstanceFiles: React.FC<{
 
   const bulkArchive = () => {
     if (selectedEntries.length === 0) return;
+    if (!canArchive) { toast('Archiving is disabled for this Files page', 'error'); return; }
     setPrompt({
       title: `Archive ${selectedEntries.length} item(s)`,
       label: 'Archive name',
       initial: `${basename(dir) || 'archive'}.tar.gz`,
       actionLabel: 'Archive',
-      validate: (v) => (/\.(zip|tar\.gz)$/i.test(v) ? '' : 'Name must end with .zip or .tar.gz'),
+      validate: (v) => (/\.(zip|tar\.gz)$/i.test(v) ? filesPolicyBlockReason(policy, joinPath(dir, v)) || '' : 'Name must end with .zip or .tar.gz'),
       onSubmit: async (name) => { await startArchive(selectedEntries.map((e) => e.name), name); },
     });
   };
 
   const bulkCopyMove = (mode: 'copy' | 'move') => {
     if (selectedEntries.length === 0) return;
+    if (mode === 'move' ? !canRename : !canCopy) {
+      toast(mode === 'move' ? 'Moving is disabled for this Files page' : 'Copying is disabled for this Files page', 'error');
+      return;
+    }
     setPrompt({
       title: mode === 'move' ? 'Move selected items to' : 'Copy selected items to',
       label: 'Destination folder',
@@ -1147,6 +1169,10 @@ const InstanceFiles: React.FC<{
       actionLabel: mode === 'move' ? 'Move' : 'Copy',
       validate: (v) => (v.startsWith('/') ? '' : 'Use an absolute path'),
       onSubmit: async (dest) => {
+        const blocked = selectedEntries.filter((e) => filesPolicyBlockReason(policy, joinPath(dest, e.name)));
+        if (blocked.length > 0) {
+          throw new Error(`Blocked by policy: ${blocked.slice(0, 3).map((e) => e.name).join(', ')}${blocked.length > 3 ? ` +${blocked.length - 3} more` : ''}`);
+        }
         const items = await runLimited(selectedEntries.map((e) => e.name), 4, async (name) => {
           const from = joinPath(dir, name);
           const to = joinPath(dest, name);
@@ -1162,6 +1188,7 @@ const InstanceFiles: React.FC<{
   };
 
   const bulkDownload = async () => {
+    if (!canDownload) { toast('Downloads are disabled for this Files page', 'error'); return; }
     const items: ReportItem[] = [];
     for (const entry of selectedEntries) {
       try {
