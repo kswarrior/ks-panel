@@ -79,6 +79,15 @@ const createdMs = (m: Mod): number => {
   return Number.isFinite(t) ? t : 0;
 };
 
+const formatBytes = (bytes: number): string => {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KiB', 'MiB', 'GiB'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
+  return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+};
+
 // small chip dot for the inline icon
 const CapDot: React.FC<{ capability: string }> = ({ capability }) => {
   const meta = modCapabilityMeta(capability);
@@ -1204,9 +1213,9 @@ return (
         {installTab === 'studio' && (
           <>
             <p className="text-xs text-gray-400">
-              Build a mod visually — no code required. Define metadata, permissions, UI slots, event hooks,
-              and a backend script. The Studio emits a standard manifest that installs through the same
-              validated pipeline as uploaded files.
+              Build a mod visually. Define metadata, permissions, UI slots, event hooks, and entry
+              scripts; the Studio assembles a complete <code className="text-gray-300">.kspm</code> and
+              installs it through the same validated pipeline as uploaded files.
             </p>
             <GlassCard className="space-y-3 text-center py-6">
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="w-12 h-12 mx-auto text-gray-400">
@@ -1246,11 +1255,9 @@ return (
                   <div className="min-w-0 flex-1">
                     <p className="text-sm text-white font-medium flex items-center gap-2 flex-wrap">
                       {s.name}
-                      <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-white/10 text-gray-300 border border-white/10">
-                        {s.engine_version >= 2 ? 'engine v2' : 'engine v1'}
-                      </span>
+                      <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-white/10 text-gray-300 border border-white/10">.kspm</span>
                       {s.has_script && (
-                        <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-white/10 text-gray-300 border border-white/10">script</span>
+                        <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-white/10 text-gray-300 border border-white/10">backend</span>
                       )}
                     </p>
                     <p className="text-xs text-gray-400 mt-0.5">{s.description}</p>
@@ -1273,6 +1280,83 @@ return (
               ))}
             </div>
           </>
+        )}
+      </GlassModal>
+
+      {/* ---- Storage settings modal ---- */}
+      <GlassModal
+        open={storageOpen}
+        onClose={() => setStorageOpen(false)}
+        title="Mod Storage Settings"
+        maxWidth="max-w-lg"
+        footer={
+          <>
+            <button onClick={() => setStorageOpen(false)} className="ks-btn-cancel ks-btn-ghost">Cancel</button>
+            <button
+              onClick={validateStorage}
+              disabled={storageBusy || storageLoading || !storagePath.trim()}
+              className="px-3 py-1.5 rounded text-sm border border-white/10 text-gray-200 hover:bg-white/10 disabled:opacity-50"
+            >
+              Validate directory
+            </button>
+            <button
+              onClick={saveStorage}
+              disabled={storageBusy || storageLoading || !storagePath.trim()}
+              className="ks-btn-form ks-btn-primary"
+            >
+              {storageBusy ? 'Applying…' : 'Save location'}
+            </button>
+          </>
+        }
+      >
+        <p className="text-xs text-gray-400">
+          Installed mod directories live on the panel host. Changing this path copies existing
+          mods and snapshots to the new location after verification; the original directory is kept.
+        </p>
+        {storageLoading && <p className="text-xs text-gray-500">Loading storage settings…</p>}
+        {storageInfo && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+            <GlassCard className="p-3 sm:col-span-2">
+              <p className="text-[11px] uppercase tracking-wide text-gray-500">Current location</p>
+              <p className="text-xs text-white font-mono break-all mt-1">{storageInfo.path}</p>
+            </GlassCard>
+            <GlassCard className="p-3 sm:col-span-2">
+              <p className="text-[11px] uppercase tracking-wide text-gray-500">Default location</p>
+              <p className="text-xs text-gray-300 font-mono break-all mt-1">{storageInfo.default_path}</p>
+            </GlassCard>
+            <div className="flex justify-between gap-2 text-xs">
+              <span className="text-gray-400">Installed mods</span>
+              <span className="text-white">{storageInfo.mods}</span>
+            </div>
+            <div className="flex justify-between gap-2 text-xs">
+              <span className="text-gray-400">On disk</span>
+              <span className="text-white">{formatBytes(storageInfo.bytes)}</span>
+            </div>
+            <div className="flex justify-between gap-2 text-xs sm:col-span-2">
+              <span className="text-gray-400">Status</span>
+              <span className={storageInfo.writable ? 'text-emerald-300' : 'text-red-300'}>
+                {storageInfo.writable ? 'writable' : 'not writable'}
+                {storageInfo.is_default ? ' · default' : ''}
+              </span>
+            </div>
+          </div>
+        )}
+        <label className="block">
+          <span className="text-xs text-gray-400">Custom location (absolute path on the panel host)</span>
+          <input
+            value={storagePath}
+            onChange={(e) => { setStoragePath(e.target.value); setStorageNotice(''); setStorageError(''); }}
+            placeholder="/var/lib/ks-panel/mods"
+            className="block w-full mt-1 bg-black/30 border border-white/10 rounded-md text-sm text-white px-3 py-1.5 font-mono focus:outline-none focus:border-white/40"
+          />
+        </label>
+        {storageError && <p className="text-red-400 text-xs">{storageError}</p>}
+        {storageNotice && <p className="text-emerald-300 text-xs">{storageNotice}</p>}
+        {storageInfo && storageInfo.mods > 0 && storagePath.trim() !== storageInfo.path && (
+          <p className="text-[11px] text-amber-300">
+            Saving will ask you to confirm copying {storageInfo.mods} installed mod
+            {storageInfo.mods === 1 ? '' : 's'} and their snapshots to the new location.
+          </p>
         )}
       </GlassModal>
 
