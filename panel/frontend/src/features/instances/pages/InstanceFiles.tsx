@@ -554,7 +554,7 @@ const InstanceFiles: React.FC<{
         language: languageForFile(name),
         content,
         savedContent: content,
-        readOnly: !canWrite,
+        readOnly: !canWrite || filesPolicyBlockReason(policy, path) !== null,
         modTime,
       };
       setTabs((prev) => (prev.some((t) => t.id === path) ? prev : [...prev, tab]));
@@ -564,7 +564,7 @@ const InstanceFiles: React.FC<{
     } finally {
       setEditorLoading(false);
     }
-  }, [instanceId, canWrite]);
+  }, [instanceId, canWrite, policy]);
 
   const openEntry = async (entry: FileEntry, path = joinPath(dir, entry.name)) => {
     if (entry.is_dir) { navigate(path); return; }
@@ -632,6 +632,8 @@ const InstanceFiles: React.FC<{
     if (!canWrite) { toast('Editing is disabled for this Files page', 'error'); return; }
     const tab = tabsRef.current.find((t) => t.id === id);
     if (!tab || tab.readOnly || tab.content === tab.savedContent) return;
+    const blocked = filesPolicyBlockReason(policy, tab.path);
+    if (blocked) { toast(blocked, 'error'); return; }
     setSavingIds((prev) => new Set(prev).add(id));
     const contentToSave = tab.content;
     let modTime = tab.modTime;
@@ -660,7 +662,7 @@ const InstanceFiles: React.FC<{
         return next;
       });
     }
-  }, [confirm, instanceId, canWrite]);
+  }, [confirm, instanceId, canWrite, policy]);
 
   const reloadTab = async (id: string) => {
     const tab = tabsRef.current.find((t) => t.id === id);
