@@ -531,62 +531,35 @@ interface KSWindow {
 }
 
 // ---------------------------------------------------------------------------
-// Mod Studio — visual + code manifest builder types.
+// Mod Studio — visual package-authoring types.
 //
-/// The Studio models a mod as an editable "draft": the admin edits structured
-// builder blocks (no-code) OR types raw manifest JSON (pro-code), previewing
-// the produced manifest live. Saving the draft ships it through the existing
-// POST /api/mods endpoint, so the Studio is a generator, not a new
-// runtime — it keeps the security model (capability whitelist, admin grant
-// gate) intact by feeding the same validated upload path the file uploader
-// uses.
+// The Studio models a mod as an editable draft, then emits a complete .kspm
+// (manifest.json plus entry files). Saving goes through the normal multipart
+// install/upgrade routes, so the Studio never bypasses package validation or
+// the capability grant gate.
 // ---------------------------------------------------------------------------
 
-// A builder block is one piece the no-code editor renders. `kind` picks the
-// editor surface; the union lets the Studio switch on it without a stringly
-// map. Blocks are grouped under sections surfaced as sidebar tabs.
-export type ModStudioBlockKind =
-  | 'meta'        // name / slug / version / description
-  | 'permissions' // checked list of host capabilities + access levels
-  | 'slots'      // frontend injection points (name + component + props)
-  | 'hooks'      // event listeners (event + phase + handler)
-  | 'backend'    // inline backendScript source (the Goja entry)
-  | 'frontend'   // inline uiBundleSource (the browser ES module)
-  | 'customPerms'; // mod-scoped RBAC keys
+export const MOD_STUDIO_DEFAULT_FRONTEND = 'frontend/bundle.js';
+export const MOD_STUDIO_DEFAULT_BACKEND = 'backend/main.js';
 
-// The full editable draft. It intentionally mirrors ModManifestV2 + the v1
-// metadata so the Studio can emit either a v1 or a v2 manifest (the engine
-// version is a builder decision; defaulting to 1 keeps the no-code path
-// safe — only opt into v2 once slots/hooks/backendScript are used).
 export interface ModStudioDraft {
   name: string;
   slug: string;
   version: string;
   description: string;
-  // 1 = static v1 manifest (no JS runtime). 2 = event-driven engine: the
-  // active slots/hooks/backendScript below take effect on activation. The
-  // Studio auto-promotes to 2 the moment any v2-only block is touched, so a
-  // no-code admin never ships a v2 manifest by accident.
-  engineVersion: 1 | 2;
+  author: string;
   permissionsRequested: PermissionRequest[];
   slots: SlotDefinition[];
   hooks: HookDefinition[];
   permissionsDeclared: CustomPermission[];
-  // Inline backend script source. Stored as `backendScriptSource` in the
-  // emitted manifest (the engine prefers inline source over a file path,
-  // see models.resolveScript) so a Studio-built mod is self-contained.
+  // Entry file contents. Each non-empty block becomes a file in the .kspm
+  // and a corresponding entrypoints field in manifest.json.
   backendScript: string;
-  // Inline frontend bundle source. Stored as `uiBundleSource` in the emitted
-  // manifest and served at uiBundle (default "frontend/bundle.js"); the slot
-  // loader injects it as an ES module. Components register via
-  // window.KS.registerComponent; React is exposed on window.
-  uiBundleSource: string;
-  // Optional bundle path override (zip-relative). Empty = the default
-  // "frontend/bundle.js" the asset handler serves the inline source at.
-  uiBundle: string;
-  // Opaque editable spec blob. Surfaced verbatim on the mod card's Edit
-  // modal after install, so the admin can keep tuning layout / config
-  // without re-importing.
+  frontendBundle: string;
+  // Optional package-relative entry paths. Empty means the default.
+  backendPath: string;
+  frontendPath: string;
+  // Opaque editable spec blob (pages/tools definitions).
   spec: Record<string, any>;
 }
 
@@ -597,57 +570,61 @@ export const blankModStudioDraft = (): ModStudioDraft => ({
   slug: '',
   version: '1.0.0',
   description: '',
-  engineVersion: 1,
+  author: '',
   permissionsRequested: [],
   slots: [],
   hooks: [],
   permissionsDeclared: [],
   backendScript: '',
-  uiBundleSource: '',
-  uiBundle: '',
+  frontendBundle: '',
+  backendPath: '',
+  frontendPath: '',
   spec: {},
 });
 
-// A curated preset the Studio offers as a one-click starting point. Each
-// preset carries a ready-made draft the admin can edit further. The
-// catalog lives in code (not the DB) so it ships with the panel and needs no
-// migration; a future admin endpoint can surface user-saved presets on top.
-export interface ModStudioPreset {
-  id: string;
-  label: string;
-  description: string;
-  icon: string; // emoji, rendered in the picker card
-  build: () => ModStudioDraft;
+export function studioEntrypoints(draft: ModStudioDraft): ModEntrypoints | undefined {
+  const entrypoints: ModEntrypoints = {};
+  if (draft.frontendBundle.trim()) {
+    entrypoints.frontend = draft.frontendPath.trim() || MOD_STUDIO_DEFAULT_FRONTEND;
+  }
+  if (draft.backendScript.trim()) {
+    entrypoints.backend = draft.backendPath.trim() || MOD_STUDIO_DEFAULT_BACKEND;
+  }
+  return Object.keys(entrypoints).length ? entrypoints : undefined;
 }
 
-// emitStudioManifest turns a draft into the exact JSON object the backend's
-// POST /api/mods (and ParseManifest) expect: the v1 fields plus the v2
-// blocks when engineVersion == 2. returning a plain object (not a string)
-// lets the caller POST it as application/json OR show it in the live-preview
-// code pane. Unknown-to-the-backend v2 fields ride along verbatim — that's the
-// pass-through contract the mod system is built on.
+// emitStudioManifest turns a draft into the exact manifest.json object the
+// backend's strict validator accepts. The callers use it for both the live
+// preview and the generated package.
 export function emitStudioManifest(draft: ModStudioDraft): Record<string, any> {
   const out: Record<string, any> = {
     name: draft.name,
     slug: draft.slug,
     version: draft.version,
     description: draft.description,
-    permissionsRequested: draft.permissionsRequested,
   };
-  if (draft.engineVersion === 2) {
-    out.engineVersion = 2;
-    if (draft.backendScript.trim()) out.backendScriptSource = draft.backendScript;
-    if (draft.uiBundleSource.trim()) out.uiBundleSource = draft.uiBundleSource;
-    if (draft.uiBundle.trim()) out.uiBundle = draft.uiBundle.trim();
-    if (draft.slots.length) out.slots = draft.slots;
-    if (draft.hooks.length) out.hooks = draft.hooks;
-    if (draft.permissionsDeclared.length) out.permissionsDeclared = draft.permissionsDeclared;
-  }
-  // ALWAYS emit spec last so a no-code admin's layout blob survives even on
-  // a v1 manifest (the backend stores it verbatim and the Edit modal exposes
-  // it later). Skip an empty object so the preview reads cleanly.
+  if (draft.author.trim()) out.author = draft.author.trim();
+  const entrypoints = studioEntrypoints(draft);
+  if (entrypoints) out.entrypoints = entrypoints;
+  if (draft.permissionsRequested.length) out.permissionsRequested = draft.permissionsRequested;
+  if (draft.slots.length) out.slots = draft.slots;
+  if (draft.hooks.length) out.hooks = draft.hooks;
+  if (draft.permissionsDeclared.length) out.permissionsDeclared = draft.permissionsDeclared;
   if (Object.keys(draft.spec).length) out.spec = draft.spec;
   return out;
+}
+
+export function buildStudioPackage(draft: ModStudioDraft): Uint8Array {
+  const entrypoints = studioEntrypoints(draft);
+  const files: Record<string, string> = {};
+  if (entrypoints?.frontend) files[entrypoints.frontend] = draft.frontendBundle;
+  if (entrypoints?.backend) files[entrypoints.backend] = draft.backendScript;
+  return buildKspm(emitStudioManifest(draft), files);
+}
+
+export function buildStudioPackageFile(draft: ModStudioDraft): File {
+  const name = `${draft.slug.trim() || 'mod'}-${draft.version.trim() || '1.0.0'}.kspm`;
+  return new File([buildStudioPackage(draft)], name, { type: 'application/zip' });
 }
 
 // slugify produces a URL-safe slug from a freeform name, matching the

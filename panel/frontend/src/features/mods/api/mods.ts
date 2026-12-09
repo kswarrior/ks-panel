@@ -83,52 +83,36 @@ export async function getModHistory(id: number, limit = 50): Promise<ModHistoryE
   return res.data;
 }
 
-// Create a mod from a hand-authored manifest (JSON body). The backend parses
-// the manifest, validates the requested capabilities against the well-known
-// set, and seeds the mod_permissions rows in the pending (granted=false) state.
-export async function createMod(payload: ModUpsertPayload): Promise<Mod> {
-  const res = await client.post<Mod>('/api/mods/', payload);
-  return res.data;
-}
-
-// Upload a .kspm mod package (zip archive bundling the manifest + frontend /
-// backend / page assets). Multipart so the panel reads the zip bytes without
-// the SPA having to base64 them; the server finds manifest.json inside the zip,
-// validates the requested capabilities, stores the .kspm on disk, and installs
-// the mod inactive — mirroring the SettingsLogo upload path.
-export async function uploadModPackage(packageFile: File): Promise<Mod> {
+// Upload a .kspm package (zip archive with manifest.json at its root plus the
+// files its entrypoints reference). Multipart keeps the SPA from base64-ing
+// the zip; the server validates and extracts it into the configured storage
+// root, then installs the mod inactive with every grant pending.
+export async function uploadModPackage(
+  packageFile: File,
+  source: 'file' | 'studio' = 'file',
+): Promise<Mod> {
   const form = new FormData();
   form.append('package', packageFile);
   const res = await client.post<Mod>('/api/mods/', form, {
-    headers: { 'Content-Type': 'multipart/form-data' },
+    headers: { 'Content-Type': 'multipart/form-data', 'X-KS-Source': source },
     responseType: 'json',
   });
   return res.data;
 }
 
 // Upgrade an installed mod by uploading a replacement .kspm package. The
-// backend validates the new manifest, keeps the slug, diffs the permission
-// request set (new/changed caps start pending) and refuses while the mod is
-// active. Resolves with the updated row.
-export async function upgradeModPackage(id: number, packageFile: File): Promise<Mod> {
+// backend snapshots the current install, validates the new package, keeps the
+// slug, diffs the permission request set and refuses while the mod is active.
+export async function upgradeModPackage(
+  id: number,
+  packageFile: File,
+  source: 'file' | 'studio' = 'file',
+): Promise<Mod> {
   const form = new FormData();
   form.append('package', packageFile);
   const res = await client.post<Mod>(`/api/mods/${id}/upgrade`, form, {
-    headers: { 'Content-Type': 'multipart/form-data' },
+    headers: { 'Content-Type': 'multipart/form-data', 'X-KS-Source': source },
     responseType: 'json',
-  });
-  return res.data;
-}
-
-// Upgrade an installed mod from a JSON manifest (Studio/JSON authoring path).
-// The panel wraps it into a .kspm on disk, mirroring createModFromStudio.
-export async function upgradeModManifest(
-  id: number,
-  manifest: Record<string, any>,
-  source: 'studio' | 'json' = 'json',
-): Promise<Mod> {
-  const res = await client.post<Mod>(`/api/mods/${id}/upgrade`, manifest, {
-    headers: { 'Content-Type': 'application/json', 'X-KS-Source': source },
   });
   return res.data;
 }
