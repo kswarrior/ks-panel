@@ -9,8 +9,6 @@ import {
   CONTROL_PAGE_KEYS,
   DEFAULT_CONTROL_PAGES,
   DEFAULT_INSTANCE_CONTROLS,
-  controlPageIconColor,
-  controlPageIconSvg,
   controlPageLabel,
   controlPageSlug,
   isControlPageCustom,
@@ -237,7 +235,7 @@ const PageIdentityFields: React.FC<{
       >
         <span
           className="flex items-center justify-center w-6 h-6 rounded-md border border-white/10"
-          style={{ color: controlPageIconColor({ shortcuts: {} } as any, 'details') || cfg.icon_color || '#94a3b8' }}
+          style={{ color: cfg.icon_color || '#94a3b8' }}
         >
           {pageIconNode(cfg.icon_svg)}
         </span>
@@ -256,7 +254,7 @@ const PageIdentityFields: React.FC<{
     </div>
     {duplicateSlug && (
       <p className="text-[11px] text-amber-300 bg-amber-950/30 border border-amber-700/30 rounded-md px-2.5 py-1.5">
-        Another control page already uses <code className="font-mono">/{controlPageSlug({ shortcuts: {} } as any, 'details') || cfg.slug}</code>. Each page needs its own path.
+        Another control page already uses <code className="font-mono">/{normalizeControlPageSlug(cfg.slug) || defaultSlug}</code>. Each page needs its own path.
       </p>
     )}
     <p className="text-[11px] text-gray-500">

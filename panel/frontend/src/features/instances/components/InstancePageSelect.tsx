@@ -1,7 +1,15 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useInstance } from '@/shared/hooks/useInstance';
-import { resolveInstanceControls } from '../utils/instanceControls';
+import {
+  controlPageIconColor,
+  controlPageIconSvg,
+  controlPageKeyForSlug,
+  controlPageLabel,
+  controlPageSlug,
+  resolveInstanceControls,
+} from '../utils/instanceControls';
+import type { ControlPageKey } from '../utils/instanceControls';
 import type { ResolvedNavEntry } from '@/shared/utils/instancePages';
 import { sanitizeSvgIcon } from '@/shared/utils/sanitizeSvgIcon';
 import OverviewSectionSelect, { type OverviewSectionDef } from './OverviewSectionSelect';
@@ -116,9 +124,23 @@ const InstancePageSelect: React.FC<InstancePageSelectProps> = ({
   const controls = React.useMemo(() => resolveInstanceControls(instance?.config), [instance?.config]);
   const sections = React.useMemo<OverviewSectionDef[]>(() => {
     const out: OverviewSectionDef[] = [];
-    const addBuiltin = (id: string) => {
-      const meta = CONTROL_PAGE_META[id];
-      if (meta) out.push({ id, ...meta });
+    const addBuiltin = (key: ControlPageKey) => {
+      const meta = CONTROL_PAGE_META[key];
+      if (!meta) return;
+      const rawIcon = sanitizeSvgIcon(controlPageIconSvg(controls, key));
+      let icon = meta.icon;
+      if (rawIcon.trim().toLowerCase().startsWith('<svg')) {
+        icon = <span className="flex items-center justify-center [&>svg]:w-4 [&>svg]:h-4 [&>svg]:block" dangerouslySetInnerHTML={{ __html: rawIcon }} />;
+      } else if (rawIcon) {
+        icon = controlIcon(<g dangerouslySetInnerHTML={{ __html: rawIcon }} />);
+      }
+      out.push({
+        id: controlPageSlug(controls, key),
+        label: controlPageLabel(controls, key),
+        hint: meta.hint,
+        icon,
+        accent: controlPageIconColor(controls, key) || meta.accent,
+      });
     };
     if (controls.show_details_tab) addBuiltin('details');
     if (controls.show_monitoring_tab) addBuiltin('monitoring');
@@ -130,9 +152,11 @@ const InstancePageSelect: React.FC<InstancePageSelectProps> = ({
     if (controls.show_automation_page) addBuiltin('automation');
     if (controls.show_users_page) addBuiltin('users');
     if (controls.show_databases_page) addBuiltin('databases');
-    addBuiltin('sftp');
+    out.push({ id: 'sftp', ...CONTROL_PAGE_META.sftp });
     for (const n of nav) {
-      if (!n.to || CONTROL_PAGE_META[n.to]) continue;
+      if (!n.to) continue;
+      const root = n.to.split('/')[0].replace(/^\/+|\/+$/g, '');
+      if (CONTROL_PAGE_META[root] || controlPageKeyForSlug(controls, root)) continue;
       out.push({
         id: n.to,
         label: n.label,
@@ -144,9 +168,16 @@ const InstancePageSelect: React.FC<InstancePageSelectProps> = ({
     return out;
   }, [controls, nav]);
   if (sections.length === 0) return null;
-  // Sub-pages (automation/edit) keep their family entry highlighted.
+  // Sub-pages (automation/edit) keep their family entry highlighted. The
+  // incoming slug may be the canonical built-in path or a configured alias.
   const rootSlug = activeSlug.split('/')[0];
-  const active = sections.some((s) => s.id === rootSlug) ? rootSlug : sections[0].id;
+  const activeKey = controlPageKeyForSlug(controls, rootSlug);
+  const aliasSection = activeKey
+    ? sections.find((s) => s.id === controlPageSlug(controls, activeKey))
+    : null;
+  const active = sections.some((s) => s.id === rootSlug)
+    ? rootSlug
+    : aliasSection?.id ?? sections[0].id;
   return (
     <OverviewSectionSelect
       ariaLabel="Instance pages"
