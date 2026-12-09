@@ -294,6 +294,11 @@ func proxyToEdge(w http.ResponseWriter, r *http.Request, id int64, op, path, con
 		})
 		return
 	}
+	// Files-page root lock (instance_controls.shortcuts.files). Enforced
+	// before host_path translation so no API caller can step above the root.
+	if rejectOutsideFilesRoot(w, r, inst.Config, op) {
+		return false
+	}
 	// external_id is what the docker driver actually named the container;
 	// fall back to the panel instance name to match the terminal bridge.
 	name := inst.ExternalID
@@ -1115,6 +1120,14 @@ func proxyToEdgeWithBody(w http.ResponseWriter, r *http.Request, id int64, op, t
 	if err != nil {
 		http.Error(w, "instance not found", http.StatusNotFound)
 		return
+	}
+	// URL uploads land at `target`: enforce the Files root lock before the
+	// bytes are sent to the edge.
+	if root, locked := instanceFilesRoot(inst.Config); locked && root != "" && !filePathUnderRoot(target, root) {
+		writeJSONStatus(w, http.StatusForbidden, map[string]any{
+			"error": "destination is outside this instance's Files root (" + root + ")",
+		})
+		return false
 	}
 	name := inst.ExternalID
 	if name == "" {
