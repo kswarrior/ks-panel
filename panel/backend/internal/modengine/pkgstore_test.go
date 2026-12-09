@@ -451,6 +451,39 @@ func TestRelocateStorageRequiresMigrate(t *testing.T) {
 	}
 }
 
+func TestValidateInstalledAndQuarantine(t *testing.T) {
+	root := useTempStorageRoot(t)
+	if _, err := InstallPackage("demo", testPackage(t, "1.0.0", "v1"), false); err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	man, err := ValidateInstalled("demo")
+	if err != nil {
+		t.Fatalf("ValidateInstalled: %v", err)
+	}
+	if man.Version != "1.0.0" {
+		t.Fatalf("manifest version = %q", man.Version)
+	}
+	if err := os.Remove(filepath.Join(root, "demo", "frontend", "bundle.js")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ValidateInstalled("demo"); err == nil || !strings.Contains(err.Error(), "missing from the package") {
+		t.Fatalf("missing entrypoint: got %v", err)
+	}
+	qdir, err := QuarantineModDir("demo", "missing entrypoint")
+	if err != nil {
+		t.Fatalf("QuarantineModDir: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(qdir, "demo", "manifest.json")); err != nil {
+		t.Fatalf("quarantined tree missing: %v", err)
+	}
+	if PackageExists("demo") {
+		t.Fatal("mod still in live root after quarantine")
+	}
+	if raw, err := os.ReadFile(filepath.Join(qdir, "reason.txt")); err != nil || !strings.Contains(string(raw), "missing entrypoint") {
+		t.Fatalf("reason = %q, %v", raw, err)
+	}
+}
+
 func TestPackageSizeExcludesPrivateTrees(t *testing.T) {
 	root := useTempStorageRoot(t)
 	if _, err := InstallPackage("demo", testPackage(t, "1.0.0", "12345"), false); err != nil {
