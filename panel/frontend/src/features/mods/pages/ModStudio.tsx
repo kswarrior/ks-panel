@@ -382,10 +382,10 @@ const ModStudio: React.FC = () => {
         <div className="min-w-0">
           <h2 className="text-xl font-semibold text-white">Mod Studio</h2>
           <p className="text-sm text-gray-400 -mt-0.5 max-w-2xl">
-            Visually author a mod (panel add-on) and install it in one step. The Studio emits a
-            manifest the engine validates the same way an uploaded <code className="text-gray-300">.ksmod</code> is
-            validated — capabilities stay whitelisted, permissions still need explicit approval, so the Studio never
-            silently unlocks anything.
+            Visually author a mod (panel add-on) and install it in one step. The Studio builds a
+            complete <code className="text-gray-300">.kspm</code> package and uploads it through the same
+            validated pipeline as a file — capabilities stay whitelisted, permissions still need explicit
+            approval, so the Studio never silently unlocks anything.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -441,7 +441,7 @@ const ModStudio: React.FC = () => {
         <input
           value={urlInput}
           onChange={(e) => setUrlInput(e.target.value)}
-          placeholder="Install an existing mod from a URL (https://…/mod.ksmod)"
+          placeholder="Install an existing mod package from a URL (https://…/mod.kspm)"
           className="flex-1 min-w-48 bg-black/30 border border-white/10 rounded-md text-sm text-white placeholder-gray-500 px-3 py-1.5 font-mono focus:outline-none focus:border-white/40"
         />
         <button
@@ -526,14 +526,11 @@ const ModStudio: React.FC = () => {
                   placeholder="1.0.0"
                   mono
                 />
-                <Select
-                  label="Engine version"
-                  value={String(draft.engineVersion)}
-                  onChange={(v) => patch({ engineVersion: v === '2' ? 2 : 1 })}
-                  options={[
-                    { label: 'v1 — static manifest (no JS runtime)', value: '1' },
-                    { label: 'v2 — event-driven engine (slots + hooks)', value: '2' },
-                  ]}
+                <TextField
+                  label="Author"
+                  value={draft.author}
+                  onChange={(v) => patch({ author: v })}
+                  placeholder="Optional"
                 />
               </div>
               <TextArea
@@ -544,9 +541,9 @@ const ModStudio: React.FC = () => {
                 placeholder="What this mod does and why an admin should approve it."
               />
               <p className="text-[11px] text-gray-500">
-                The Studio auto-promotes to v2 as soon as you add a slot, hook, backend script,
-                frontend bundle, or custom permission — so you can't accidentally ship a v2 manifest
-                that silently drops everything interesting.
+                Every package uses the same unified manifest. Slots and hooks are plain manifest
+                data; the entry files you write in the Backend and Frontend tabs are bundled into
+                the .kspm and referenced from <code className="text-gray-400">entrypoints</code>.
               </p>
             </>
           )}
@@ -575,10 +572,17 @@ const ModStudio: React.FC = () => {
           {tab === 'backend' && (
             <>
               <p className="text-xs text-gray-400">
-                Inline entry script the panel's Goja VM evaluates on activation. Stored as{' '}
-                <code className="text-gray-300">backendScriptSource</code> in the manifest (the engine
-                prefers inline source over a file path), so a Studio-built mod is self-contained.
+                Entry script the panel's Goja VM evaluates on activation. The Studio writes it
+                into the package and points <code className="text-gray-300">entrypoints.backend</code> at it.
               </p>
+              <TextField
+                label="Entry path (optional)"
+                value={draft.backendPath}
+                onChange={(v) => touch({ backendPath: v })}
+                placeholder={MOD_STUDIO_DEFAULT_BACKEND}
+                mono
+                hint="Package-relative path. Leave empty for the default."
+              />
               <TextArea
                 label="Backend script (JavaScript)"
                 value={draft.backendScript}
@@ -593,28 +597,27 @@ const ModStudio: React.FC = () => {
           {tab === 'frontend' && (
             <>
               <p className="text-xs text-gray-400">
-                Inline frontend bundle the browser loads as an ES module when this mod is active.
-                Stored as <code className="text-gray-300">uiBundleSource</code> in the manifest and
-                served at <code className="text-gray-300">/api/mods/v1/assets/&lt;slug&gt;/&lt;uiBundle&gt;</code>{' '}
-                (default <code className="text-gray-300">frontend/bundle.js</code>, 1&nbsp;MiB cap). React is
-                exposed on <code className="text-gray-300">window.React</code> /{' '}
+                Browser ES module loaded while this mod is active. The Studio bundles it and points{' '}
+                <code className="text-gray-300">entrypoints.frontend</code> at it (default{' '}
+                <code className="text-gray-300">frontend/bundle.js</code>). React is exposed on{' '}
+                <code className="text-gray-300">window.React</code> /{' '}
                 <code className="text-gray-300">window.ReactDOM</code>; register components with{' '}
                 <code className="text-gray-300">window.KS.registerComponent(slot, name, Component)</code>
                 {' '}— the same component can power a layout slot and a <code className="text-gray-300">mod.screen</code>{' '}
                 full-screen page.
               </p>
               <TextField
-                label="Bundle path (optional)"
-                value={draft.uiBundle}
-                onChange={(v) => touch({ uiBundle: v })}
-                placeholder="frontend/bundle.js"
+                label="Entry path (optional)"
+                value={draft.frontendPath}
+                onChange={(v) => touch({ frontendPath: v })}
+                placeholder={MOD_STUDIO_DEFAULT_FRONTEND}
                 mono
-                hint="Zip-relative path the bundle is served at. Leave empty for the default."
+                hint="Package-relative path. Leave empty for the default."
               />
               <TextArea
                 label="Frontend bundle (JavaScript)"
-                value={draft.uiBundleSource}
-                onChange={(v) => touch({ uiBundleSource: v })}
+                value={draft.frontendBundle}
+                onChange={(v) => touch({ frontendBundle: v })}
                 rows={18}
                 mono
                 placeholder={`(function () {\n  var h = window.React.createElement;\n  function Banner(props) {\n    return h('div', { className: 'text-sm text-sky-200' }, props && props.text);\n  }\n  window.KS.registerComponent('instance.detail.tabs', 'Banner', Banner);\n})();`}
