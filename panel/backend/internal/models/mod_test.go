@@ -5,52 +5,58 @@ import (
 	"testing"
 )
 
-func TestEffectiveUIBundlePath(t *testing.T) {
-	if got := (ModManifestV2{}).EffectiveUIBundlePath(); got != DefaultUIBundlePath {
-		t.Fatalf("default path: got %q, want %q", got, DefaultUIBundlePath)
+func TestEffectiveEntrypoints(t *testing.T) {
+	if got := (ModManifest{}).EffectiveUIBundlePath(); got != DefaultUIBundlePath {
+		t.Fatalf("default frontend: got %q, want %q", got, DefaultUIBundlePath)
 	}
-	if got := (ModManifestV2{UIBundle: "  ui/main.js  "}).EffectiveUIBundlePath(); got != "ui/main.js" {
-		t.Fatalf("custom path: got %q, want %q", got, "ui/main.js")
+	if got := (ModManifest{Entrypoints: ModEntrypoints{Frontend: "  ui/main.js  "}}).EffectiveUIBundlePath(); got != "ui/main.js" {
+		t.Fatalf("custom frontend: got %q, want %q", got, "ui/main.js")
+	}
+	if got := (ModManifest{}).EffectiveBackendScript(); got != DefaultBackendScriptPath {
+		t.Fatalf("default backend: got %q, want %q", got, DefaultBackendScriptPath)
+	}
+	if got := (ModManifest{Entrypoints: ModEntrypoints{Backend: " main.js "}}).EffectiveBackendScript(); got != "main.js" {
+		t.Fatalf("custom backend: got %q, want %q", got, "main.js")
 	}
 }
 
-func TestValidateUIBundle(t *testing.T) {
-	valid := []ModManifestV2{
+func TestValidateEntrypoints(t *testing.T) {
+	valid := []ModManifest{
 		{},
-		{UIBundle: "frontend/bundle.js"},
-		{UIBundle: "ui/nested/main.js", UIBundleSource: "var x = 1;"},
-		{UIBundleSource: strings.Repeat("a", MaxUIBundleSourceBytes)},
+		{Entrypoints: ModEntrypoints{Frontend: "frontend/bundle.js"}},
+		{Entrypoints: ModEntrypoints{Backend: "backend/main.js", Frontend: "ui/nested/main.js"}},
 	}
 	for _, m := range valid {
-		if err := ValidateUIBundle(m); err != nil {
-			t.Errorf("ValidateUIBundle(%+v) = %v, want nil", m, err)
+		if err := ValidateEntrypoints(m); err != nil {
+			t.Errorf("ValidateEntrypoints(%+v) = %v, want nil", m, err)
 		}
 	}
 
-	invalid := []ModManifestV2{
-		{UIBundle: "../evil.js"},
-		{UIBundle: ".."},
-		{UIBundle: "/etc/passwd"},
-		{UIBundle: "a/../../b.js"},
-		{UIBundle: "a/./b.js"},
-		{UIBundle: `a\b.js`},
-		{UIBundle: "a\x00b.js"},
-		{UIBundle: strings.Repeat("a", 257)},
-		{UIBundleSource: strings.Repeat("a", MaxUIBundleSourceBytes+1)},
+	invalid := []ModManifest{
+		{Entrypoints: ModEntrypoints{Frontend: "../evil.js"}},
+		{Entrypoints: ModEntrypoints{Backend: ".."}},
+		{Entrypoints: ModEntrypoints{Frontend: "/etc/passwd"}},
+		{Entrypoints: ModEntrypoints{Backend: "a/../../b.js"}},
+		{Entrypoints: ModEntrypoints{Frontend: "a/./b.js"}},
+		{Entrypoints: ModEntrypoints{Backend: `a\b.js`}},
+		{Entrypoints: ModEntrypoints{Frontend: "a\x00b.js"}},
+		{Entrypoints: ModEntrypoints{Frontend: strings.Repeat("a", 257)}},
+		{Entrypoints: ModEntrypoints{Frontend: ".data/main.js"}},
+		{Entrypoints: ModEntrypoints{Backend: ".system/main.js"}},
 	}
 	for _, m := range invalid {
-		if err := ValidateUIBundle(m); err == nil {
-			t.Errorf("ValidateUIBundle(%+v) = nil, want error", m)
+		if err := ValidateEntrypoints(m); err == nil {
+			t.Errorf("ValidateEntrypoints(%+v) = nil, want error", m)
 		}
 	}
 }
 
-// TestValidateSettings covers the v2 settings-schema gate: key shape +
+// TestValidateSettings covers the settings-schema gate: key shape +
 // uniqueness, type vocabulary, select options, defaults vs their own type and
 // the count cap. A schema that passes here is what the settings API + the
 // ks.settings binding enforce writes against.
 func TestValidateSettings(t *testing.T) {
-	valid := []ModManifestV2{
+	valid := []ModManifest{
 		{},
 		{Settings: []ModSettingDefinition{
 			{Key: "api_key", Type: "password", Label: "API key"},
@@ -87,12 +93,12 @@ func TestValidateSettings(t *testing.T) {
 		{"description too long", ModSettingDefinition{Key: "k", Type: "text", Description: strings.Repeat("d", 513)}},
 	}
 	for _, tc := range invalid {
-		if err := ValidateSettings(ModManifestV2{Settings: []ModSettingDefinition{tc.def}}); err == nil {
+		if err := ValidateSettings(ModManifest{Settings: []ModSettingDefinition{tc.def}}); err == nil {
 			t.Errorf("%s: expected rejection for %+v", tc.name, tc.def)
 		}
 	}
 
-	if err := ValidateSettings(ModManifestV2{Settings: []ModSettingDefinition{
+	if err := ValidateSettings(ModManifest{Settings: []ModSettingDefinition{
 		{Key: "dup", Type: "text"}, {Key: "dup", Type: "text"},
 	}}); err == nil {
 		t.Error("duplicate keys: expected rejection")
@@ -102,7 +108,7 @@ func TestValidateSettings(t *testing.T) {
 	for i := range tooMany {
 		tooMany[i] = ModSettingDefinition{Key: "k" + string(rune('a'+i%26)) + string(rune('a'+(i/26)%26)), Type: "text"}
 	}
-	if err := ValidateSettings(ModManifestV2{Settings: tooMany}); err == nil {
+	if err := ValidateSettings(ModManifest{Settings: tooMany}); err == nil {
 		t.Errorf("expected rejection above the %d-setting cap", MaxSettingsPerMod)
 	}
 }
