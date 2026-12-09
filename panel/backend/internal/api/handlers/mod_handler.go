@@ -1655,9 +1655,13 @@ func ModLogsHandler(w http.ResponseWriter, r *http.Request) {
 // installed-but-parked until re-enabled and re-activated).
 func BootModEngine(ctx context.Context) {
 	if con, err := repository.OpenDB(); err == nil {
-		enabled := repository.NewModRepository(con).ModsEnabled()
-		_ = con.Close()
+		repo := repository.NewModRepository(con)
+		if cerr := modengine.ConfigureStorageRoot(repo); cerr != nil {
+			log.Printf("[modengine] boot: configure storage root: %v", cerr)
+		}
+		enabled := repo.ModsEnabled()
 		modengine.Default().SetEnabled(enabled)
+		_ = con.Close()
 		if !enabled {
 			log.Printf("[modengine] boot: engine disabled by settings, skipping mod start")
 			return
@@ -1666,6 +1670,37 @@ func BootModEngine(ctx context.Context) {
 		log.Printf("[modengine] boot: read kill switch: %v (defaulting to enabled)", err)
 		modengine.Default().SetEnabled(true)
 	}
+	if err := modengine.CleanupStaging(); err != nil {
+		log.Printf("[modengine] boot: cleanup staging: %v", err)
+	}
+	if con, err := repository.OpenDB(); err == nil {
+		repo := repository.NewModRepository(con)
+		mods, lerr := repo.ListMods()
+		if lerr == nil {
+			known := make(map[string]bool, len(mods))
+			for _, m := range mods {
+				known[m.Slug] = true
+				if !modengine.PackageExists(m.Slug) {
+					log.Printf("[modengine] boot: mod %q has no installed files", m.Slug)
+					if m.Active {
+						if derr := repo.ForceDeactivate(m.ID); derr != nil {
+							log.Printf("[modengine] boot: deactivate missing mod %q: %v", m.Slug, derr)
+						}
+					}
+				}
+			}
+			if installed, serr := modengine.ScanInstalled(); serr == nil {
+				for _, slug := range installed {
+					if !known[slug] {
+						log.Printf("[modengine] boot: orphaned install dir %q (no DB row); left in place", slug)
+					}
+				}
+			}
+		} else {
+			log.Printf("[modengine] boot: list mods for storage reconcile: %v", lerr)
+		}
+		_ = con.Close()
+	}
 	active, err := modengine.LoadActiveMods()
 	if err != nil {
 		log.Printf("[modengine] boot: load active mods: %v", err)
@@ -1673,8 +1708,7 @@ func BootModEngine(ctx context.Context) {
 	}
 	// Wire the host operation provider BEFORE any activation so capability-
 	// gated bindings (ks.db, ks.files, ks.exec, ks.container/vm, ks.console)
-	// have a live implementation from the very first script eval. A later
-	// SetHostOps is not needed; the provider is stateless.
+	// have a live implementation from the very first script eval.
 	modengine.Default().SetHostOps(NewModHostOps())
 	modengine.Default().SetStartCtx(ctx)
 	eng := modengine.Default()
@@ -1700,105 +1734,4 @@ func BootModEngine(ctx context.Context) {
 	} else {
 		log.Printf("[modengine] boot: open DB for activation rollback: %v", err)
 	}
-}
-
-// DownloadModHandler streams the mod's .kspm package zip back to the admin. A
-// mod that was installed from a .kspm zip serves the bytes verbatim; a mod
-// installed via the Studio / URL / JSON path that never carried a zip is
-// synthesised on the fly from the stored manifest + spec so every mod is still
-// downloadable. The on-disk package is preferred because it carries the full
-// bundle (frontend / backend / pages assets); the synthesised form is the
-// manifest-only fallback. Gated by MODS_VIEW in the route table so a
-// read-only admin can still grab a package.
-func DownloadModHandler(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
-	if err != nil {
-		http.Error(w, "invalid id", http.StatusBadRequest)
-		return
-	}
-	repo, closeFn := openModRepo()
-	if repo == nil {
-		http.Error(w, "server error", http.StatusInternalServerError)
-		return
-	}
-	defer closeFn()
-	mod, err := repo.GetMod(id)
-	if err != nil {
-		if errors.Is(err, repository.ErrModNotFound) {
-			http.Error(w, "mod not found", http.StatusNotFound)
-			return
-		}
-		log.Println("DownloadMod GetMod error:", err)
-		http.Error(w, "server error", http.StatusInternalServerError)
-		return
-	}
-	// Ownership scope (migration 054): own-scope callers may only download
-	// mods they uploaded. Orphans (OwnerID==0) require ALL (fail closed,
-	// mirrors template/theme Download).
-	if uid, _ := UserIDFromContext(r); uid != 0 {
-		if mod != nil && mod.OwnerID != uid {
-			if con, perr := repository.OpenDB(); perr == nil {
-				chk := permissions.NewChecker(con)
-				hasOwn, hasAll, _ := chk.HasScope(uid, permissions.ModsOwnKey, permissions.ModsAllKey, permissions.ManageModsKey)
-				con.Close()
-				if !hasAll && hasOwn {
-					http.Error(w, "forbidden", http.StatusForbidden)
-					return
-				}
-			}
-		}
-	}
-
-	// Always emit .kspm so downloads round-trip cleanly back through the upload
-	// path. Slug is already file-system-safe, but guard against weird names by
-	// stripping any path separators.
-	safe := strings.Map(func(rn rune) rune {
-		if rn == '/' || rn == '\\' || rn == ':' {
-			return '-'
-		}
-		return rn
-	}, mod.Slug)
-	if safe == "" {
-		safe = fmt.Sprintf("mod-%d", mod.ID)
-	}
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.kspm"`, safe))
-	if err := modengine.WritePackage(mod.Slug, w); err != nil {
-		log.Printf("DownloadMod: export %q: %v", mod.Slug, err)
-	}
-}
-
-// ModAssetHandler serves a single file from a mod's extracted .kspm workdir to
-// the browser — the path backend / frontend bundle / multipage asset a mod's
-// slots + spec.pages reference. Mounting happens under
-// /api/mods/v1/assets/{slug}/{path...} so the slot loader can resolve a mod's
-// JS bundle as <script src="/api/mods/v1/assets/<slug>/frontend/bundle.js">.
-// When no file matches (Studio / sample / JSON installs keep the bundle inline
-// in the manifest instead of shipping a zip), the manifest's `uiBundleSource`
-// is served at the mod's effective bundle path. Gated by ACCESS_ADMIN_PANEL
-// because mod slots render inside the admin shell; an anonymous caller has
-// nothing to load them into anyway. Path-traversal is guarded inside ReadAsset
-// (the resolved path can't escape the mod workdir).
-func ModAssetHandler(w http.ResponseWriter, r *http.Request) {
-	slug := chi.URLParam(r, "slug")
-	if slug == "" {
-		http.Error(w, "missing slug", http.StatusBadRequest)
-		return
-	}
-	rel := chi.URLParam(r, "*")
-	if rel == "" {
-		http.NotFound(w, r)
-		return
-	}
-	f, info, err := modengine.OpenAsset(slug, rel)
-	if err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			log.Printf("ModAsset: open %q/%q: %v", slug, rel, err)
-		}
-		http.NotFound(w, r)
-		return
-	}
-	defer f.Close()
-	w.Header().Set("Cache-Control", "no-cache")
-	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
 }
