@@ -324,7 +324,7 @@ func RollbackModHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, repository.ErrModActive.Error(), http.StatusConflict)
 		return
 	}
-	snap, snapPkg, serr := modengine.LoadPackageSnapshot(existing.Slug)
+	snap, serr := modengine.LoadSnapshot(existing.Slug, "")
 	if serr != nil {
 		if errors.Is(serr, os.ErrNotExist) {
 			writeJSONStatus(w, http.StatusConflict, map[string]any{
@@ -337,46 +337,29 @@ func RollbackModHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
 	}
-	currentPkg, curErr := modengine.LoadPackage(existing.Slug)
-	currentPresent := curErr == nil
-	if curErr != nil && !errors.Is(curErr, os.ErrNotExist) {
-		log.Printf("RollbackMod: read current package for %q: %v", existing.Slug, curErr)
+	backup, berr := modengine.CreateSnapshot(existing.Slug, existing, "before rollback")
+	if berr != nil {
+		log.Printf("RollbackMod: snapshot current install for %q: %v", existing.Slug, berr)
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
 	}
-	currentHash := ""
-	if currentPresent {
-		currentHash = modengine.SHA256Bytes(currentPkg)
-	}
-
-	// Swap bytes first, then the row; on row failure put the current bytes
-	// back so the installed state is unchanged.
-	if snap.PackagePresent {
-		if err := modengine.SavePackage(existing.Slug, snapPkg); err != nil {
-			log.Printf("RollbackMod: save snapshot package for %q: %v", existing.Slug, err)
-			http.Error(w, "server error", http.StatusInternalServerError)
-			return
-		}
-	} else if err := modengine.RemovePackage(existing.Slug); err != nil {
-		log.Printf("RollbackMod: remove current package for %q: %v", existing.Slug, err)
+	if _, rerr := modengine.RestoreSnapshot(existing.Slug, existing, snap.ID); rerr != nil {
+		log.Printf("RollbackMod: restore snapshot for %q: %v", existing.Slug, rerr)
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
 	}
+	size, _ := modengine.PackageSize(existing.Slug)
 	mod, rerr := repo.UpgradeMod(id, repository.UpgradeModInput{
-		Name:        snap.Name,
+		Name:        existing.Name,
 		Version:     snap.Version,
-		Description: snap.Description,
+		Description: existing.Description,
 		Manifest:    snap.Manifest,
 		Spec:        snap.Spec,
-		PackageSize: int64(len(snapPkg)),
+		PackageSize: size,
 	})
 	if rerr != nil {
-		if currentPresent {
-			if err := modengine.SavePackage(existing.Slug, currentPkg); err != nil {
-				log.Printf("RollbackMod: restore current package for %q: %v", existing.Slug, err)
-			}
-		} else if err := modengine.RemovePackage(existing.Slug); err != nil {
-			log.Printf("RollbackMod: remove snapshot package after failed rollback for %q: %v", existing.Slug, err)
+		if _, rberr := modengine.RestoreSnapshot(existing.Slug, existing, backup.ID); rberr != nil {
+			log.Printf("RollbackMod: restore pre-rollback install for %q: %v", existing.Slug, rberr)
 		}
 		if errors.Is(rerr, repository.ErrModActive) || errors.Is(rerr, repository.ErrModNotFound) {
 			http.Error(w, rerr.Error(), http.StatusConflict)
@@ -386,23 +369,21 @@ func RollbackModHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if uid, uerr := UserIDFromContext(r); uerr == nil {
+		sha, _ := modengine.TreeSHA256(mod.Slug)
 		if herr := repo.RecordModHistory(repository.ModUpgradeRecord{
-			ModID:             mod.ID,
-			Slug:              mod.Slug,
-			FromVersion:       existing.Version,
-			ToVersion:         mod.Version,
-			FromEngineVersion: existing.EngineVersion,
-			ToEngineVersion:   mod.EngineVersion,
-			PreviousSHA256:    currentHash,
-			PackageSHA256:     modengine.SHA256Bytes(snapPkg),
-			Status:            "rolled_back",
-			Message:           "restored previous package snapshot",
-			CreatedBy:         uid,
+			ModID:          mod.ID,
+			Slug:           mod.Slug,
+			FromVersion:    existing.Version,
+			ToVersion:      mod.Version,
+			PreviousSHA256: backup.SHA256,
+			PackageSHA256:  sha,
+			Status:         "rolled_back",
+			Message:        "restored previous package snapshot",
+			CreatedBy:      uid,
 		}); herr != nil {
 			log.Printf("RollbackMod: record history for %q: %v", mod.Slug, herr)
 		}
 	}
-	_ = modengine.RemovePackageSnapshot(existing.Slug)
 	RecordActivity(r, repository.ActivityInput{
 		Category:    models.ActivityCategoryMod,
 		Action:      "rollback",

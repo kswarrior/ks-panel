@@ -215,6 +215,15 @@ func validateDeclaredPermissions(declared []models.CustomPermission) error {
 	return models.ValidateCustomPermissions(declared)
 }
 
+// ModSlugExists reports whether a mod row already uses slug.
+func (r *ModRepository) ModSlugExists(slug string) (bool, error) {
+	var n int
+	if err := r.db.QueryRow(`SELECT COUNT(*) FROM mods WHERE slug = ?`, slug).Scan(&n); err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
 // CreateMod inserts a new mod together with its requested-capability rows
 // (all seeded granted = 0, i.e. pending admin approval). Returns the new row.
 // A duplicate slug surfaces as a UNIQUE error the handler turns into 409.
