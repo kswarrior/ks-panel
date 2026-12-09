@@ -21,7 +21,6 @@ const uiShowcase = (): ModStudioDraft => ({
   version: '1.0.0',
   description:
     'Registers a single UI slot in the instance detail panel and ships an inline frontend bundle that renders a friendly banner — a safe starter template.',
-  engineVersion: 2,
   permissionsRequested: [{ capability: 'db.read_only', access_level: 'read_only' }],
   slots: [
     {
@@ -30,7 +29,7 @@ const uiShowcase = (): ModStudioDraft => ({
       props: { text: 'Hello from UI Showcase', tone: 'info' },
     },
   ],
-  uiBundleSource: `// UI Showcase — inline frontend bundle (ES module).
+  frontendBundle: `// UI Showcase — inline frontend bundle (ES module).
 // React is exposed on window by the panel's slot loader; components register
 // into window.KS and render wherever the host mounts the declared slot.
 (function () {
@@ -49,8 +48,8 @@ const uiShowcase = (): ModStudioDraft => ({
 });
 
 // Terminal demo — declares terminal access, registers a hook that logs on
-// instance start, and an inline backendScript that subscribes to the bus.
-// Shows the Studio's backendScript + hooks editor pre-populated. Event names
+// instance start, and an inline backend entry script that subscribes to the bus.
+// Shows the Studio's backend script + hooks editor pre-populated. Event names
 // carry the host's `post:` prefix (the panel emits `post:instance.start`, not
 // bare `instance.start`), so the preset fires without edits.
 const terminalMonitor = (): ModStudioDraft => ({
@@ -59,8 +58,7 @@ const terminalMonitor = (): ModStudioDraft => ({
   slug: 'terminal-monitor',
   version: '0.1.0',
   description:
-    'Subscribes to instance.start / instance.stop events and writes a structured log entry through the terminal capability. Demonstrates the v2 hook + backendScript flow.',
-  engineVersion: 2,
+    'Subscribes to instance.start / instance.stop events and writes a structured log entry through the terminal capability. Demonstrates the backend entry script + hooks flow.',
   permissionsRequested: [{ capability: 'terminal', access_level: 'read_write' }],
   hooks: [
     { event: 'post:instance.start', phase: 'post', handler: 'onInstanceStart' },
@@ -112,7 +110,6 @@ const customPermsDemo = (): ModStudioDraft => ({
   version: '1.0.0',
   description:
     'Demonstrates mod-scoped RBAC keys: declares "audit" + "configure" and exposes them on a slot component. Use this to learn how the grant UI surfaces custom permissions.',
-  engineVersion: 2,
   permissionsDeclared: [
     { key: 'audit',     description: 'Read the mod audit log' },
     { key: 'configure', description: 'Reconfigure the mod at runtime' },
@@ -136,7 +133,6 @@ const screenShowcase = (): ModStudioDraft => ({
   version: '1.0.0',
   description:
     'Adds a full-screen admin page at /mods/view/screen-showcase with its own Sidebar entry under "Mods" — the mod.screen slot + nav props demo.',
-  engineVersion: 2,
   slots: [
     {
       name: 'mod.screen',
@@ -144,7 +140,7 @@ const screenShowcase = (): ModStudioDraft => ({
       props: { title: 'Screen Showcase', icon: 'Mods', nav: true, order: 50 },
     },
   ],
-  uiBundleSource: `// Screen Showcase — full-screen page registered for the mod.screen slot.
+  frontendBundle: `// Screen Showcase — full-screen page registered for the mod.screen slot.
 // The URL slug arrives as the "slug" prop; the sub-path (if any) as "path".
 (function () {
   var h = window.React.createElement;
@@ -195,7 +191,7 @@ export const MOD_STUDIO_PRESETS: ModStudioPreset[] = [
   {
     id: 'terminal-monitor',
     label: 'Terminal Monitor',
-    description: 'v2 mod with a backendScript + lifecycle hooks. Logs every instance start/stop.',
+    description: 'A package with a backend entry script + lifecycle hooks. Logs every instance start/stop.',
     icon: '🛰️',
     build: terminalMonitor,
   },

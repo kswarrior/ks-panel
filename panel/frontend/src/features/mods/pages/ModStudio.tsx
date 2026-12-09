@@ -644,8 +644,8 @@ const ModStudio: React.FC = () => {
             <>
               <p className="text-xs text-gray-400">
                 Author or paste the entire manifest. On blur the editor parses it back into the
-                structured tabs (Meta, Permissions, …) so the no-code side stays in sync. Parsing
-                preserves unknown fields so a custom manifest isn't lost.
+                structured tabs (Meta, Permissions, …) so the no-code side stays in sync. Entry
+                file contents stay in the Backend and Frontend tabs and are bundled alongside it.
              </p>
               <TextArea
                 label="Manifest JSON"
@@ -677,8 +677,11 @@ const ModStudio: React.FC = () => {
            </pre>
           )}
           <p className="text-[10px] text-gray-500 mt-2">
-            This is exactly what will be POSTed to <code className="text-gray-400">/api/mods</code>.
-            Unknown fields survive; the backend validates <code className="text-gray-400">permissionsRequested</code> against the capability whitelist.
+            This manifest.json is bundled with the entry files into a complete{' '}
+            <code className="text-gray-400">.kspm</code> and uploaded to{' '}
+            <code className="text-gray-400">/api/mods</code>. The backend validates the package,
+            entrypoints and <code className="text-gray-400">permissionsRequested</code> against the
+            capability whitelist.
           </p>
         </GlassCard>
       </div>
@@ -718,7 +721,7 @@ const ModStudio: React.FC = () => {
           disabled={installing}
           className="ks-primary-btn px-4 py-2 rounded text-sm hover:bg-gray-200 disabled:opacity-50"
         >
-          {installing ? 'Installing…' : 'Install mod'}
+          {installing ? 'Building…' : 'Build & install .kspm'}
         </button>
       </GlassCard>
     </div>
@@ -762,7 +765,7 @@ const PermissionsEditor: React.FC<{
       <p className="text-xs text-gray-400">
         The capabilities below are the only ones the panel knows. Requesting them seeds{' '}
         <code className="text-gray-300">mod_permissions</code> rows that the admin must approve
-        before the mod can be activated — exactly like an uploaded <code className="text-gray-300">.ksmod</code>.
+        before the mod can be activated — exactly like an uploaded <code className="text-gray-300">.kspm</code>.
       </p>
       {MOD_CAPABILITIES.map((cap) => {
         const req = granted.get(cap.key);
