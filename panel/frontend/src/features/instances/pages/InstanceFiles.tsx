@@ -564,7 +564,7 @@ const InstanceFiles: React.FC<{
     } finally {
       setEditorLoading(false);
     }
-  }, [instanceId]);
+  }, [instanceId, canWrite]);
 
   const openEntry = async (entry: FileEntry, path = joinPath(dir, entry.name)) => {
     if (entry.is_dir) { navigate(path); return; }
@@ -584,6 +584,7 @@ const InstanceFiles: React.FC<{
       return;
     }
     if (entry.size > MAX_EDITOR_BYTES || kind === 'archive') {
+      if (!canDownload) { toast('Downloads are disabled for this Files page', 'error'); return; }
       try {
         await downloadPath(instanceId, path, false);
       } catch (e) {
@@ -595,6 +596,7 @@ const InstanceFiles: React.FC<{
       await openEditorTab(path, entry.name, entry.size, entry.mod_time);
       return;
     }
+    if (!canDownload) { toast('Downloads are disabled for this Files page', 'error'); return; }
     try {
       await downloadPath(instanceId, path, false);
     } catch (e) {
@@ -627,6 +629,7 @@ const InstanceFiles: React.FC<{
   };
 
   const saveTab = useCallback(async (id: string) => {
+    if (!canWrite) { toast('Editing is disabled for this Files page', 'error'); return; }
     const tab = tabsRef.current.find((t) => t.id === id);
     if (!tab || tab.readOnly || tab.content === tab.savedContent) return;
     setSavingIds((prev) => new Set(prev).add(id));
@@ -657,7 +660,7 @@ const InstanceFiles: React.FC<{
         return next;
       });
     }
-  }, [confirm, instanceId]);
+  }, [confirm, instanceId, canWrite]);
 
   const reloadTab = async (id: string) => {
     const tab = tabsRef.current.find((t) => t.id === id);
@@ -685,8 +688,20 @@ const InstanceFiles: React.FC<{
 
   const enqueueUploads = useCallback(async (incoming: Array<{ file: File; rel: string }>, baseDir: string) => {
     if (incoming.length === 0) return;
+    if (!canUpload) { toast('Uploads are disabled for this Files page', 'error'); return; }
+    const accepted: Array<{ file: File; rel: string }> = [];
+    const blocked: string[] = [];
+    for (const item of incoming) {
+      const target = joinPath(baseDir, cleanRelPath(item.rel) || item.file.name);
+      if (filesPolicyBlockReason(policy, target)) blocked.push(basename(target));
+      else accepted.push(item);
+    }
+    if (blocked.length > 0) {
+      toast(`Blocked by policy: ${blocked.slice(0, 3).join(', ')}${blocked.length > 3 ? ` +${blocked.length - 3} more` : ''}`, 'error');
+    }
+    if (accepted.length === 0) return;
     const existing = new Set((baseDir === dirRef.current ? entries : []).map((e) => e.name));
-    const topNames = incoming.map((i) => basename(cleanRelPath(i.rel)));
+    const topNames = accepted.map((i) => basename(cleanRelPath(i.rel)));
     const collisions = topNames.filter((n) => existing.has(n));
     let overwrite = false;
     if (collisions.length > 0) {
