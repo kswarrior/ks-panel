@@ -11,7 +11,7 @@ import (
 
 func createDependencyTestMod(t *testing.T, repo *ModRepository, name, slug, version, extra string) *models.Mod {
 	t.Helper()
-	manifest := fmt.Sprintf(`{"name":%q,"slug":%q,"version":%q,"apiVersion":3%s}`, name, slug, version, extra)
+	manifest := fmt.Sprintf(`{"name":%q,"slug":%q,"version":%q%s}`, name, slug, version, extra)
 	mod, err := repo.CreateMod(CreateModInput{
 		Name: name, Slug: slug, Version: version,
 		Manifest: json.RawMessage(manifest),
@@ -100,7 +100,7 @@ func TestModActivationDependencyAndConflictContract(t *testing.T) {
 func TestModCreateRejectsIncompatiblePanel(t *testing.T) {
 	con := newModSettingsTestDB(t)
 	repo := NewModRepository(con)
-	manifest := json.RawMessage(`{"name":"Future","slug":"future-mod","version":"1.0.0","apiVersion":3,"requires":{"panel":">=99.0.0"}}`)
+	manifest := json.RawMessage(`{"name":"Future","slug":"future-mod","version":"1.0.0","requires":{"panel":">=99.0.0"}}`)
 	_, err := repo.CreateMod(CreateModInput{Name: "Future", Slug: "future-mod", Version: "1.0.0", Manifest: manifest})
 	var incompat *models.IncompatibilityError
 	if !errors.As(err, &incompat) || incompat.Component != "panel" {

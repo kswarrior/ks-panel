@@ -13,7 +13,7 @@ func TestModUpgradeReplacesManifestAndDiffsGrants(t *testing.T) {
 	con := newModSettingsTestDB(t)
 	repo := NewModRepository(con)
 
-	oldManifest := json.RawMessage(`{"name":"Tool","slug":"upgrade-tool","version":"1.0.0","apiVersion":2,"permissionsRequested":[{"capability":"db.read_only","access_level":"read_only"},{"capability":"filesystem","access_level":"read_only"}]}`)
+	oldManifest := json.RawMessage(`{"name":"Tool","slug":"upgrade-tool","version":"1.0.0","permissionsRequested":[{"capability":"db.read_only","access_level":"read_only"},{"capability":"filesystem","access_level":"read_only"}]}`)
 	mod, err := repo.CreateMod(CreateModInput{Name: "Tool", Slug: "upgrade-tool", Version: "1.0.0", Manifest: oldManifest, PermissionsRequested: []models.PermissionReqV2{{Capability: "db.read_only", AccessLevel: "read_only"}, {Capability: "filesystem", AccessLevel: "read_only"}}})
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -22,7 +22,7 @@ func TestModUpgradeReplacesManifestAndDiffsGrants(t *testing.T) {
 		t.Fatalf("grant: %v", err)
 	}
 
-	newManifest := json.RawMessage(`{"name":"Tool","slug":"upgrade-tool","version":"2.0.0","apiVersion":2,"permissionsRequested":[{"capability":"db.read_write","access_level":"read_write"},{"capability":"filesystem","access_level":"read_only"}]}`)
+	newManifest := json.RawMessage(`{"name":"Tool","slug":"upgrade-tool","version":"2.0.0","permissionsRequested":[{"capability":"db.read_write","access_level":"read_write"},{"capability":"filesystem","access_level":"read_only"}]}`)
 	upgraded, err := repo.UpgradeMod(mod.ID, UpgradeModInput{
 		Name: "Tool", Version: "2.0.0", Description: "new", Manifest: newManifest,
 		Spec: json.RawMessage(`{"x":1}`), PackageSize: 123,
@@ -61,7 +61,7 @@ func TestModUpgradeReplacesManifestAndDiffsGrants(t *testing.T) {
 		t.Fatalf("expected ErrModActive, got %v", err)
 	}
 
-	other := json.RawMessage(fmt.Sprintf(`{"name":"Other","slug":"other-slug","version":"2.0.0","apiVersion":2}`))
+	other := json.RawMessage(fmt.Sprintf(`{"name":"Other","slug":"other-slug","version":"2.0.0"}`))
 	if _, err := repo.UpgradeMod(mod.ID, UpgradeModInput{Manifest: other}); err == nil {
 		t.Fatal("accepted a manifest with a different slug")
 	}
