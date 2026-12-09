@@ -119,11 +119,7 @@ func evaluateModStatus(mod *models.Mod, pending int, installed []*models.Mod) mo
 		ev.Reason = fmt.Sprintf("%d permission(s) awaiting approval", ev.Pending)
 		return ev
 	}
-	if mod.EngineVersion < 2 {
-		ev.State = ModLifecycleInstalled
-	} else {
-		ev.State = ModLifecycleReady
-	}
+	ev.State = ModLifecycleReady
 	return ev
 }
 

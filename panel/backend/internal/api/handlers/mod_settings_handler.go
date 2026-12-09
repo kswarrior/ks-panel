@@ -169,7 +169,7 @@ func ModSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	defs := models.ParseV2Manifest(mod.Manifest).Settings
+	defs := models.ParseManifest(mod.Manifest).Settings
 	stored, err := repository.NewModSettingsRepository().List(mod.Slug, scope)
 	if err != nil {
 		log.Println("ModSettings list error:", err)
@@ -208,7 +208,7 @@ func UpdateModSettingsHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	man := models.ParseV2Manifest(mod.Manifest)
+	man := models.ParseManifest(mod.Manifest)
 
 	// Validate the entire payload before writing anything.
 	type pendingWrite struct {

@@ -7,13 +7,10 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"mime"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
-	"path"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -30,15 +27,15 @@ import (
 // modal can render the "you must approve N permissions" checklist in one
 // round-trip instead of calling a second endpoint.
 type modResponse struct {
-	ID            int64           `json:"id"`
-	Name          string          `json:"name"`
-	Slug          string          `json:"slug"`
-	Version       string          `json:"version"`
-	Description   string          `json:"description"`
-	Manifest      json.RawMessage `json:"manifest"`
-	Spec          json.RawMessage `json:"spec,omitempty"`
-	Active        bool            `json:"active"`
-	OwnerName     string          `json:"owner_name,omitempty"`
+	ID          int64           `json:"id"`
+	Name        string          `json:"name"`
+	Slug        string          `json:"slug"`
+	Version     string          `json:"version"`
+	Description string          `json:"description"`
+	Manifest    json.RawMessage `json:"manifest"`
+	Spec        json.RawMessage `json:"spec,omitempty"`
+	Active      bool            `json:"active"`
+	OwnerName   string          `json:"owner_name,omitempty"`
 	// Source records how the mod was installed ("file" | "url" | "studio" |
 	// "sample"); SourceURL is only populated when source == "url". Surfaced on
 	// the card chip + the install modal so the admin knows the origin.
@@ -82,13 +79,13 @@ func recordModInstallHistory(repo *repository.ModRepository, mod *models.Mod, sh
 		status = "installed"
 	}
 	err := repo.RecordModHistory(repository.ModUpgradeRecord{
-		ModID:           mod.ID,
-		Slug:            mod.Slug,
+		ModID:         mod.ID,
+		Slug:          mod.Slug,
 		ToVersion:     mod.Version,
 		PackageSHA256: sha,
-		Status:          status,
-		Message:         message,
-		CreatedBy:       uid,
+		Status:        status,
+		Message:       message,
+		CreatedBy:     uid,
 	})
 	if err != nil {
 		log.Printf("mod history: record install for %q: %v", mod.Slug, err)
@@ -101,20 +98,20 @@ func toModResponse(repo *repository.ModRepository, mod *models.Mod) modResponse 
 		source = models.ModSourceFile
 	}
 	resp := modResponse{
-		ID:            mod.ID,
-		Name:          mod.Name,
-		Slug:          mod.Slug,
-		Version:       mod.Version,
-		Description:   mod.Description,
-		Manifest:      mod.Manifest,
-		Spec:          mod.Spec,
-		Active:        mod.Active,
-		OwnerName:     mod.OwnerName,
-		Source:        source,
-		SourceURL:     mod.SourceURL,
-		PackageSize:   mod.PackageSize,
-		CreatedAt:     isoString(mod.CreatedAt),
-		UpdatedAt:     isoString(mod.UpdatedAt),
+		ID:          mod.ID,
+		Name:        mod.Name,
+		Slug:        mod.Slug,
+		Version:     mod.Version,
+		Description: mod.Description,
+		Manifest:    mod.Manifest,
+		Spec:        mod.Spec,
+		Active:      mod.Active,
+		OwnerName:   mod.OwnerName,
+		Source:      source,
+		SourceURL:   mod.SourceURL,
+		PackageSize: mod.PackageSize,
+		CreatedAt:   isoString(mod.CreatedAt),
+		UpdatedAt:   isoString(mod.UpdatedAt),
 	}
 	perms, _ := repo.ListModPermissions(mod.ID)
 	pending := 0
@@ -1752,23 +1749,6 @@ func DownloadModHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	var body []byte
-	if modengine.PackageExists(mod.Slug) {
-		body, err = modengine.LoadPackage(mod.Slug)
-		if err != nil {
-			log.Printf("DownloadMod: load .kspm for %q: %v", mod.Slug, err)
-			// fall through to synth path rather than 500 on a read hiccup
-			body = nil
-		}
-	}
-	if len(body) == 0 {
-		body, err = modengine.BuildPackageZip(mod.Manifest, mod.Spec, modengine.PackageExtra(models.ParseV2Manifest(mod.Manifest)))
-		if err != nil {
-			http.Error(w, "build package: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-	}
-
 	// Always emit .kspm so downloads round-trip cleanly back through the upload
 	// path. Slug is already file-system-safe, but guard against weird names by
 	// stripping any path separators.
@@ -1783,8 +1763,9 @@ func DownloadModHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.kspm"`, safe))
-	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
-	_, _ = w.Write(body)
+	if err := modengine.WritePackage(mod.Slug, w); err != nil {
+		log.Printf("DownloadMod: export %q: %v", mod.Slug, err)
+	}
 }
 
 // ModAssetHandler serves a single file from a mod's extracted .kspm workdir to
@@ -1809,30 +1790,15 @@ func ModAssetHandler(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// Ensure the workdir is present (extracts the .kspm if it isn't yet). A
-	// Studio/JSON mod with no package has an empty workdir; missing assets 404.
-	if _, err := modengine.EnsureWorkDirLocked(slug); err != nil {
-		log.Printf("ModAsset: ensure workdir for %q: %v", slug, err)
-	}
-	body, err := modengine.ReadAsset(slug, rel)
+	f, info, err := modengine.OpenAsset(slug, rel)
 	if err != nil {
-		// Inline-bundle fallback: the manifest carries the JS (Studio/sample/
-		// URL/JSON installs). Only active mods serve it, matching the slot
-		// loader's contract (bundles are only fetched for active mods).
-		if inline, ok := modengine.Default().InlineBundle(slug, rel); ok {
-			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-			w.Header().Set("Cache-Control", "no-cache")
-			_, _ = w.Write(inline)
-			return
+		if !errors.Is(err, os.ErrNotExist) {
+			log.Printf("ModAsset: open %q/%q: %v", slug, rel, err)
 		}
 		http.NotFound(w, r)
 		return
 	}
-	ctype := mime.TypeByExtension(filepath.Ext(path.Base(rel)))
-	if ctype == "" {
-		ctype = "application/octet-stream"
-	}
-	w.Header().Set("Content-Type", ctype)
+	defer f.Close()
 	w.Header().Set("Cache-Control", "no-cache")
-	_, _ = w.Write(body)
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
 }
