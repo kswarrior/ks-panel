@@ -20,7 +20,6 @@ func TestSchedulesRegisteredAndAdvance(t *testing.T) {
 		"name": "Schedule Test",
 		"slug": "schedule-test",
 		"version": "1.0.0",
-		"engineVersion": 2,
 		"schedules": [
 			{"name": "hourly_sync", "cron": "0 * * * *", "handler": "hourlySync", "timezone": "UTC"}
 		]

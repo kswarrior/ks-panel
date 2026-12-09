@@ -19,12 +19,12 @@ func TestActiveSlotsDeterministicOrder(t *testing.T) {
 		{
 			Slug:     "zeta",
 			Version:  "1.0.0",
-			Manifest: []byte(`{"slug":"zeta","version":"1.0.0","engineVersion":2,"slots":[{"name":"dashboard.cards","component":"ZLast","order":5},{"name":"dashboard.cards","component":"ZFirst","order":-1}]}`),
+			Manifest: []byte(`{"slug":"zeta","version":"1.0.0","slots":[{"name":"dashboard.cards","component":"ZLast","order":5},{"name":"dashboard.cards","component":"ZFirst","order":-1}]}`),
 		},
 		{
 			Slug:     "alpha",
 			Version:  "1.0.0",
-			Manifest: []byte(`{"slug":"alpha","version":"1.0.0","engineVersion":2,"slots":[{"name":"dashboard.cards","component":"A","order":5},{"name":"dashboard.cards","component":"A0","order":0}]}`),
+			Manifest: []byte(`{"slug":"alpha","version":"1.0.0","slots":[{"name":"dashboard.cards","component":"A","order":5},{"name":"dashboard.cards","component":"A0","order":0}]}`),
 		},
 	}
 	for _, m := range mods {

@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/example/kspanel/internal/models"
@@ -27,30 +26,30 @@ func writeTestFile(t *testing.T, dir, rel, content string) {
 }
 
 func TestBundleURLFor(t *testing.T) {
-	t.Run("inline source uses default path", func(t *testing.T) {
-		man := models.ModManifestV2{Slug: "demo", UIBundleSource: "var x = 1;"}
-		got := bundleURLFor(man, "", "demo", "1.2.3")
-		want := "/api/mods/v1/assets/demo/frontend/bundle.js?v=1.2.3"
+	t.Run("default frontend entrypoint", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTestFile(t, dir, models.DefaultUIBundlePath, "var x = 1;")
+		man := models.ModManifest{Slug: "demo"}
+		got := bundleURLFor(man, dir, "demo", "1.2.3")
+		want := "/api/mods/assets/demo/frontend/bundle.js?v=1.2.3"
 		if got != want {
 			t.Fatalf("got %q, want %q", got, want)
 		}
 	})
 
-	t.Run("file-based custom path is escaped", func(t *testing.T) {
+	t.Run("custom path is escaped", func(t *testing.T) {
 		dir := t.TempDir()
 		writeTestFile(t, dir, "ui bundle/main.js", "var x = 1;")
-		man := models.ModManifestV2{Slug: "demo", UIBundle: "ui bundle/main.js"}
+		man := models.ModManifest{Slug: "demo", Entrypoints: models.ModEntrypoints{Frontend: "ui bundle/main.js"}}
 		got := bundleURLFor(man, dir, "demo", "0.1")
-		want := "/api/mods/v1/assets/demo/ui%20bundle/main.js?v=0.1"
+		want := "/api/mods/assets/demo/ui%20bundle/main.js?v=0.1"
 		if got != want {
 			t.Fatalf("got %q, want %q", got, want)
 		}
 	})
 
-	t.Run("no source and no file yields empty", func(t *testing.T) {
-		dir := t.TempDir()
-		man := models.ModManifestV2{Slug: "demo"}
-		if got := bundleURLFor(man, dir, "demo", "1.0.0"); got != "" {
+	t.Run("missing file yields empty", func(t *testing.T) {
+		if got := bundleURLFor(models.ModManifest{Slug: "demo"}, t.TempDir(), "demo", "1.0.0"); got != "" {
 			t.Fatalf("got %q, want empty", got)
 		}
 	})
@@ -60,8 +59,7 @@ func TestBundleURLFor(t *testing.T) {
 		if err := os.MkdirAll(filepath.Join(dir, "frontend", "bundle.js"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		man := models.ModManifestV2{Slug: "demo"}
-		if got := bundleURLFor(man, dir, "demo", "1.0.0"); got != "" {
+		if got := bundleURLFor(models.ModManifest{Slug: "demo"}, dir, "demo", "1.0.0"); got != "" {
 			t.Fatalf("got %q, want empty", got)
 		}
 	})
@@ -70,170 +68,78 @@ func TestBundleURLFor(t *testing.T) {
 		dir := t.TempDir()
 		writeTestFile(t, dir, "secret.js", "x")
 		for _, p := range []string{"../secret.js", "..", "/etc/passwd"} {
-			man := models.ModManifestV2{Slug: "demo", UIBundle: p}
+			man := models.ModManifest{Slug: "demo", Entrypoints: models.ModEntrypoints{Frontend: p}}
 			if got := bundleURLFor(man, dir, "demo", "1.0.0"); got != "" {
-				t.Errorf("uiBundle %q: got %q, want empty", p, got)
+				t.Errorf("frontend entrypoint %q: got %q, want empty", p, got)
 			}
 		}
 	})
 
 	t.Run("empty version falls back to 0", func(t *testing.T) {
-		man := models.ModManifestV2{Slug: "demo", UIBundleSource: "x"}
-		got := bundleURLFor(man, "", "demo", "")
-		want := "/api/mods/v1/assets/demo/frontend/bundle.js?v=0"
+		dir := t.TempDir()
+		writeTestFile(t, dir, models.DefaultUIBundlePath, "x")
+		got := bundleURLFor(models.ModManifest{Slug: "demo"}, dir, "demo", "")
+		want := "/api/mods/assets/demo/frontend/bundle.js?v=0"
 		if got != want {
 			t.Fatalf("got %q, want %q", got, want)
 		}
 	})
 }
 
-func TestPackageExtra(t *testing.T) {
-	t.Run("inline source embeds at effective path", func(t *testing.T) {
-		extra := PackageExtra(models.ModManifestV2{UIBundleSource: "var x = 1;"})
-		if len(extra) != 1 || string(extra[models.DefaultUIBundlePath]) != "var x = 1;" {
-			t.Fatalf("unexpected extra: %#v", extra)
-		}
+func TestBuildPackageZip(t *testing.T) {
+	manifestJSON := []byte(`{"name":"Demo","slug":"demo","version":"1.0.0","entrypoints":{"frontend":"ui/main.js"}}`)
+	zipBytes, err := BuildPackageZip(manifestJSON, map[string][]byte{
+		"ui/main.js":     []byte("window.demo = true;"),
+		"backend/main.js": []byte("export function start() {}"),
 	})
-
-	t.Run("custom path is used", func(t *testing.T) {
-		extra := PackageExtra(models.ModManifestV2{UIBundle: "ui/main.js", UIBundleSource: "x"})
-		if _, ok := extra["ui/main.js"]; !ok {
-			t.Fatalf("expected entry ui/main.js, got %#v", extra)
-		}
-	})
-
-	t.Run("no source yields nil", func(t *testing.T) {
-		if got := PackageExtra(models.ModManifestV2{UIBundle: "ui/main.js"}); got != nil {
-			t.Fatalf("got %#v, want nil", got)
-		}
-	})
-
-	t.Run("absolute path is refused", func(t *testing.T) {
-		if got := PackageExtra(models.ModManifestV2{UIBundle: "/abs.js", UIBundleSource: "x"}); got != nil {
-			t.Fatalf("got %#v, want nil", got)
-		}
-	})
-}
-
-func TestBuildPackageZipEmbedsUIBundle(t *testing.T) {
-	man := models.ModManifestV2{
-		Name:           "Demo",
-		Slug:           "demo",
-		Version:        "1.0.0",
-		EngineVersion:  2,
-		UIBundleSource: "window.KS.registerComponent('dashboard.cards', 'X', function () { return null; });",
-		Slots:          []models.SlotDefinition{{Name: "dashboard.cards", Component: "X"}},
-	}
-	manifestJSON := []byte(`{"name":"Demo","slug":"demo","version":"1.0.0","engineVersion":2}`)
-	zipBytes, err := BuildPackageZip(manifestJSON, []byte(`{}`), PackageExtra(man))
 	if err != nil {
 		t.Fatalf("BuildPackageZip: %v", err)
+	}
+	if !IsZipBytes(zipBytes) {
+		t.Fatal("BuildPackageZip did not emit a zip")
 	}
 	r, err := zip.NewReader(bytes.NewReader(zipBytes), int64(len(zipBytes)))
 	if err != nil {
 		t.Fatalf("open zip: %v", err)
 	}
-	var found bool
+	got := map[string]string{}
 	for _, f := range r.File {
-		if f.Name != models.DefaultUIBundlePath {
-			continue
-		}
 		rc, err := f.Open()
 		if err != nil {
-			t.Fatalf("open entry: %v", err)
+			t.Fatalf("open entry %s: %v", f.Name, err)
 		}
 		body, err := io.ReadAll(rc)
 		rc.Close()
 		if err != nil {
-			t.Fatalf("read entry: %v", err)
+			t.Fatalf("read entry %s: %v", f.Name, err)
 		}
-		if string(body) != man.UIBundleSource {
-			t.Fatalf("entry content mismatch: %q", string(body))
-		}
-		found = true
+		got[f.Name] = string(body)
 	}
-	if !found {
-		t.Fatalf("zip has no %s entry", models.DefaultUIBundlePath)
+	if got[manifestName] != string(manifestJSON) {
+		t.Fatalf("manifest entry mismatch: %q", got[manifestName])
+	}
+	if got["ui/main.js"] != "window.demo = true;" || got["backend/main.js"] != "export function start() {}" {
+		t.Fatalf("file entries mismatch: %#v", got)
 	}
 }
 
-func TestInlineBundle(t *testing.T) {
-	eng := &ModEngine{entries: map[string]*modEntry{
-		"demo": {slug: "demo", manifest: models.ModManifestV2{
-			Slug:           "demo",
-			UIBundleSource: "var x = 1;",
-		}},
-		"fileonly": {slug: "fileonly", manifest: models.ModManifestV2{
-			Slug:     "fileonly",
-			UIBundle: "ui/main.js",
-		}},
-	}}
-
-	t.Run("serves inline source at effective path", func(t *testing.T) {
-		body, ok := eng.InlineBundle("demo", "frontend/bundle.js")
-		if !ok || string(body) != "var x = 1;" {
-			t.Fatalf("got (%q, %v)", string(body), ok)
+func TestResolveScriptUsesBackendEntrypoint(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "backend/main.js", "export function start() { return 42; }")
+	man := models.ModManifest{}
+	if got := resolveScript(man, dir); got != "export function start() { return 42; }" {
+		t.Fatalf("default backend entrypoint: got %q", got)
+	}
+	custom := models.ModManifest{Entrypoints: models.ModEntrypoints{Backend: "server/run.js"}}
+	writeTestFile(t, dir, "server/run.js", "custom();")
+	if got := resolveScript(custom, dir); got != "custom();" {
+		t.Fatalf("custom backend entrypoint: got %q", got)
+	}
+	for _, p := range []string{"../secret.js", "..", "/etc/passwd"} {
+		m := models.ModManifest{Entrypoints: models.ModEntrypoints{Backend: p}}
+		if got := resolveScript(m, dir); got != "" {
+			t.Errorf("backend entrypoint %q: got %q, want empty", p, got)
 		}
-	})
-
-	t.Run("tolerates leading slash", func(t *testing.T) {
-		body, ok := eng.InlineBundle("demo", "/frontend/bundle.js")
-		if !ok || string(body) != "var x = 1;" {
-			t.Fatalf("got (%q, %v)", string(body), ok)
-		}
-	})
-
-	t.Run("custom path matches only its own file", func(t *testing.T) {
-		eng.entries["custom"] = &modEntry{slug: "custom", manifest: models.ModManifestV2{
-			Slug: "custom", UIBundle: "ui/main.js", UIBundleSource: "custom();",
-		}}
-		if _, ok := eng.InlineBundle("custom", "frontend/bundle.js"); ok {
-			t.Fatal("default path must not serve a custom-path bundle")
-		}
-		if body, ok := eng.InlineBundle("custom", "ui/main.js"); !ok || string(body) != "custom();" {
-			t.Fatalf("got (%q, %v)", string(body), ok)
-		}
-	})
-
-	t.Run("unknown slug yields false", func(t *testing.T) {
-		if _, ok := eng.InlineBundle("nope", "frontend/bundle.js"); ok {
-			t.Fatal("unknown slug must not serve")
-		}
-	})
-
-	t.Run("no inline source yields false", func(t *testing.T) {
-		if _, ok := eng.InlineBundle("fileonly", "ui/main.js"); ok {
-			t.Fatal("file-only mod must not serve inline")
-		}
-	})
-
-	t.Run("path mismatch yields false", func(t *testing.T) {
-		if _, ok := eng.InlineBundle("demo", "other.js"); ok {
-			t.Fatal("mismatched path must not serve")
-		}
-	})
-
-	t.Run("source content is not trimmed", func(t *testing.T) {
-		eng.entries["spaced"] = &modEntry{slug: "spaced", manifest: models.ModManifestV2{
-			Slug: "spaced", UIBundleSource: "  var x = 1;\n",
-		}}
-		body, ok := eng.InlineBundle("spaced", "frontend/bundle.js")
-		if !ok || string(body) != "  var x = 1;\n" {
-			t.Fatalf("got (%q, %v)", string(body), ok)
-		}
-	})
-
-	t.Run("whitespace-only source yields false", func(t *testing.T) {
-		eng.entries["blank"] = &modEntry{slug: "blank", manifest: models.ModManifestV2{
-			Slug: "blank", UIBundleSource: "   \n",
-		}}
-		if _, ok := eng.InlineBundle("blank", "frontend/bundle.js"); ok {
-			t.Fatal("blank source must not serve")
-		}
-	})
-
-	if !strings.Contains(bundleURLFor(models.ModManifestV2{Slug: "demo", UIBundleSource: "x"}, "", "demo", "1"), "frontend/bundle.js") {
-		t.Fatal("sanity: bundleURLFor default path changed")
 	}
 }
 
@@ -243,18 +149,23 @@ func TestInlineBundle(t *testing.T) {
 // the /mods/view/<slug> route + Sidebar nav can load it. Uses the noop runtime
 // (no build tag) — activation must never require the Goja backend.
 func TestActivateRecordsScreenSlotProps(t *testing.T) {
-	t.Setenv("KSPANEL_DB", filepath.Join(t.TempDir(), "kspanel.db"))
+	dir := t.TempDir()
+	t.Setenv("KSPANEL_DB", filepath.Join(dir, "kspanel.db"))
+	root := filepath.Join(dir, "mods")
+	SetStorageRoot(root)
+
+	modDir := filepath.Join(root, "screen-test")
+	writeTestFile(t, modDir, "frontend/bundle.js", "window.KS.registerComponent('mod.screen','Screen',function(){return null;});")
 	man := []byte(`{
 		"name": "Screen Test",
 		"slug": "screen-test",
 		"version": "1.2.0",
-		"engineVersion": 2,
+		"entrypoints": {"frontend": "frontend/bundle.js"},
 		"slots": [{
 			"name": "mod.screen",
 			"component": "Screen",
 			"props": {"title": "Hello Screen", "icon": "Mods", "nav": true, "order": 50}
-		}],
-		"uiBundleSource": "window.KS.registerComponent('mod.screen','Screen',function(){return null;});"
+		}]
 	}`)
 
 	eng := New()
@@ -275,7 +186,7 @@ func TestActivateRecordsScreenSlotProps(t *testing.T) {
 	if s.Name != "mod.screen" || s.Component != "Screen" || s.Mod != "screen-test" {
 		t.Fatalf("slot identity mismatch: %#v", s)
 	}
-	if want := "/api/mods/v1/assets/screen-test/frontend/bundle.js?v=1.2.0"; s.BundleURL != want {
+	if want := "/api/mods/assets/screen-test/frontend/bundle.js?v=1.2.0"; s.BundleURL != want {
 		t.Fatalf("bundle URL = %q, want %q", s.BundleURL, want)
 	}
 
