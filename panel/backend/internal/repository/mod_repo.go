@@ -174,7 +174,7 @@ const modDeclaredPermCap = 16
 
 // validateDeclaredPermissions rejects malformed / excessive custom permission
 // declarations before any rows are seeded. Keys arrive already normalised to
-// "<slug>:<key>" by models.ParseV2Manifest; we re-check the shape so a
+// "<slug>:<key>" by models.ParseManifest; we re-check the shape so a
 // manifest that skipped normalisation (blank slug edge cases) can't slip a
 // bare or hostile code into the UNIQUE(mod_id, capability) index.
 func validateDeclaredPermissions(declared []models.CustomPermission) error {
