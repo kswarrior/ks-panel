@@ -312,16 +312,17 @@ const InstanceFiles: React.FC<{
   filesRootLock?: boolean;
 }> = ({ instanceId, filesRoot, filesRootLock }) => {
   const confirm = useConfirm();
-  // A root of "/" (or no root) covers the whole instance filesystem, so the
-  // lock has nothing to clamp.
-  const filesRootDir = filesRootLock && filesRoot ? normalizeLocalPath(filesRoot) : '';
-  const lockedRoot = filesRootDir !== '' && filesRootDir !== '/' ? filesRootDir : '';
+  // root = directory the page opens in; root_lock confines navigation to it.
+  // A root of "/" (or no root) covers the whole filesystem, so the lock has
+  // nothing to clamp.
+  const filesRootDir = filesRoot ? normalizeLocalPath(filesRoot) : '';
+  const lockedRoot = filesRootLock && filesRootDir !== '' && filesRootDir !== '/' ? filesRootDir : '';
   const filesFloor = lockedRoot || '/';
   const withinFilesRoot = useCallback(
     (path: string) => lockedRoot === '' || normalizeLocalPath(path) === lockedRoot || normalizeLocalPath(path).startsWith(`${lockedRoot}/`),
     [lockedRoot],
   );
-  const [dir, setDir] = useState(filesFloor);
+  const [dir, setDir] = useState(filesRootDir || '/');
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
