@@ -356,7 +356,7 @@ export interface SlotDefinition {
   props?: Record<string, any>;
 }
 
-// One event listener a v2 mod registers declaratively in its manifest. Paired
+// One event listener a mod registers declaratively in its manifest. Paired
 // with `ks.events.on(name, fn)` from the backendScript.
 export interface HookDefinition {
   event: string;
