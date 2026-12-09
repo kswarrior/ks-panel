@@ -1228,12 +1228,13 @@ const InstanceFiles: React.FC<{
       }
       return;
     }
+    if (!canUpload) { toast('Uploads are disabled for this Files page', 'error'); return; }
     const files = await filesFromDrop(e.dataTransfer);
     if (files.length > 0) await enqueueUploads(files, destDir);
   };
 
   const onExternalDragEnter = (e: React.DragEvent) => {
-    if (!e.dataTransfer.types.includes('Files')) return;
+    if (!canUpload || !e.dataTransfer.types.includes('Files')) return;
     dragDepth.current += 1;
     setExternalDrag(true);
   };
@@ -1254,6 +1255,7 @@ const InstanceFiles: React.FC<{
       if (payload) await moveEntries(payload.dir, payload.names, dir);
       return;
     }
+    if (!canUpload) { toast('Uploads are disabled for this Files page', 'error'); return; }
     const files = await filesFromDrop(e.dataTransfer);
     if (files.length > 0) await enqueueUploads(files, dir);
   };
