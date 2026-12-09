@@ -67,18 +67,18 @@ func (r *ModRepository) SetModsEnabled(enabled bool) error {
 	return err
 }
 
-const modColumns = "id, name, slug, version, description, manifest, spec, active, uploaded_by, COALESCE(owner_id, 0), engine_version, source, source_url, package_size, created_at, updated_at"
+const modColumns = "id, name, slug, version, description, manifest, spec, active, uploaded_by, COALESCE(owner_id, 0), source, source_url, package_size, created_at, updated_at"
 
 func scanMod(scanner interface{ Scan(...any) error }) (*models.Mod, error) {
 	var m models.Mod
 	var manifest, spec string
 	var uploadedBy sql.NullInt64
 	var ownerID sql.NullInt64
-	var active, engineVersion int
+	var active int
 	var created, updated string
 	var source, sourceURL string
 	var packageSize int64
-	if err := scanner.Scan(&m.ID, &m.Name, &m.Slug, &m.Version, &m.Description, &manifest, &spec, &active, &uploadedBy, &ownerID, &engineVersion, &source, &sourceURL, &packageSize, &created, &updated); err != nil {
+	if err := scanner.Scan(&m.ID, &m.Name, &m.Slug, &m.Version, &m.Description, &manifest, &spec, &active, &uploadedBy, &ownerID, &source, &sourceURL, &packageSize, &created, &updated); err != nil {
 		return nil, err
 	}
 	m.Manifest = json.RawMessage(manifest)
@@ -86,10 +86,6 @@ func scanMod(scanner interface{ Scan(...any) error }) (*models.Mod, error) {
 		m.Spec = json.RawMessage(spec)
 	}
 	m.Active = active != 0
-	m.EngineVersion = engineVersion
-	if m.EngineVersion == 0 {
-		m.EngineVersion = 1 // pre-020 rows / NULL-ish default collapse to v1
-	}
 	if source == "" {
 		source = models.ModSourceFile // pre-027 rows collapse to file
 	}
@@ -220,13 +216,8 @@ func (r *ModRepository) CreateMod(in CreateModInput) (*models.Mod, error) {
 	if err != nil {
 		return nil, err
 	}
-	engineVersion := validated.EngineVersion
-	if engineVersion == 0 {
-		engineVersion = 1
-	}
-
 	// Custom (manifest-declared) permissions ride the same grant table as the
-	// fixed capabilities — namespaced under the mod slug by ParseV2Manifest —
+	// fixed capabilities — namespaced under the mod slug by ParseManifest —
 	// so the admin approves them in the same checklist and a running mod reads
 	// them via ks.permissions.has. Validate the resolved request list too:
 	// handlers pass it separately from the raw manifest.
@@ -247,15 +238,15 @@ func (r *ModRepository) CreateMod(in CreateModInput) (*models.Mod, error) {
 	var res sql.Result
 	if in.UploadedBy != 0 {
 		res, err = tx.Exec(
-			`INSERT INTO mods (name, slug, version, description, manifest, spec, active, uploaded_by, owner_id, engine_version, source, source_url, package_size, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			in.Name, in.Slug, in.Version, in.Description, manifest, spec, in.UploadedBy, in.UploadedBy, engineVersion, source, in.SourceURL, in.PackageSize, now, now,
+			`INSERT INTO mods (name, slug, version, description, manifest, spec, active, uploaded_by, owner_id, source, source_url, package_size, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
+			in.Name, in.Slug, in.Version, in.Description, manifest, spec, in.UploadedBy, in.UploadedBy, source, in.SourceURL, in.PackageSize, now, now,
 		)
 	} else {
 		res, err = tx.Exec(
-			`INSERT INTO mods (name, slug, version, description, manifest, spec, active, engine_version, source, source_url, package_size, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
-			in.Name, in.Slug, in.Version, in.Description, manifest, spec, engineVersion, source, in.SourceURL, in.PackageSize, now, now,
+			`INSERT INTO mods (name, slug, version, description, manifest, spec, active, source, source_url, package_size, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
+			in.Name, in.Slug, in.Version, in.Description, manifest, spec, source, in.SourceURL, in.PackageSize, now, now,
 		)
 	}
 	if err != nil {
@@ -275,7 +266,7 @@ func (r *ModRepository) CreateMod(in CreateModInput) (*models.Mod, error) {
 		}
 	}
 	// Custom permission rows: capability = "<slug>:<key>" (already normalised
-	// by ParseV2Manifest), access_level = "custom" so the grant UI can tell
+	// by ParseManifest), access_level = "custom" so the grant UI can tell
 	// them apart from host capabilities without a schema change. Seeded
 	// granted = 0 like every other request — activation waits for approval.
 	for _, p := range declared {
@@ -412,8 +403,8 @@ func (r *ModRepository) UpgradeMod(id int64, in UpgradeModInput) (*models.Mod, e
 
 	now := time.Now().UTC().Format("2006-01-02 15:04:05")
 	res, err := tx.Exec(
-		`UPDATE mods SET name = ?, version = ?, description = ?, manifest = ?, spec = ?, engine_version = ?, source = ?, source_url = ?, package_size = ?, updated_at = ? WHERE id = ?`,
-		name, version, description, string(manifest), string(spec), validated.EngineVersion, source, sourceURL, in.PackageSize, now, id,
+		`UPDATE mods SET name = ?, version = ?, description = ?, manifest = ?, spec = ?, source = ?, source_url = ?, package_size = ?, updated_at = ? WHERE id = ?`,
+		name, version, description, string(manifest), string(spec), source, sourceURL, in.PackageSize, now, id,
 	)
 	if err != nil {
 		return nil, err
@@ -464,8 +455,6 @@ type ModUpgradeRecord struct {
 	Slug              string `json:"slug"`
 	FromVersion       string `json:"from_version"`
 	ToVersion         string `json:"to_version"`
-	FromEngineVersion int    `json:"from_engine_version"`
-	ToEngineVersion   int    `json:"to_engine_version"`
 	PreviousSHA256    string `json:"previous_sha256,omitempty"`
 	PackageSHA256     string `json:"package_sha256"`
 	Status            string `json:"status"`
@@ -483,10 +472,9 @@ func (r *ModRepository) RecordModHistory(rec ModUpgradeRecord) error {
 	}
 	_, err := r.db.Exec(
 		`INSERT INTO mod_upgrade_history
-		 (mod_id, slug, from_version, to_version, from_engine_version, to_engine_version,
-		  previous_sha256, package_sha256, status, message, created_by)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		rec.ModID, rec.Slug, rec.FromVersion, rec.ToVersion, rec.FromEngineVersion, rec.ToEngineVersion,
+		 (mod_id, slug, from_version, to_version, previous_sha256, package_sha256, status, message, created_by)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		rec.ModID, rec.Slug, rec.FromVersion, rec.ToVersion,
 		rec.PreviousSHA256, rec.PackageSHA256, status, rec.Message, rec.CreatedBy,
 	)
 	return err
@@ -498,7 +486,7 @@ func (r *ModRepository) ListModHistory(modID int64, limit int) ([]ModUpgradeReco
 		limit = 50
 	}
 	rows, err := r.db.Query(
-		`SELECT id, mod_id, slug, from_version, to_version, from_engine_version, to_engine_version,
+		`SELECT id, mod_id, slug, from_version, to_version,
 		        previous_sha256, package_sha256, status, message, created_by, created_at
 		 FROM mod_upgrade_history WHERE mod_id = ? ORDER BY id DESC LIMIT ?`, modID, limit)
 	if err != nil {
@@ -510,7 +498,7 @@ func (r *ModRepository) ListModHistory(modID int64, limit int) ([]ModUpgradeReco
 		var rec ModUpgradeRecord
 		var created string
 		if err := rows.Scan(&rec.ID, &rec.ModID, &rec.Slug, &rec.FromVersion, &rec.ToVersion,
-			&rec.FromEngineVersion, &rec.ToEngineVersion, &rec.PreviousSHA256, &rec.PackageSHA256,
+			&rec.PreviousSHA256, &rec.PackageSHA256,
 			&rec.Status, &rec.Message, &rec.CreatedBy, &created); err != nil {
 			return nil, err
 		}
@@ -573,7 +561,7 @@ func (r *ModRepository) ListMods() ([]models.Mod, error) {
 		return out, nil
 	}
 	rows, err := r.db.Query(`
-		SELECT m.id, m.name, m.slug, m.version, m.description, m.manifest, m.spec, m.active, m.uploaded_by, COALESCE(m.owner_id, 0), m.engine_version, m.source, m.source_url, m.package_size, m.created_at, m.updated_at, u.username
+		SELECT m.id, m.name, m.slug, m.version, m.description, m.manifest, m.spec, m.active, m.uploaded_by, COALESCE(m.owner_id, 0), m.source, m.source_url, m.package_size, m.created_at, m.updated_at, u.username
 		FROM mods m
 		LEFT JOIN users u ON u.id = m.uploaded_by
 		ORDER BY m.updated_at DESC`)
@@ -586,12 +574,12 @@ func (r *ModRepository) ListMods() ([]models.Mod, error) {
 		var manifest, spec string
 		var uploadedBy sql.NullInt64
 		var ownerID sql.NullInt64
-		var active, engineVersion int
+		var active int
 		var created, updated string
 		var source, sourceURL string
 		var packageSize int64
 		var owner sql.NullString
-		if err := rows.Scan(&m.ID, &m.Name, &m.Slug, &m.Version, &m.Description, &manifest, &spec, &active, &uploadedBy, &ownerID, &engineVersion, &source, &sourceURL, &packageSize, &created, &updated, &owner); err != nil {
+		if err := rows.Scan(&m.ID, &m.Name, &m.Slug, &m.Version, &m.Description, &manifest, &spec, &active, &uploadedBy, &ownerID, &source, &sourceURL, &packageSize, &created, &updated, &owner); err != nil {
 			return nil, err
 		}
 		m.Manifest = json.RawMessage(manifest)
@@ -599,10 +587,6 @@ func (r *ModRepository) ListMods() ([]models.Mod, error) {
 			m.Spec = json.RawMessage(spec)
 		}
 		m.Active = active != 0
-		m.EngineVersion = engineVersion
-		if m.EngineVersion == 0 {
-			m.EngineVersion = 1
-		}
 		if source == "" {
 			source = models.ModSourceFile
 		}
