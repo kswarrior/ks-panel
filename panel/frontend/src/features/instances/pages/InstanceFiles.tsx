@@ -35,6 +35,11 @@ import {
 } from '@/features/instances/api/instanceFiles';
 import { languageForFile } from '@/features/instances/lib/fileLanguages';
 import type { FileEditorTab } from '@/features/instances/components/FileCodeEditor';
+import {
+  DEFAULT_FILES_PAGE_POLICY,
+  filesPolicyBlockReason,
+  type FilesPagePolicy,
+} from '@/features/instances/utils/instanceControls';
 import { useConfirm } from '@/shared/stores/confirmStore';
 
 const FileCodeEditor = React.lazy(() => import('@/features/instances/components/FileCodeEditor'));
@@ -310,8 +315,23 @@ const InstanceFiles: React.FC<{
   filesRoot?: string;
   /** When true, navigation and API calls stay inside filesRoot. */
   filesRootLock?: boolean;
-}> = ({ instanceId, filesRoot, filesRootLock }) => {
+  /** Per-action allow-list + blocked formats/names (instance_controls.shortcuts.files). */
+  filesPolicy?: FilesPagePolicy;
+}> = ({ instanceId, filesRoot, filesRootLock, filesPolicy }) => {
   const confirm = useConfirm();
+  const policy = filesPolicy ?? DEFAULT_FILES_PAGE_POLICY;
+  const canUpload = !policy.readOnly && policy.allowUpload;
+  const canUrlUpload = canUpload && policy.allowUrlUpload;
+  const canDownload = policy.allowDownload;
+  const canMkdir = !policy.readOnly && policy.allowMkdir;
+  const canWrite = !policy.readOnly && policy.allowWrite;
+  const canRename = !policy.readOnly && policy.allowRename;
+  const canCopy = !policy.readOnly && policy.allowCopy;
+  const canDelete = !policy.readOnly && policy.allowDelete;
+  const canChmod = !policy.readOnly && policy.allowChmod;
+  const canArchive = !policy.readOnly && policy.allowArchive;
+  const canExtract = !policy.readOnly && policy.allowExtract;
+  const canSearch = policy.allowSearch;
   // root = directory the page opens in; root_lock confines navigation to it.
   // A root of "/" (or no root) covers the whole filesystem, so the lock has
   // nothing to clamp.
@@ -411,7 +431,7 @@ const InstanceFiles: React.FC<{
 
   useEffect(() => {
     const q = query.trim();
-    if (q.length < 2) {
+    if (!canSearch || q.length < 2) {
       setSearchResult(null);
       setSearching(false);
       return;
@@ -429,7 +449,14 @@ const InstanceFiles: React.FC<{
       }
     }, 320);
     return () => { alive = false; window.clearTimeout(timer); };
-  }, [query, dir, instanceId]);
+  }, [query, dir, instanceId, canSearch]);
+
+  // A live policy update (instance snapshot refresh) must also lock any open
+  // editor tabs; the backend rejects saves regardless.
+  useEffect(() => {
+    if (canWrite) return;
+    setTabs((prev) => (prev.some((t) => !t.readOnly) ? prev.map((t) => (t.readOnly ? t : { ...t, readOnly: true })) : prev));
+  }, [canWrite]);
 
   useEffect(() => {
     if (!ctxMenu) return;
@@ -527,7 +554,7 @@ const InstanceFiles: React.FC<{
         language: languageForFile(name),
         content,
         savedContent: content,
-        readOnly: false,
+        readOnly: !canWrite,
         modTime,
       };
       setTabs((prev) => (prev.some((t) => t.id === path) ? prev : [...prev, tab]));

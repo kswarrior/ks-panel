@@ -35,6 +35,7 @@ import InstanceDatabases from '@/features/instances/pages/InstanceDatabases';
 import InstanceAutomation from '@/features/instances/pages/InstanceAutomation';
 import InstanceAutomationEditor from '@/features/instances/pages/InstanceAutomationEditor';
 import {
+  controlPageFilesPolicy,
   controlPageKeyForSlug,
   controlPageRoot,
   controlPageRootLock,
@@ -217,6 +218,7 @@ export const InstanceDynamicPage: React.FC = () => {
           instanceId={instanceId}
           filesRoot={controlPageRoot(controls, 'files')}
           filesRootLock={controlPageRootLock(controls, 'files')}
+          filesPolicy={controlPageFilesPolicy(controls, 'files')}
         />
       );
     }
