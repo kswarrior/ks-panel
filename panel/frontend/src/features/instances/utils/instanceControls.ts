@@ -58,6 +58,27 @@ export interface ControlPageConfig {
   // is locked to that subtree (root_lock). Other pages ignore these.
   root: string;
   root_lock: boolean;
+  // Files-only action policy. `read_only` is the master switch: when set,
+  // every mutating action is rejected server-side even if its allow_* flag
+  // is still true. blocked_ext / blocked_names reject matching uploads,
+  // new files, and rename/copy destinations; blocked_scope limits those
+  // blocks to one directory subtree ('' = all locations).
+  read_only: boolean;
+  allow_upload: boolean;
+  allow_url_upload: boolean;
+  allow_download: boolean;
+  allow_mkdir: boolean;
+  allow_write: boolean;
+  allow_rename: boolean;
+  allow_copy: boolean;
+  allow_delete: boolean;
+  allow_chmod: boolean;
+  allow_archive: boolean;
+  allow_extract: boolean;
+  allow_search: boolean;
+  blocked_ext: string;
+  blocked_names: string;
+  blocked_scope: string;
   // Automation-only options (ignored by other pages).
   allow_edit: boolean;
   allow_shell: boolean;
@@ -79,6 +100,22 @@ function pageConfig(slug: string, label: string): ControlPageConfig {
     icon_color: '',
     root: '',
     root_lock: false,
+    read_only: false,
+    allow_upload: true,
+    allow_url_upload: true,
+    allow_download: true,
+    allow_mkdir: true,
+    allow_write: true,
+    allow_rename: true,
+    allow_copy: true,
+    allow_delete: true,
+    allow_chmod: true,
+    allow_archive: true,
+    allow_extract: true,
+    allow_search: true,
+    blocked_ext: '',
+    blocked_names: '',
+    blocked_scope: '',
     allow_edit: true,
     allow_shell: true,
     allow_power: true,
@@ -233,6 +270,135 @@ export function pathWithinControlRoot(p: unknown, root: unknown): boolean {
   const path = normalizeControlRootPath(p);
   if (!path) return false;
   return path === r || path.startsWith(`${r}/`);
+}
+
+// normalizeControlList turns a comma/space separated string (or an array
+// from hand-authored YAML) into the canonical comma-separated form stored in
+// the config. `stripDot` is used for extensions: " .PHP, exe " → "php, exe".
+export function normalizeControlList(v: unknown, stripDot = false): string {
+  const raw: string[] = Array.isArray(v)
+    ? v.filter((x) => typeof x === 'string') as string[]
+    : typeof v === 'string'
+      ? v.split(/[,;\n\r]+/)
+      : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw) {
+    let s = part.trim();
+    if (stripDot) s = s.replace(/^\.+/, '');
+    if (!s) continue;
+    const key = s.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+  }
+  return out.join(', ');
+}
+
+// parseControlList splits the stored comma-separated form into normalized
+// values. Extensions are lower-cased and have any leading dot removed;
+// names keep their original casing (comparisons are case-insensitive).
+export function parseControlList(v: unknown, stripDot = false): string[] {
+  const canonical = normalizeControlList(v, stripDot);
+  if (!canonical) return [];
+  return canonical.split(', ').map((s) => (stripDot ? s.toLowerCase() : s));
+}
+
+export interface FilesPagePolicy {
+  readOnly: boolean;
+  allowUpload: boolean;
+  allowUrlUpload: boolean;
+  allowDownload: boolean;
+  allowMkdir: boolean;
+  allowWrite: boolean;
+  allowRename: boolean;
+  allowCopy: boolean;
+  allowDelete: boolean;
+  allowChmod: boolean;
+  allowArchive: boolean;
+  allowExtract: boolean;
+  allowSearch: boolean;
+  blockedExtensions: string[];
+  blockedNames: string[];
+  blockedScope: string;
+}
+
+export const DEFAULT_FILES_PAGE_POLICY: FilesPagePolicy = {
+  readOnly: false,
+  allowUpload: true,
+  allowUrlUpload: true,
+  allowDownload: true,
+  allowMkdir: true,
+  allowWrite: true,
+  allowRename: true,
+  allowCopy: true,
+  allowDelete: true,
+  allowChmod: true,
+  allowArchive: true,
+  allowExtract: true,
+  allowSearch: true,
+  blockedExtensions: [],
+  blockedNames: [],
+  blockedScope: '',
+};
+
+function fileNameOf(path: string): string {
+  const clean = normalizeControlRootPath(path);
+  return clean.split('/').filter(Boolean).pop() || '';
+}
+
+function fileExtOf(name: string): string {
+  const i = name.lastIndexOf('.');
+  return i > 0 ? name.slice(i + 1).toLowerCase() : '';
+}
+
+// controlPageFilesPolicy resolves the Files-page action policy with the
+// allow-all defaults applied. Read-only mode forces every mutating action
+// off before the backend independently enforces the same rules.
+export function controlPageFilesPolicy(
+  controls: InstanceControls,
+  key: ControlPageKey,
+): FilesPagePolicy {
+  const c: Partial<ControlPageConfig> = controls.shortcuts?.[key] ?? {};
+  const readOnly = !!c.read_only;
+  const allow = (v: unknown) => !readOnly && v !== false;
+  return {
+    readOnly,
+    allowUpload: allow(c.allow_upload),
+    allowUrlUpload: allow(c.allow_url_upload),
+    allowDownload: allow(c.allow_download),
+    allowMkdir: allow(c.allow_mkdir),
+    allowWrite: allow(c.allow_write),
+    allowRename: allow(c.allow_rename),
+    allowCopy: allow(c.allow_copy),
+    allowDelete: allow(c.allow_delete),
+    allowChmod: allow(c.allow_chmod),
+    allowArchive: allow(c.allow_archive),
+    allowExtract: allow(c.allow_extract),
+    allowSearch: allow(c.allow_search),
+    blockedExtensions: parseControlList(c.blocked_ext, true).map((s) => s.toLowerCase()),
+    blockedNames: parseControlList(c.blocked_names).map((s) => s.toLowerCase()),
+    blockedScope: normalizeControlRootPath(c.blocked_scope),
+  };
+}
+
+// filesPolicyBlockReason returns a human-readable reason when `path` matches
+// the configured blocked extensions/names inside the blocked scope, or null
+// when the target is allowed. It mirrors the backend check.
+export function filesPolicyBlockReason(policy: FilesPagePolicy, path: string): string | null {
+  if (policy.blockedScope && policy.blockedScope !== '/' && !pathWithinControlRoot(path, policy.blockedScope)) {
+    return null;
+  }
+  const name = fileNameOf(path);
+  if (!name) return null;
+  if (policy.blockedNames.includes(name.toLowerCase())) {
+    return `File name "${name}" is blocked by this instance's Files policy`;
+  }
+  const ext = fileExtOf(name);
+  if (ext && policy.blockedExtensions.includes(ext)) {
+    return `File type ".${ext}" is blocked by this instance's Files policy`;
+  }
+  return null;
 }
 
 // resolveControlPage normalises one shortcuts.<key> entry; absent/garbled
