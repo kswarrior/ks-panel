@@ -713,7 +713,7 @@ const InstanceFiles: React.FC<{
       });
     }
     const used = new Set(existing);
-    const items: UploadItem[] = incoming.map(({ file, rel }, index) => {
+    const items: UploadItem[] = accepted.map(({ file, rel }, index) => {
       const cleanRel = cleanRelPath(rel) || file.name;
       const parentRel = cleanRel.includes('/') ? cleanRel.slice(0, cleanRel.lastIndexOf('/') + 1) : '';
       let name = basename(cleanRel);
@@ -734,7 +734,7 @@ const InstanceFiles: React.FC<{
     });
     setUploadQueue((prev) => [...prev, ...items]);
     setShowUploads(true);
-  }, [confirm, entries]);
+  }, [confirm, entries, canUpload, policy]);
 
   const startUploads = useCallback((incoming: File[] | FileList | null) => {
     if (!incoming) return;
@@ -747,6 +747,15 @@ const InstanceFiles: React.FC<{
   }, [enqueueUploads]);
 
   const runUpload = useCallback((item: UploadItem) => {
+    if (!canUpload) {
+      setUploadQueue((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: 'error', error: 'Uploads are disabled by policy' } : i)));
+      return;
+    }
+    const blockedReason = filesPolicyBlockReason(policy, item.target);
+    if (blockedReason) {
+      setUploadQueue((prev) => prev.map((i) => (i.id === item.id ? { ...i, status: 'error', error: blockedReason } : i)));
+      return;
+    }
     if (startingUploads.current.has(item.id) || uploadControllers.current.has(item.id)) return;
     startingUploads.current.add(item.id);
     const controller = new AbortController();
@@ -774,7 +783,7 @@ const InstanceFiles: React.FC<{
         startingUploads.current.delete(item.id);
       }
     })();
-  }, [instanceId, load]);
+  }, [instanceId, load, canUpload, policy]);
 
   useEffect(() => {
     const running = uploadQueue.filter((i) => i.status === 'uploading').length;
@@ -803,47 +812,60 @@ const InstanceFiles: React.FC<{
     setUploadQueue((prev) => prev.map((i) => (i.status === 'uploading' || i.status === 'queued' ? { ...i, status: 'cancelled' } : i)));
   };
 
-  const askCreate = (folder: boolean) => setPrompt({
-    title: folder ? 'New folder' : 'New file',
-    label: 'Name',
-    initial: '',
-    placeholder: folder ? 'my-folder' : 'notes.txt',
-    actionLabel: 'Create',
-    validate: entryNameError,
-    onSubmit: async (name) => {
-      const path = joinPath(dir, name);
-      if (folder) await makeDir(instanceId, path);
-      else await writeFile(instanceId, path, '');
-      toast(folder ? 'Folder created' : 'File created', 'success');
-      await load(dir);
-    },
-  });
+  const askCreate = (folder: boolean) => {
+    if (folder ? !canMkdir : !canWrite) {
+      toast(folder ? 'Creating folders is disabled for this Files page' : 'Creating files is disabled for this Files page', 'error');
+      return;
+    }
+    setPrompt({
+      title: folder ? 'New folder' : 'New file',
+      label: 'Name',
+      initial: '',
+      placeholder: folder ? 'my-folder' : 'notes.txt',
+      actionLabel: 'Create',
+      validate: (v) => entryNameError(v) || filesPolicyBlockReason(policy, joinPath(dir, v)) || '',
+      onSubmit: async (name) => {
+        const path = joinPath(dir, name);
+        if (folder) await makeDir(instanceId, path);
+        else await writeFile(instanceId, path, '');
+        toast(folder ? 'Folder created' : 'File created', 'success');
+        await load(dir);
+      },
+    });
+  };
 
-  const askRename = (entry: FileEntry) => setPrompt({
-    title: 'Rename',
-    label: 'New name',
-    initial: entry.name,
-    actionLabel: 'Rename',
-    validate: entryNameError,
-    onSubmit: async (name) => {
-      if (name === entry.name) return;
-      await renamePath(instanceId, joinPath(dir, entry.name), joinPath(dir, name));
-      toast('Renamed', 'success');
-      await load(dir);
-    },
-  });
+  const askRename = (entry: FileEntry) => {
+    if (!canRename) { toast('Renaming is disabled for this Files page', 'error'); return; }
+    setPrompt({
+      title: 'Rename',
+      label: 'New name',
+      initial: entry.name,
+      actionLabel: 'Rename',
+      validate: (v) => entryNameError(v) || filesPolicyBlockReason(policy, joinPath(dir, v)) || '',
+      onSubmit: async (name) => {
+        if (name === entry.name) return;
+        await renamePath(instanceId, joinPath(dir, entry.name), joinPath(dir, name));
+        toast('Renamed', 'success');
+        await load(dir);
+      },
+    });
+  };
 
-  const askCopy = (entry: FileEntry) => setPrompt({
-    title: 'Copy to',
-    label: 'Destination path',
-    initial: `${dir === '/' ? '' : dir}/${entry.name.replace(/(\.[^./]+)?$/, ' (copy)$1')}`,
-    actionLabel: 'Copy',
-    onSubmit: async (to) => {
-      await copyPath(instanceId, joinPath(dir, entry.name), to);
-      toast('Copied', 'success');
-      await load(dir);
-    },
-  });
+  const askCopy = (entry: FileEntry) => {
+    if (!canCopy) { toast('Copying is disabled for this Files page', 'error'); return; }
+    setPrompt({
+      title: 'Copy to',
+      label: 'Destination path',
+      initial: `${dir === '/' ? '' : dir}/${entry.name.replace(/(\.[^./]+)?$/, ' (copy)$1')}`,
+      actionLabel: 'Copy',
+      validate: (v) => (v.startsWith('/') ? filesPolicyBlockReason(policy, v) || '' : 'Use an absolute path'),
+      onSubmit: async (to) => {
+        await copyPath(instanceId, joinPath(dir, entry.name), to);
+        toast('Copied', 'success');
+        await load(dir);
+      },
+    });
+  };
 
   const askChmod = (entry: FileEntry) => setPrompt({
     title: 'Permissions',
