@@ -39,23 +39,14 @@ type Mod struct {
 	// OwnerName is the denormalised username joined from users so the
 	// admin mod list can render "alice" instead of just the integer id.
 	OwnerName string `json:"owner_name,omitempty"`
-	// EngineVersion records which Mod Engine the row targets. 1 == the static
-	// v1 manifest system (no JS runtime). 2 == the event-driven Goja engine:
-	// the manifest may carry `backendScript`, `slots`, `hooks`,
-	// `permissionsDeclared`. Defaults to 1 for any manifest created before
-	// migration 020 so v1 mods keep working unchanged.
-	EngineVersion int `json:"engine_version"`
-	// Source records where this mod came from: "file" (manifest upload),
-	// "url" (manifest fetched from a URL), "studio" (authored in the
-	// Mod Studio), or "json" (POST'd as a JSON body). Surfaced on the mod
-	// card + audit timeline so the admin can see the install provenance.
+	// Source records where this mod came from: "file" (uploaded .kspm),
+	// "url" (downloaded from a URL), "studio" (authored in the Mod Studio),
+	// or "sample" (built-in sample catalog). Surfaced on the mod card +
+	// audit timeline so the admin can see the install provenance.
 	Source    string `json:"source"`
 	SourceURL string `json:"source_url,omitempty"`
-	// PackageSize is the byte size of the on-disk .kspm package zip stored
-	// under <datadir>/mod-packages/<slug>.kspm. 0 means no package file was
-	// stored (a Studio/URL/JSON install that never carried a zip); the
-	// download handler synthesises a minimal .kspm from the manifest + spec
-	// in that case so every mod stays downloadable. Surfaced on the mod
+	// PackageSize is the byte size of the installed package (the .kspm
+	// archive on install, the folder contents afterwards). Surfaced on the
 	// card as "package: N KB".
 	PackageSize int64     `json:"package_size"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -68,7 +59,6 @@ const (
 	ModSourceFile   = "file"
 	ModSourceURL    = "url"
 	ModSourceStudio = "studio"
-	ModSourceJSON   = "json"
 	// ModSourceSample tags mods installed from the panel's built-in sample
 	// catalog (GET/POST /api/mods/samples). Surfaced like every other source
 	// so the admin can tell a test mod from a real install at a glance.
