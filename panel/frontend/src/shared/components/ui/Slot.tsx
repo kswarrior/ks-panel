@@ -9,7 +9,7 @@ import type {
   SlotRegistryResponse,
 } from '@/shared/types/mod';
 
-// Slot.tsx — Mod Engine v2 React UI slot system.
+// Slot.tsx — React UI slot system for installed mods.
 //
 // The panel declares a set of well-known layout injection points scattered
 // across the admin shell (e.g. "instance.detail.tabs", "dashboard.cards").
@@ -21,7 +21,7 @@ import type {
 //      when they load; <Slot /> looks the mapping up by slot name + exported
 //      symbol at render time.
 //   2. A remote plugin loader — on first <Slot /> mount (or panel boot), we
-//      fetch /api/mods/v1/slots to learn which active mods declared slots.
+//      fetch /api/mods/slots to learn which active mods declared slots.
 //      Every registered slot carries a bundle_url (the mod's frontend ES
 //      module on the asset route, with a version cache-buster); the loader
 //      injects each missing bundle as a <script type="module"> and waits for

@@ -8,7 +8,7 @@ import {
   type Mod,
   type ModHistoryEntry,
   type ModLogEntry,
-  type ModManifestV2,
+  type ModManifest,
   type ModRuntimeSchedule,
   type ModStatusResponse,
 } from '@/shared/types/mod';
@@ -236,7 +236,7 @@ const ModDetail: React.FC = () => {
   const pending = mod.pending ?? caps.filter((c) => !c.granted).length;
   const src = modSourceMeta(mod.source);
   const recent = logs.slice(-20).reverse();
-  const meta = (mod.manifest || {}) as Partial<ModManifestV2>;
+  const meta = (mod.manifest || {}) as Partial<ModManifest>;
   const slots = meta.slots || [];
   const hooks = meta.hooks || [];
   const schedules = meta.schedules || [];
@@ -338,7 +338,7 @@ const ModDetail: React.FC = () => {
               <h4 className="text-xs uppercase tracking-wide text-gray-500">Details</h4>
               <div className="mt-2 space-y-1.5 text-sm">
                 <div className="flex justify-between gap-2"><span className="text-gray-400">Slug</span><span className="text-white font-mono text-xs">{mod.slug}</span></div>
-                <div className="flex justify-between gap-2"><span className="text-gray-400">Engine</span><span className="text-white text-xs">v{mod.engine_version ?? meta.engineVersion ?? 1}</span></div>
+                <div className="flex justify-between gap-2"><span className="text-gray-400">Author</span><span className="text-white text-xs truncate">{meta.author || '—'}</span></div>
                 <div className="flex justify-between gap-2"><span className="text-gray-400">Package</span><span className="text-white text-xs">{mod.package_size ? `${(mod.package_size / 1024).toFixed(1)} KiB` : '—'}</span></div>
                 <div className="flex justify-between gap-2"><span className="text-gray-400">Lifecycle</span><span className="text-white text-xs">{lifecycleMeta?.label || '—'}</span></div>
               </div>
@@ -510,7 +510,6 @@ const ModDetail: React.FC = () => {
                 <div key={h.id} className="ks-card ks-form-card p-3 rounded-lg">
                   <div className="flex flex-wrap items-center gap-2 text-sm">
                     <span className="text-white font-mono text-xs">{h.from_version || '—'} → {h.to_version || '—'}</span>
-                    <span className="text-[10px] px-1.5 py-0.5 rounded border border-white/10 bg-white/5 text-gray-400">engine {h.from_engine_version} → {h.to_engine_version}</span>
                     <span className={`text-[10px] uppercase px-1.5 py-0.5 rounded border ${h.status === 'applied' || h.status === 'installed' || h.status === 'rolled_back' ? 'border-emerald-700/40 bg-emerald-900/20 text-emerald-200' : 'border-amber-700/40 bg-amber-900/20 text-amber-200'}`}>{h.status}</span>
                     <span className="ml-auto text-[11px] text-gray-500" title={h.created_at}>{relativeTime(h.created_at) || h.created_at}</span>
                   </div>
@@ -612,7 +611,7 @@ const ModDetail: React.FC = () => {
         <button onClick={back} className="ml-auto px-4 py-2 text-sm rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 text-gray-300">Back to mods</button>
       </div>
 
-      {/* Mod Engine v2 injection point: active mods that declared
+      {/* Mod slot injection point: active mods that declared
           "admin.mods.detail.after" render below the detail page content. */}
       <Slot name="admin.mods.detail.after" context={{ modSlug: mod.slug }} />
     </div>
