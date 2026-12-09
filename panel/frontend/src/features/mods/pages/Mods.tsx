@@ -23,7 +23,11 @@ import {
   listSampleMods,
   installSampleMod,
   getModLogs,
+  getModStorage,
+  validateModStorage,
+  setModStorage,
   type GrantDecision,
+  type ModStorageInfo,
 } from '@/features/mods/api/mods';
 import {
   Mod,
@@ -149,6 +153,15 @@ const Mods: React.FC = () => {
   const [samplesLoading, setSamplesLoading] = useState(false);
   const [samplesError, setSamplesError] = useState('');
   const [installingKey, setInstallingKey] = useState<string | null>(null);
+
+  // Installed-package storage settings.
+  const [storageOpen, setStorageOpen] = useState(false);
+  const [storageInfo, setStorageInfo] = useState<ModStorageInfo | null>(null);
+  const [storagePath, setStoragePath] = useState('');
+  const [storageLoading, setStorageLoading] = useState(false);
+  const [storageBusy, setStorageBusy] = useState(false);
+  const [storageError, setStorageError] = useState('');
+  const [storageNotice, setStorageNotice] = useState('');
 
   // Engine kill-switch state (null = unknown / failed to load)
   const [engine, setEngine] = useState<ModEngineDiagnostics | null>(null);
@@ -312,6 +325,66 @@ const Mods: React.FC = () => {
       setSamplesError(extractApiErrorMessage(e, 'Install failed'));
     } finally {
       setInstallingKey(null);
+    }
+  };
+
+  // ---- storage settings ----------------------------------------------------
+  const openStorage = async () => {
+    setStorageOpen(true);
+    setStorageLoading(true);
+    setStorageError('');
+    setStorageNotice('');
+    try {
+      const info = await getModStorage();
+      setStorageInfo(info);
+      setStoragePath(info.path);
+    } catch (e: any) {
+      setStorageInfo(null);
+      setStorageError(extractApiErrorMessage(e, 'Failed to load mod storage settings'));
+    } finally {
+      setStorageLoading(false);
+    }
+  };
+
+  const validateStorage = async () => {
+    const target = storagePath.trim();
+    if (!target) { setStorageError('Enter a directory path on the panel host.'); return; }
+    setStorageBusy(true);
+    setStorageError('');
+    setStorageNotice('');
+    try {
+      const res = await validateModStorage(target);
+      setStorageNotice(`Directory is valid: ${res.path}`);
+    } catch (e: any) {
+      setStorageError(extractApiErrorMessage(e, 'Directory validation failed'));
+    } finally {
+      setStorageBusy(false);
+    }
+  };
+
+  const saveStorage = async () => {
+    const target = storagePath.trim();
+    if (!target) { setStorageError('Enter a directory path on the panel host.'); return; }
+    const migrate = !!storageInfo && storageInfo.mods > 0 && target !== storageInfo.path;
+    if (migrate && !(await confirm({
+      title: 'Move mod storage',
+      message: `Copy ${storageInfo?.mods} installed mod${storageInfo?.mods === 1 ? '' : 's'} to ${target}? The original directory is kept as a backup.`,
+      tone: 'warning',
+      confirmLabel: 'Copy & switch',
+    }))) return;
+    setStorageBusy(true);
+    setStorageError('');
+    setStorageNotice('');
+    try {
+      const res = await setModStorage(target, migrate);
+      setStorageInfo(res);
+      setStoragePath(res.path);
+      setStorageNotice(`Storage location saved: ${res.path}`);
+      await load();
+    } catch (e: any) {
+      setStorageError(extractApiErrorMessage(e, 'Failed to change mod storage'));
+    } finally {
+      setStorageBusy(false);
     }
   };
 
