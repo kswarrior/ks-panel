@@ -196,22 +196,22 @@ func rejectOutsideFilesRoot(w http.ResponseWriter, r *http.Request, configJSON, 
 // stored in instance_controls.shortcuts.files. Missing values default to
 // allow, so old snapshots keep full access.
 type filesPagePolicy struct {
-	readOnly     bool
-	allowUpload  bool
-	allowURL     bool
+	readOnly      bool
+	allowUpload   bool
+	allowURL      bool
 	allowDownload bool
-	allowMkdir   bool
-	allowWrite   bool
-	allowRename  bool
-	allowCopy    bool
-	allowDelete  bool
-	allowChmod   bool
-	allowArchive bool
-	allowExtract bool
-	allowSearch  bool
-	blockedExt   map[string]bool
-	blockedNames map[string]bool
-	blockedScope string
+	allowMkdir    bool
+	allowWrite    bool
+	allowRename   bool
+	allowCopy     bool
+	allowDelete   bool
+	allowChmod    bool
+	allowArchive  bool
+	allowExtract  bool
+	allowSearch   bool
+	blockedExt    map[string]bool
+	blockedNames  map[string]bool
+	blockedScope  string
 }
 
 func defaultFilesPagePolicy() filesPagePolicy {
@@ -544,6 +544,12 @@ func proxyToEdge(w http.ResponseWriter, r *http.Request, id int64, op, path, con
 	// Files-page root lock (instance_controls.shortcuts.files). Enforced
 	// before host_path translation so no API caller can step above the root.
 	if rejectOutsideFilesRoot(w, r, inst.Config, op) {
+		return false
+	}
+	// Files-page action policy (read-only + per-feature allow-list +
+	// blocked formats/names). Checked before host_path translation.
+	if reason := filesPolicyRejection(inst.Config, op, path, r.URL.Query().Get("to")); reason != "" {
+		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": reason})
 		return false
 	}
 	// external_id is what the docker driver actually named the container;
@@ -1374,6 +1380,10 @@ func proxyToEdgeWithBody(w http.ResponseWriter, r *http.Request, id int64, op, t
 		writeJSONStatus(w, http.StatusForbidden, map[string]any{
 			"error": "destination is outside this instance's Files root (" + root + ")",
 		})
+		return false
+	}
+	if reason := filesPolicyRejection(inst.Config, "urlupload", target, ""); reason != "" {
+		writeJSONStatus(w, http.StatusForbidden, map[string]any{"error": reason})
 		return false
 	}
 	name := inst.ExternalID
