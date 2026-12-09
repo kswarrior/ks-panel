@@ -1,6 +1,6 @@
 # Mods skill
 
-Mods are admin-uploaded add-ons that extend the panel (extra pages, tools, integrations). They install inactive and only activate after the admin approves every capability requested. Engine v2 runs them in a Goja VM (hooks, slots, settings). v3 adds `requires`/`provides`/`conflicts`, metadata, topo boot; upgrade inactive mods.
+Mods are admin-installed `.kspm` ZIP packages that extend the panel (extra pages, tools, integrations). They install inactive and only activate after the admin approves every capability requested. Active mods run in a Goja VM with `requires`/`provides`/`conflicts`, metadata, hooks, slots and settings.
 
 ## Slot catalog (where mod UI can render)
 
@@ -17,7 +17,7 @@ A manifest slot is `{ "name": "<catalog name>", "component": "<registered name>"
 
 ## Shipping a frontend bundle
 
-Two ways: inline `uiBundleSource` (a JS string in the manifest — Studio/samples/JSON installs; capped at 1 MiB) or a file in the `.kspm` zip at `uiBundle` (default `frontend/bundle.js`); inline wins. The panel serves it at `/api/mods/v1/assets/<slug>/<uiBundle>?v=<version>` and injects it as an ES module while the mod is active.
+Ship the frontend as a file in the `.kspm` archive declared by `entrypoints.frontend` (default `frontend/bundle.js`). The panel serves it at `/api/mods/assets/<slug>/<entrypoint>?v=<version>` and injects it as an ES module while the mod is active.
 
 Bundles are plain scripts — no bundler required. The host exposes React on `window.React`, `window.ReactDOM`, `window.ReactDOMClient`, `window.ReactJSXRuntime` (alias `window.jsxRuntime`). Register each component by name:
 
