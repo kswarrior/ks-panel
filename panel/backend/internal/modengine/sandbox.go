@@ -121,8 +121,8 @@ func (r *gojaRuntime) Start(slug, source string, install HookInstaller, env Host
 	}
 
 	if source != "" {
-		if _, err := r.runEval(source, "backendScript"); err != nil {
-			return fmt.Errorf("eval backendScript for %q: %w", slug, err)
+		if _, err := r.runEval(source, "backend entrypoint"); err != nil {
+			return fmt.Errorf("eval backend entrypoint for %q: %w", slug, err)
 		}
 	}
 	r.started.Store(true)

@@ -36,7 +36,7 @@ func (r *runtimeNoop) Start(slug, source string, install HookInstaller, env Host
 	r.install = install
 	r.env = env
 	if source != "" {
-		log.Printf("[modengine] mod %q: backendScript present but JS runtime is noop (build with -tags modengine_goja to execute it)", slug)
+		log.Printf("[modengine] mod %q: backend entrypoint present but JS runtime is noop (build with -tags modengine_goja to execute it)", slug)
 	}
 	return nil
 }

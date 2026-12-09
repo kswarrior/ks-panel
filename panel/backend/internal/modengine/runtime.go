@@ -84,7 +84,7 @@ type HostEnv interface {
 // recovered by the implementation, never propagated into the engine.
 type JSRuntime interface {
 	// Start boots the runtime for the mod identified by slug and loads its
-	// backendScript source. The runtime should subscribe the manifest's
+	// backend entrypoint source. The runtime should subscribe the manifest's
 	// declarative hooks to the bus through `install` (giving the script a
 	// chance to register more via `ks.events.on` at module-eval time), and
 	// return an error describing why the boot failed (e.g. parse error). The
@@ -131,7 +131,7 @@ type noopHookInstaller struct {
 // rather than aborting activation. A misconfigured mod still activates so the
 // admin can fix it from the panel; a refusing runtime would be far worse UX.
 func logDanglingHook(slug, event, handler string) {
-	log.Printf("[modengine] mod %q: hook %s -> handler %q not exported by backendScript; hook registered but inactive", slug, event, handler)
+	log.Printf("[modengine] mod %q: hook %s -> handler %q not exported by the backend entrypoint; hook registered but inactive", slug, event, handler)
 }
 
 // ErrJSRuntimePanicked is a sentinel an implementation may wrap a recovered

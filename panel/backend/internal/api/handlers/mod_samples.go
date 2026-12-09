@@ -37,10 +37,10 @@ type sampleMod struct {
 	// HasScript advertises that the sample ships backend code.
 	HasScript bool `json:"has_script"`
 
-	// manifest is serialised into the package's manifest.json. Inline
-	// backendScriptSource/uiBundleSource values are converted to real files
-	// by buildSamplePackage and never appear in the manifest. Not serialized
-	// in the list response.
+	// manifest is serialised into the package's manifest.json. Inline code
+	// sources are converted to real package files with matching entrypoints by
+	// buildSamplePackage and never appear in the manifest. Not serialized in
+	// the list response.
 	manifest map[string]any
 }
 

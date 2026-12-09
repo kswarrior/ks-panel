@@ -19,7 +19,7 @@ import (
 )
 
 // ModEngine is the v2 runtime manager. It owns one JSRuntime per active mod,
-// the in-memory slot registry served to the React frontend at /api/mods/v1/slots,
+// the in-memory slot registry served to the React frontend at /api/mods/slots,
 // and the shared host event bus + namespaced storage repo.
 //
 // Lifecycle:
@@ -279,10 +279,10 @@ func (e *ModEngine) activate(ctx context.Context, mod *models.Mod, man models.Mo
 	}
 
 	// Ensure the mod's .kspm package is extracted to its workdir so a
-	// file-based `backendScript` (and any frontend/page assets referenced by
+	// file-based backend entrypoint (and any frontend/page assets referenced by
 	// slots / spec.pages) resolve from disk. A missing/empty workdir degrades
 	// gracefully: resolveScript reads the file as empty and the runtime logs a
-	// "backendScript present but noop / not found" notice. A failure here is
+	// "backend entrypoint present but noop / not found" notice. A failure here is
 	// logged but never blocks activation so a half-extracted package doesn't
 	// wedge the row — the engine's Error Isolation contract holding.
 	workDir, werr := EnsureWorkDirLocked(mod.Slug)

@@ -89,7 +89,7 @@ func TestBundleURLFor(t *testing.T) {
 func TestBuildPackageZip(t *testing.T) {
 	manifestJSON := []byte(`{"name":"Demo","slug":"demo","version":"1.0.0","entrypoints":{"frontend":"ui/main.js"}}`)
 	zipBytes, err := BuildPackageZip(manifestJSON, map[string][]byte{
-		"ui/main.js":     []byte("window.demo = true;"),
+		"ui/main.js":      []byte("window.demo = true;"),
 		"backend/main.js": []byte("export function start() {}"),
 	})
 	if err != nil {

@@ -392,7 +392,7 @@ func RollbackModHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // modUpsertDTO is the JSON body the frontend sends when it creates/updates a
-// mod through the form (as opposed to uploading a .ksmod file). It mirrors the
+// mod through the form (as opposed to uploading a .kspm package). It mirrors the
 // manifest shape directly so the admin can hand-author a mod without a file.
 type modUpsertDTO struct {
 	Name                 string                     `json:"name"`
@@ -1512,7 +1512,7 @@ func DeactivateModHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 // slotsResponse is the shape the React slot loader fetches from
-// /api/mods/v1/slots. `mode` tells the client whether active backend scripts
+// /api/mods/slots. `mode` tells the client whether active backend scripts
 // execute ("goja") or are parked in manifest-only mode ("noop") so the UI can
 // show a banner / disable slot interactions when no JS is running. `enabled`
 // mirrors the engine kill switch (additive field; older clients ignore it).
@@ -1525,7 +1525,7 @@ type slotsResponse struct {
 // SlotsHandler serves the union of every active mod's declared UI slots, so the
 // frontend <Slot /> can mount the right components at each layout injection
 // point in one round-trip. The endpoint is read-only and panel-wide (not
-// mod-scoped), so it lives under /api/mods/v1/slots rather than the per-mod
+// mod-scoped), so it lives under /api/mods/slots rather than the per-mod
 // admin collection.
 func SlotsHandler(w http.ResponseWriter, r *http.Request) {
 	eng := modengine.Default()
@@ -1686,6 +1686,20 @@ func BootModEngine(ctx context.Context) {
 						if derr := repo.ForceDeactivate(m.ID); derr != nil {
 							log.Printf("[modengine] boot: deactivate missing mod %q: %v", m.Slug, derr)
 						}
+					}
+					continue
+				}
+				if _, verr := modengine.ValidateInstalled(m.Slug); verr != nil {
+					log.Printf("[modengine] boot: mod %q failed package validation: %v", m.Slug, verr)
+					if m.Active {
+						if derr := repo.ForceDeactivate(m.ID); derr != nil {
+							log.Printf("[modengine] boot: deactivate invalid mod %q: %v", m.Slug, derr)
+						}
+					}
+					if qdir, qerr := modengine.QuarantineModDir(m.Slug, verr.Error()); qerr != nil {
+						log.Printf("[modengine] boot: quarantine invalid mod %q: %v", m.Slug, qerr)
+					} else {
+						log.Printf("[modengine] boot: quarantined invalid mod %q at %s", m.Slug, qdir)
 					}
 				}
 			}

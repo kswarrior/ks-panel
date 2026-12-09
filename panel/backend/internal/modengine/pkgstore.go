@@ -260,6 +260,63 @@ func EnsureWorkDir(slug string) (string, error) {
 	return wd, nil
 }
 
+// ValidateInstalled re-reads and validates the installed package's manifest
+// and entrypoints. Boot uses it to quarantine a tree that was corrupted after
+// installation instead of handing it to the runtime.
+func ValidateInstalled(slug string) (models.ModManifest, error) {
+	var zero models.ModManifest
+	wd, err := EnsureWorkDir(slug)
+	if err != nil {
+		return zero, err
+	}
+	raw, err := readManifestFile(wd)
+	if err != nil {
+		return zero, err
+	}
+	man, err := models.ValidateManifest(raw, manifestValidationOptions(false))
+	if err != nil {
+		return zero, fmt.Errorf("invalid manifest: %w", err)
+	}
+	if err := verifyEntrypoints(wd, man); err != nil {
+		return zero, err
+	}
+	return man, nil
+}
+
+// QuarantineModDir moves an invalid installed tree out of the live root into
+// .system/trash. The DB row must already be (or become) inactive; this helper
+// only touches the filesystem and never deletes data.
+func QuarantineModDir(slug, reason string) (string, error) {
+	mu := installLock(slug)
+	mu.Lock()
+	defer mu.Unlock()
+	s, err := safeSlug(slug)
+	if err != nil {
+		return "", err
+	}
+	src := filepath.Join(StorageRoot(), s)
+	if _, err := os.Stat(src); err != nil {
+		return "", err
+	}
+	trashRoot := filepath.Join(StorageRoot(), systemDirName, trashDirName)
+	if err := os.MkdirAll(trashRoot, 0o755); err != nil {
+		return "", err
+	}
+	id := time.Now().UTC().Format("20060102T150405.000000000")
+	dst := filepath.Join(trashRoot, "quarantine-"+s+"-"+id)
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		return "", err
+	}
+	if err := os.Rename(src, filepath.Join(dst, s)); err != nil {
+		_ = os.RemoveAll(dst)
+		return "", fmt.Errorf("quarantine %s: %w", slug, err)
+	}
+	if strings.TrimSpace(reason) != "" {
+		_ = os.WriteFile(filepath.Join(dst, "reason.txt"), []byte(reason+"\n"), 0o644)
+	}
+	return dst, nil
+}
+
 // PackageExists reports whether the mod's installed directory exists.
 func PackageExists(slug string) bool {
 	wd, err := ModDir(slug)

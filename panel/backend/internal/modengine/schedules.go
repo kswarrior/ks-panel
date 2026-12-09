@@ -5,7 +5,7 @@ package modengine
 // A v2 mod may declare `schedules: [{name, cron, handler, timezone?}]` in its
 // manifest. While the mod is active the panel scheduler asks the engine which
 // schedules are due once a minute; the engine advances each schedule's
-// in-memory next-run state and invokes the exported backendScript function
+// in-memory next-run state and invokes the exported backend entrypoint function
 // named by `handler` under the same per-call timeout the hook dispatcher uses.
 //
 // Schedules are intentionally NOT persisted: they die with the runtime on

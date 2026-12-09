@@ -3,7 +3,6 @@ package modengine
 import (
 	"archive/zip"
 	"bytes"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -472,5 +471,3 @@ func TestPackageSizeExcludesPrivateTrees(t *testing.T) {
 		t.Fatalf("PackageSize included .data: before=%d after=%d err=%v", size, after, err)
 	}
 }
-
-var _ = io.EOF
