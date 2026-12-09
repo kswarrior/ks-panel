@@ -620,6 +620,16 @@ func NewRouter() http.Handler {
 			r.With(requireUmbrellaOrAction(modsG, permissions.ActionCreate)).Post("/samples/{key}", handlers.InstallSampleModHandler)
 			r.With(requireUmbrellaOrAction(modsG, permissions.ActionView)).Get("/engine", handlers.ModEngineStatusHandler)
 			r.With(requireUmbrellaOrAction(modsG, permissions.ActionEdit)).Put("/engine", handlers.SetModEngineEnabledHandler)
+			// Installed-mod storage root: read reports the resolved absolute path
+			// and usage; write validates/relocates the root and persists it.
+			r.With(requireUmbrellaOrAction(modsG, permissions.ActionView)).Get("/storage", handlers.ModStorageHandler)
+			r.With(requireUmbrellaOrAction(modsG, permissions.ActionEdit)).Put("/storage", handlers.SetModStorageHandler)
+			// Slot registry (every active mod's declared UI injection points) and
+			// per-mod asset streaming used by the slot loader. Gated by
+			// ACCESS_ADMIN_PANEL (in addition to mods view) because slots render
+			// inside the admin shell.
+			r.With(requirePermission("ACCESS_ADMIN_PANEL"), requireUmbrellaOrAction(modsG, permissions.ActionView)).Get("/slots", handlers.SlotsHandler)
+			r.With(requirePermission("ACCESS_ADMIN_PANEL"), requireUmbrellaOrAction(modsG, permissions.ActionView)).Get("/assets/{slug}/*", handlers.ModAssetHandler)
 			r.With(requireUmbrellaOrAction(modsG, permissions.ActionView)).Get("/{id}", handlers.GetModHandler)
 			r.With(requireUmbrellaOrAction(modsG, permissions.ActionEdit)).Put("/{id}", handlers.UpdateModHandler)
 			r.With(requireUmbrellaOrAction(modsG, permissions.ActionEdit)).Post("/{id}/upgrade", handlers.UpgradeModHandler)
@@ -827,19 +837,6 @@ func NewRouter() http.Handler {
 			r.With(requireUmbrellaOrAction(ticketsG, permissions.ActionView)).Get("/{id}/attachments/{attId}", handlers.DownloadTicketAttachmentHandler)
 			r.With(requireAnyPermission(permissions.ManageTicketsKey, permissions.TicketsViewKey, permissions.TicketsDeleteKey, permissions.TicketsEditKey)).Delete("/{id}/attachments/{attId}", handlers.DeleteTicketAttachmentHandler)
 		})
-
-		// Mod Engine v2 slot registry. Read-only, panel-wide: every active
-		// mod's declared UI injection points served in one round-trip so the
-		// React <Slot /> component can mount the right components. Gated by
-		// ACCESS_ADMIN_PANEL because slots render inside the admin shell; an
-		// anonymous caller would have nothing to render them into anyway.
-		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Get("/api/mods/v1/slots", handlers.SlotsHandler)
-		// Per-mod asset stream: serves a single file from an active mod's
-		// extracted .kspm workdir to the browser (the JS bundle the slots
-		// loader mounts, page content referenced by spec.pages, …). Same
-		// ACCESS_ADMIN_PANEL gate as the slot registry since assets render
-		// inside the admin shell alongside the slots that point at them.
-		r.With(requirePermission("ACCESS_ADMIN_PANEL")).Get("/api/mods/v1/assets/{slug}/*", handlers.ModAssetHandler)
 
 		// Stacks content serving. STACKS_VIEW-gated: spa bundle files, simple
 		// pages and the SDK bootstrap. Inactive stacks 404 inside the handlers

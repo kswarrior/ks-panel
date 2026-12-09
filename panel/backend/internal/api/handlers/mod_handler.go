@@ -1735,3 +1735,86 @@ func BootModEngine(ctx context.Context) {
 		log.Printf("[modengine] boot: open DB for activation rollback: %v", err)
 	}
 }
+
+// DownloadModHandler streams the installed mod's .kspm package back to the
+// admin. The archive is re-zipped from the canonical on-disk directory (the
+// single source of truth), excluding .data and .system, so the download can be
+// uploaded again through the normal install pipeline. VIEW-gated so a
+// read-only admin can still pull a package.
+func DownloadModHandler(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+	repo, closeFn := openModRepo()
+	if repo == nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	defer closeFn()
+	mod, err := repo.GetMod(id)
+	if err != nil {
+		if errors.Is(err, repository.ErrModNotFound) {
+			http.Error(w, "mod not found", http.StatusNotFound)
+			return
+		}
+		log.Println("DownloadMod GetMod error:", err)
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	if uid, _ := UserIDFromContext(r); uid != 0 && mod.OwnerID != uid {
+		if con, perr := repository.OpenDB(); perr == nil {
+			chk := permissions.NewChecker(con)
+			hasOwn, hasAll, _ := chk.HasScope(uid, permissions.ModsOwnKey, permissions.ModsAllKey, permissions.ManageModsKey)
+			con.Close()
+			if !hasAll && hasOwn {
+				http.Error(w, "forbidden: own-scope may only download mods you uploaded", http.StatusForbidden)
+				return
+			}
+		}
+	}
+	safe := strings.Map(func(rn rune) rune {
+		if rn == '/' || rn == '\\' || rn == ':' {
+			return '-'
+		}
+		return rn
+	}, mod.Slug)
+	if safe == "" {
+		safe = fmt.Sprintf("mod-%d", mod.ID)
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s.kspm"`, safe))
+	if err := modengine.WritePackage(mod.Slug, w); err != nil {
+		log.Printf("DownloadMod: export %q: %v", mod.Slug, err)
+	}
+}
+
+// ModAssetHandler serves a single file from an installed mod directory:
+// the frontend bundle, page assets, images and videos referenced by slots or
+// spec.pages. Nested paths are supported. OpenAsset confines the resolved path
+// to the mod's own directory and refuses .data/.system/manifest.json. Gated by
+// ACCESS_ADMIN_PANEL because mod slots render inside the admin shell.
+func ModAssetHandler(w http.ResponseWriter, r *http.Request) {
+	slug := chi.URLParam(r, "slug")
+	if slug == "" {
+		http.Error(w, "missing slug", http.StatusBadRequest)
+		return
+	}
+	rel := chi.URLParam(r, "*")
+	if rel == "" {
+		http.NotFound(w, r)
+		return
+	}
+	f, info, err := modengine.OpenAsset(slug, rel)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			log.Printf("ModAsset: open %q/%q: %v", slug, rel, err)
+		}
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
+}
