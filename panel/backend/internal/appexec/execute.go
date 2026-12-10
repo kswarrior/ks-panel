@@ -34,13 +34,13 @@ import (
 
 // Run output/timeout limits (mirror the migration defaults and edge clamp).
 const (
-	MaxOutputBytes   = appspec.MaxRunOutputBytes
-	DefaultTimeout   = 300
-	MinTimeout       = 5
-	MaxTimeout       = 1800
-	MaxEnvKeys       = appspec.MaxEnvKeys
-	retryBaseDelay   = 30 * time.Second
-	maxRetryDelay    = 5 * time.Minute
+	MaxOutputBytes = appspec.MaxRunOutputBytes
+	DefaultTimeout = 300
+	MinTimeout     = 5
+	MaxTimeout     = 1800
+	MaxEnvKeys     = appspec.MaxEnvKeys
+	retryBaseDelay = 30 * time.Second
+	maxRetryDelay  = 5 * time.Minute
 )
 
 // BuildRunPayload validates the stored manifest and materialises the staged

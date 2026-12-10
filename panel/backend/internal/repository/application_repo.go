@@ -28,6 +28,10 @@ func NewApplicationRepository(db *sql.DB) *ApplicationRepository {
 	return &ApplicationRepository{db: db}
 }
 
+// DB exposes the underlying handle for workers that share the connection
+// pool (cancel polling, schedule updates).
+func (r *ApplicationRepository) DB() *sql.DB { return r.db }
+
 func (r *ApplicationRepository) engine() string { return detectEngine(r.db) }
 
 func (r *ApplicationRepository) rebind(q string) string { return db.Rebind(r.engine(), q) }
