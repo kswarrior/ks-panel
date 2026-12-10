@@ -54,6 +54,7 @@ import type {
 } from '../types/templateForm';
 import {
   emptyForm,
+  emptyTemplateImage,
   TEMPLATE_TABS,
   BLOCK_LABELS,
 } from '../types/templateForm';
@@ -391,7 +392,31 @@ const TemplateForm: React.FC = () => {
   const submit = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!form.name.trim()) { setError('Name is required'); return; }
-    if (form.kind !== 'host' && !form.image.trim()) { setError('Image is required'); return; }
+    if (form.kind !== 'host') {
+      if (form.images.length === 0 && !form.image.trim()) {
+        setError('Image is required');
+        setTab('environment');
+        return;
+      }
+      // Multi-image mode: every runtime row must be complete and names must
+      // be unique — serializeSpec would otherwise drop rows silently.
+      const seenNames = new Set<string>();
+      for (let i = 0; i < form.images.length; i++) {
+        const r = form.images[i];
+        if (!r.name.trim() || !r.image.trim()) {
+          setError(`Runtime ${i + 1}: name and image are required`);
+          setTab('environment');
+          return;
+        }
+        const key = r.name.trim().toLowerCase();
+        if (seenNames.has(key)) {
+          setError(`Runtime ${i + 1}: duplicate runtime name ${JSON.stringify(r.name.trim())}`);
+          setTab('environment');
+          return;
+        }
+        seenNames.add(key);
+      }
+    }
     if (form.color && !/^#[0-9a-fA-F]{6}$/.test(form.color.trim())) { setError('Colour must be a #rrggbb hex value (or empty for default)'); return; }
     const pageErrs = validateTemplatePages(form.pages);
     if (pageErrs.length > 0) { setError(pageErrs[0]); setTab('pages'); return; }
@@ -660,8 +685,25 @@ const TemplateForm: React.FC = () => {
             images={form.images}
             onImageUpdate={(i, patch) => setForm((f) => { const im = [...f.images]; im[i] = { ...im[i], ...patch }; return { ...f, images: im }; })}
             onImageAdd={() => setForm((f) => ({ ...f, images: [...f.images, { name: '', image: '', description: '', is_default: f.images.length === 0 && !f.image.trim() } as TemplateImage] }))}
-            onImageDelete={(i) => setForm((f) => ({ ...f, images: f.images.filter((_, j) => j !== i) }))}
+            onImageDelete={(i) => setForm((f) => (f.images.length <= 1 ? f : { ...f, images: f.images.filter((_, j) => j !== i) }))}
             onImageDefault={(i) => setForm((f) => ({ ...f, images: f.images.map((r, j) => ({ ...r, is_default: j === i ? !r.is_default : false })), default_image: '' }))}
+            onMultiImageChange={(on) => setForm((f) => {
+              if (on) {
+                // Multi-image mode needs at least one runtime row.
+                if (f.images.length > 0) return f;
+                return { ...f, images: [emptyTemplateImage()] };
+              }
+              // Collapse to single-image mode: keep the default runtime's
+              // image as the normal image field when it was the only source.
+              const seed = f.images.find((r) => r.is_default && r.image.trim() !== '')
+                ?? f.images.find((r) => r.image.trim() !== '');
+              return {
+                ...f,
+                images: [],
+                default_image: '',
+                image: f.image.trim() !== '' ? f.image : (seed?.image ?? ''),
+              };
+            })}
             ports={form.ports}
             onPortUpdate={(i, patch) => setForm((f) => { const p = [...f.ports]; p[i] = { ...p[i], ...patch }; return { ...f, ports: p }; })}
             onPortAdd={() => setForm((f) => ({ ...f, ports: [...f.ports, { host: '', guest: '', protocol: 'tcp' }] }))}

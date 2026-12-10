@@ -51,7 +51,7 @@ export const TemplateImagesSection: React.FC<ImagesSectionProps> = ({
       </p>
       {images.length === 0 && (
         <p className="text-xs text-gray-500 border border-dashed border-white/10 rounded-md px-3 py-2">
-          Single-image template — every deploy uses the Image field above. Add a runtime to offer a choice.
+          At least one runtime is required in multi-image mode. Add a runtime below to offer a choice.
         </p>
       )}
       <div className="space-y-3">
@@ -84,7 +84,14 @@ export const TemplateImagesSection: React.FC<ImagesSectionProps> = ({
                   >
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-4 h-4"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" /></svg>
                   </button>
-                  <button type="button" onClick={() => onImageDelete(i)} className="p-2 rounded hover:bg-white/5 text-red-400 hover:text-red-300" aria-label="Remove">
+                  <button
+                    type="button"
+                    onClick={() => onImageDelete(i)}
+                    disabled={images.length <= 1}
+                    title={images.length <= 1 ? 'At least one runtime is required' : 'Remove runtime'}
+                    className="p-2 rounded hover:bg-white/5 text-red-400 hover:text-red-300 disabled:opacity-30 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                    aria-label="Remove"
+                  >
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4"><polyline points="3 6 5 6 21 6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
                   </button>
                   <button type="button" onClick={() => setEditingIdx(isEditing ? null : i)} className="p-2 rounded hover:bg-white/5 text-gray-400 hover:text-white" aria-label="Options">
