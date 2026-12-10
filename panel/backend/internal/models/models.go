@@ -172,10 +172,15 @@ type Application struct {
 	// OwnerName is the denormalised username so the admin Applications
 	// list can render "alice" instead of just the integer id.
 	OwnerName string `json:"owner_name,omitempty"`
-	Source      string          `json:"source"`
-	SourceURL   string          `json:"source_url,omitempty"`
-	CreatedAt   time.Time       `json:"created_at"`
-	UpdatedAt   time.Time       `json:"updated_at"`
+	Source    string `json:"source"`
+	SourceURL string `json:"source_url,omitempty"`
+	// DeletedAt marks a soft-deleted catalog row. Archived rows keep their
+	// run history and can be restored until an explicit purge; list queries
+	// exclude them unless archived=true.
+	DeletedAt *time.Time `json:"deleted_at,omitempty"`
+	DeletedBy *int64     `json:"deleted_by,omitempty"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 // ApplicationPermission is one capability an application declares it needs
@@ -193,16 +198,28 @@ type ApplicationPermission struct {
 // config_values (secrets + plain settings), the panel stores them encrypted
 // for secret fields, and the runtime updates status / last_error.
 type ApplicationInstallation struct {
-	ID            int64     `json:"id"`
-	ApplicationID int64     `json:"application_id"`
-	OwnerID       int64     `json:"owner_id"`
-	Name          string    `json:"name"`
-	ConfigValues  string    `json:"config_values"` // JSON: {key: value} — secrets encrypted at rest
-	Status        string    `json:"status"`        // running | stopped | error
-	LastError     string    `json:"last_error"`
-	NodeID        int64     `json:"node_id"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID            int64  `json:"id"`
+	ApplicationID int64  `json:"application_id"`
+	OwnerID       int64  `json:"owner_id"`
+	Name          string `json:"name"`
+	ConfigValues  string `json:"-"` // JSON: {key: value}; values are sealed in the API layer and never returned raw
+	Status        string `json:"status"`
+	LastError     string `json:"last_error"`
+	NodeID        int64  `json:"node_id"`
+	// Revision increments on every config/lifecycle write; the edge
+	// supervisor rejects a stale revision so a delayed start cannot
+	// resurrect an old deployment.
+	Revision     int64      `json:"revision"`
+	ConfigSealed bool       `json:"config_sealed"`
+	AutoRestart  bool       `json:"auto_restart"`
+	MemoryMB     int64      `json:"memory_mb"`
+	PIDsLimit    int64      `json:"pids_limit"`
+	CPUShares    int64      `json:"cpu_shares"`
+	StartedAt    *time.Time `json:"started_at,omitempty"`
+	StoppedAt    *time.Time `json:"stopped_at,omitempty"`
+	LastRunID    int64      `json:"last_run_id"`
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
 }
 
 // ApplicationRun is one execution of an application's script. Target is
@@ -212,31 +229,88 @@ type ApplicationInstallation struct {
 // kvm / multipass) in which case Workload names the container/VM to exec
 // inside. Output/ErrorOutput carry the captured stdout/stderr.
 type ApplicationRun struct {
-	ID            int64     `json:"id"`
-	ApplicationID int64     `json:"application_id"`
-	TriggeredBy   *int64    `json:"triggered_by,omitempty"`
-	Target        string    `json:"target"`
-	NodeID        int64     `json:"node_id"`
-	NodeName      string    `json:"node_name"`
-	ExecMode      string    `json:"exec_mode"`
-	Workload      string    `json:"workload"`
-	Status        string    `json:"status"` // running | succeeded | failed | error
-	ExitCode      int       `json:"exit_code"`
-	Output        string    `json:"output"`
-	ErrorOutput   string    `json:"error_output"`
-	Error         string    `json:"error"`
-	TimeoutSec    int       `json:"timeout_sec"`
-	CreatedAt     time.Time `json:"created_at"`
-	EndedAt       time.Time `json:"ended_at,omitempty"`
+	ID              int64      `json:"id"`
+	ApplicationID   int64      `json:"application_id"`
+	InstallationID  int64      `json:"installation_id,omitempty"`
+	TriggeredBy     *int64     `json:"triggered_by,omitempty"`
+	Target          string     `json:"target"`
+	NodeID          int64      `json:"node_id"`
+	NodeName        string     `json:"node_name"`
+	ExecMode        string     `json:"exec_mode"`
+	Workload        string     `json:"workload"`
+	Status          string     `json:"status"` // queued | running | succeeded | failed | error | cancelled
+	ExitCode        int        `json:"exit_code"`
+	Output          string     `json:"output"`
+	ErrorOutput     string     `json:"error_output"`
+	Error           string     `json:"error"`
+	TimeoutSec      int        `json:"timeout_sec"`
+	Source          string     `json:"source,omitempty"`
+	IdempotencyKey  string     `json:"idempotency_key,omitempty"`
+	Priority        int        `json:"priority"`
+	Attempt         int        `json:"attempt"`
+	MaxAttempts     int        `json:"max_attempts"`
+	CancelRequested bool       `json:"cancel_requested"`
+	AvailableAt     *time.Time `json:"available_at,omitempty"`
+	StartedAt       *time.Time `json:"started_at,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	EndedAt         time.Time  `json:"ended_at,omitempty"`
+	// SealedEnv is the encrypted run environment (secrets included). It is
+	// never serialised to clients and is only opened by the run worker.
+	SealedEnv string `json:"-"`
 }
 
 // Application run lifecycle statuses.
 const (
+	AppRunStatusQueued    = "queued" // durable, waiting for a worker
 	AppRunStatusRunning   = "running"
 	AppRunStatusSucceeded = "succeeded"
 	AppRunStatusFailed    = "failed" // script ran, non-zero exit
 	AppRunStatusError     = "error"  // could not start (dial, staging, …)
+	AppRunStatusCancelled = "cancelled"
 )
+
+// AppRunSources attribute a run to its trigger.
+const (
+	AppRunSourceDashboard = "dashboard"
+	AppRunSourceAPI       = "api"
+	AppRunSourceSchedule  = "schedule"
+)
+
+// ApplicationSecret is one admin-managed catalog-level secret. Values are
+// encrypted with the panel master key and never returned by the API.
+type ApplicationSecret struct {
+	ID            int64     `json:"id"`
+	ApplicationID int64     `json:"application_id"`
+	Key           string    `json:"key"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+// ApplicationSchedule is a durable recurring or one-shot run definition.
+type ApplicationSchedule struct {
+	ID             int64      `json:"id"`
+	ApplicationID  int64      `json:"application_id"`
+	InstallationID int64      `json:"installation_id,omitempty"`
+	OwnerID        int64      `json:"owner_id"`
+	Name           string     `json:"name"`
+	Kind           string     `json:"kind"` // cron | once
+	CronExpr       string     `json:"cron_expr,omitempty"`
+	RunAt          *time.Time `json:"run_at,omitempty"`
+	Timezone       string     `json:"timezone,omitempty"`
+	Target         string     `json:"target"`
+	NodeID         int64      `json:"node_id"`
+	ExecMode       string     `json:"exec_mode"`
+	Workload       string     `json:"workload"`
+	Enabled        bool       `json:"enabled"`
+	OverlapPolicy  string     `json:"overlap_policy"`
+	MissedPolicy   string     `json:"missed_policy"`
+	LastRunAt      *time.Time `json:"last_run_at,omitempty"`
+	NextRunAt      *time.Time `json:"next_run_at,omitempty"`
+	LastRunID      int64      `json:"last_run_id"`
+	LastStatus     string     `json:"last_status,omitempty"`
+	LastError      string     `json:"last_error,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
 
 // Run target + exec-mode codes (wire values shared with the SPA).
 const (
