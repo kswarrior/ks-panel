@@ -842,6 +842,9 @@ type ExecRequest struct {
 	// TimeoutSec caps how long the edge will let the command run. 0 is left
 	// to the edge's own default.
 	TimeoutSec int `json:"timeout_sec,omitempty"`
+	// RunKey (optional) maps the live edge process to a durable panel run so
+	// /api/edge/exec-cancel can kill it.
+	RunKey string `json:"run_key,omitempty"`
 }
 
 // ExecFile is one script file staged by ExecRequest / HostExecRequest.
@@ -943,6 +946,7 @@ type HostExecRequest struct {
 	Env        map[string]string `json:"env,omitempty"`
 	Files      []ExecFile        `json:"files,omitempty"`
 	TimeoutSec int               `json:"timeout_sec,omitempty"`
+	RunKey     string            `json:"run_key,omitempty"`
 }
 
 // HostExecResponse carries the captured process I/O (same shape as
@@ -1754,4 +1758,245 @@ func (c *Client) EdgeReinstallBackground() (EdgeReinstallBackgroundResponse, err
 		return EdgeReinstallBackgroundResponse{}, err
 	}
 	return out, nil
+}
+
+// ---------------------------------------------------------------------------
+// Run cancellation / edge status (durable application queue).
+// ---------------------------------------------------------------------------
+
+// CancelRunRequest is POST'd to /api/edge/exec-cancel or exec-status.
+type CancelRunRequest struct {
+	Token  string `json:"token"`
+	RunKey string `json:"run_key"`
+}
+
+// CancelRunResponse reports whether the edge still has the process.
+type CancelRunResponse struct {
+	OK      bool   `json:"ok"`
+	Active  bool   `json:"active"`
+	Message string `json:"message,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+func (c *Client) cancelRun(ctx context.Context, path string, req CancelRunRequest) (CancelRunResponse, error) {
+	req.Token = c.token
+	if handled, body, status, err := c.tryTunnel("POST", path, req); handled {
+		if err != nil {
+			return CancelRunResponse{}, err
+		}
+		var out CancelRunResponse
+		if err := unmarshalTunnelResponse(body, status, &out); err != nil {
+			return CancelRunResponse{}, err
+		}
+		if status >= 300 {
+			if out.Error != "" {
+				return out, fmt.Errorf("edge rejected: %s", out.Error)
+			}
+			return out, fmt.Errorf("edge returned HTTP %d", status)
+		}
+		return out, nil
+	}
+	body, err := json.Marshal(req)
+	if err != nil {
+		return CancelRunResponse{}, fmt.Errorf("encode request: %w", err)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
+	if err != nil {
+		return CancelRunResponse{}, fmt.Errorf("build request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(httpReq)
+	if err != nil {
+		return CancelRunResponse{}, fmt.Errorf("dial edge: %w", err)
+	}
+	defer resp.Body.Close()
+	var out CancelRunResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return CancelRunResponse{}, fmt.Errorf("edge returned HTTP %d", resp.StatusCode)
+	}
+	if resp.StatusCode >= 300 {
+		if out.Error != "" {
+			return out, fmt.Errorf("edge rejected: %s", out.Error)
+		}
+		return out, fmt.Errorf("edge returned HTTP %d", resp.StatusCode)
+	}
+	return out, nil
+}
+
+// CancelExec asks the edge to kill the process registered under runKey.
+func (c *Client) CancelExec(ctx context.Context, runKey string) (CancelRunResponse, error) {
+	return c.cancelRun(ctx, "/api/edge/exec-cancel", CancelRunRequest{RunKey: runKey})
+}
+
+// ExecStatus reports whether the edge still has runKey active.
+func (c *Client) ExecStatus(ctx context.Context, runKey string) (CancelRunResponse, error) {
+	return c.cancelRun(ctx, "/api/edge/exec-status", CancelRunRequest{RunKey: runKey})
+}
+
+// ---------------------------------------------------------------------------
+// Persistent installation supervisor (/api/edge/apps/*).
+// ---------------------------------------------------------------------------
+
+// AppServiceLimits mirrors the edge supervisor's ulimit bounds.
+type AppServiceLimits struct {
+	MemoryMB int64 `json:"memory_mb,omitempty"`
+	PIDs     int64 `json:"pids,omitempty"`
+}
+
+// AppServiceStartRequest starts a supervised installation process.
+type AppServiceStartRequest struct {
+	Token          string            `json:"token"`
+	InstallationID int64             `json:"installation_id"`
+	Revision       int64             `json:"revision"`
+	Name           string            `json:"name"`
+	Command        string            `json:"command"`
+	Env            map[string]string `json:"env,omitempty"`
+	Files          []ExecFile        `json:"files,omitempty"`
+	AutoRestart    bool              `json:"auto_restart"`
+	Limits         AppServiceLimits  `json:"limits,omitempty"`
+}
+
+// AppServiceStatus is the edge's reported process state.
+type AppServiceStatus struct {
+	OK             bool   `json:"ok"`
+	ID             int64  `json:"installation_id"`
+	Status         string `json:"status"`
+	PID            int    `json:"pid"`
+	Revision       int64  `json:"revision"`
+	StartedAt      string `json:"started_at,omitempty"`
+	StoppedAt      string `json:"stopped_at,omitempty"`
+	UptimeSec      int64  `json:"uptime_sec"`
+	LastExitCode   int    `json:"last_exit_code"`
+	LastError      string `json:"last_error,omitempty"`
+	AutoRestart    bool   `json:"auto_restart"`
+	RestartCount   int    `json:"restart_count"`
+	LogBytesStdout int64  `json:"log_bytes_stdout"`
+	LogBytesStderr int64  `json:"log_bytes_stderr"`
+	AlreadyRunning bool   `json:"already_running,omitempty"`
+	Error          string `json:"error,omitempty"`
+}
+
+// AppServiceIDRequest names one installation for stop/status/delete.
+type AppServiceIDRequest struct {
+	Token          string `json:"token"`
+	InstallationID int64  `json:"installation_id"`
+	GraceSec       int    `json:"grace_sec,omitempty"`
+}
+
+// AppServiceLogsRequest reads a bounded log tail.
+type AppServiceLogsRequest struct {
+	Token          string `json:"token"`
+	InstallationID int64  `json:"installation_id"`
+	Stream         string `json:"stream,omitempty"`
+	TailBytes      int    `json:"tail_bytes,omitempty"`
+}
+
+// AppServiceLogsResponse carries one log chunk.
+type AppServiceLogsResponse struct {
+	OK        bool   `json:"ok"`
+	Stream    string `json:"stream"`
+	Data      string `json:"data"`
+	Size      int64  `json:"size"`
+	Truncated bool   `json:"truncated"`
+	Error     string `json:"error,omitempty"`
+}
+
+func (c *Client) appServiceDo(ctx context.Context, path string, reqBody any, out any) error {
+	if handled, body, status, err := c.tryTunnel("POST", path, reqBody); handled {
+		if err != nil {
+			return err
+		}
+		if err := unmarshalTunnelResponse(body, status, out); err != nil {
+			return err
+		}
+		if status >= 300 {
+			return fmt.Errorf("edge returned HTTP %d", status)
+		}
+		return nil
+	}
+	body, err := json.Marshal(reqBody)
+	if err != nil {
+		return fmt.Errorf("encode request: %w", err)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := c.http.Do(httpReq)
+	if err != nil {
+		return fmt.Errorf("dial edge: %w", err)
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		return fmt.Errorf("edge returned HTTP %d", resp.StatusCode)
+	}
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("edge returned HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// AppServiceStart launches (or replaces) the supervised installation.
+func (c *Client) AppServiceStart(ctx context.Context, req AppServiceStartRequest) (AppServiceStatus, error) {
+	req.Token = c.token
+	var out AppServiceStatus
+	if err := c.appServiceDo(ctx, "/api/edge/apps/start", req, &out); err != nil {
+		if out.Error != "" {
+			return out, fmt.Errorf("%s", out.Error)
+		}
+		return out, err
+	}
+	if out.Error != "" {
+		return out, fmt.Errorf("%s", out.Error)
+	}
+	return out, nil
+}
+
+// AppServiceStop stops the supervised installation.
+func (c *Client) AppServiceStop(ctx context.Context, id int64, graceSec int) (AppServiceStatus, error) {
+	var out AppServiceStatus
+	err := c.appServiceDo(ctx, "/api/edge/apps/stop", AppServiceIDRequest{Token: c.token, InstallationID: id, GraceSec: graceSec}, &out)
+	if err != nil {
+		if out.Error != "" {
+			return out, fmt.Errorf("%s", out.Error)
+		}
+	}
+	return out, err
+}
+
+// AppServiceStatus fetches the edge's authoritative process state.
+func (c *Client) AppServiceStatus(ctx context.Context, id int64) (AppServiceStatus, error) {
+	var out AppServiceStatus
+	err := c.appServiceDo(ctx, "/api/edge/apps/status", AppServiceIDRequest{Token: c.token, InstallationID: id}, &out)
+	if err != nil {
+		if out.Error != "" {
+			return out, fmt.Errorf("%s", out.Error)
+		}
+	}
+	return out, err
+}
+
+// AppServiceLogs reads a bounded log tail.
+func (c *Client) AppServiceLogs(ctx context.Context, id int64, stream string, tail int) (AppServiceLogsResponse, error) {
+	var out AppServiceLogsResponse
+	err := c.appServiceDo(ctx, "/api/edge/apps/logs", AppServiceLogsRequest{Token: c.token, InstallationID: id, Stream: stream, TailBytes: tail}, &out)
+	if err != nil {
+		if out.Error != "" {
+			return out, fmt.Errorf("%s", out.Error)
+		}
+	}
+	return out, err
+}
+
+// AppServiceDelete removes the installation's persistent edge state.
+func (c *Client) AppServiceDelete(ctx context.Context, id int64) error {
+	var out AppServiceStatus
+	err := c.appServiceDo(ctx, "/api/edge/apps/delete", AppServiceIDRequest{Token: c.token, InstallationID: id}, &out)
+	if err != nil {
+		if out.Error != "" {
+			return fmt.Errorf("%s", out.Error)
+		}
+	}
+	return err
 }
