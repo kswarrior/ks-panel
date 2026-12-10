@@ -57,6 +57,7 @@ export interface Application {
   source_url?: string;
   permission_rows: ApplicationPermission[]; // canonical grant rows
   pending: number;                           // count of un-granted caps
+  archived?: boolean;                        // soft-deleted catalog entry
   created_at: string;
   updated_at: string;
 }
@@ -96,12 +97,15 @@ export type ApplicationRunExecMode = 'host' | 'docker' | 'lxd' | 'kvm' | 'multip
 
 // Body of POST /api/applications/{id}/run.
 export interface ApplicationRunRequest {
+  installation_id?: number;
   target: ApplicationRunTarget;
   node_id?: number;
   exec_mode: ApplicationRunExecMode;
   workload?: string;
   timeout_sec?: number;
   env?: Record<string, string>;
+  idempotency_key?: string;
+  priority?: number;
 }
 
 // One recorded execution (mirrors models.ApplicationRun).
@@ -114,12 +118,21 @@ export interface ApplicationRun {
   node_name?: string;
   exec_mode: ApplicationRunExecMode;
   workload?: string;
-  status: 'running' | 'succeeded' | 'failed' | 'error';
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'error' | 'cancelled';
   exit_code: number;
   output: string;
   error_output: string;
   error: string;
   timeout_sec: number;
+  installation_id?: number;
+  source?: 'dashboard' | 'api' | 'schedule';
+  idempotency_key?: string;
+  priority?: number;
+  attempt?: number;
+  max_attempts?: number;
+  cancel_requested?: boolean;
+  available_at?: string;
+  started_at?: string;
   created_at: string;
   ended_at?: string;
 }
@@ -130,12 +143,73 @@ export interface ApplicationInstallation {
   application_id: number;
   owner_id: number;
   name: string;
-  config_values: Record<string, string>; // secrets encrypted at rest
-  status: 'running' | 'stopped' | 'error';
+  status: 'pending' | 'installing' | 'stopped' | 'starting' | 'running' | 'stopping' | 'updating' | 'failed' | 'error' | 'uninstalling' | 'deleted';
   last_error: string;
   node_id: number;
+  revision: number;
+  config_sealed?: boolean;
+  auto_restart: boolean;
+  memory_mb: number;
+  pids_limit: number;
+  cpu_shares: number;
+  started_at?: string;
+  stopped_at?: string;
+  last_run_id?: number;
   created_at: string;
   updated_at: string;
+}
+
+// One catalog-level encrypted secret (metadata only; values never returned).
+export interface ApplicationSecret {
+  id: number;
+  application_id: number;
+  key: string;
+  updated_at: string;
+}
+
+export type ApplicationScheduleKind = 'cron' | 'once';
+
+// Durable recurring/one-shot run definition evaluated by the panel scheduler.
+export interface ApplicationSchedule {
+  id: number;
+  application_id: number;
+  installation_id?: number;
+  owner_id: number;
+  name: string;
+  kind: ApplicationScheduleKind;
+  cron_expr?: string;
+  run_at?: string;
+  timezone?: string;
+  target: ApplicationRunTarget;
+  node_id: number;
+  exec_mode: ApplicationRunExecMode;
+  workload?: string;
+  enabled: boolean;
+  overlap_policy: 'skip' | 'queue' | 'allow';
+  missed_policy: 'skip' | 'run_once';
+  last_run_at?: string;
+  next_run_at?: string;
+  last_run_id?: number;
+  last_status?: string;
+  last_error?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ApplicationScheduleInput {
+  installation_id?: number;
+  name: string;
+  kind: ApplicationScheduleKind;
+  cron_expr?: string;
+  run_at?: string;
+  timezone?: string;
+  target: ApplicationRunTarget;
+  node_id?: number;
+  exec_mode: ApplicationRunExecMode;
+  workload?: string;
+  enabled?: boolean;
+  overlap_policy?: 'skip' | 'queue' | 'allow';
+  missed_policy?: 'skip' | 'run_once';
 }
 
 // The well-known capability codes an application is allowed to request.
