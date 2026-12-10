@@ -7,7 +7,11 @@ package appsched
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"log"
+	"strconv"
 	"time"
 
 	"github.com/example/kspanel/internal/appexec"
@@ -15,6 +19,7 @@ import (
 	"github.com/example/kspanel/internal/cron"
 	"github.com/example/kspanel/internal/models"
 	"github.com/example/kspanel/internal/repository"
+	"github.com/example/kspanel/internal/secretbox"
 )
 
 const tickInterval = 20 * time.Second
@@ -103,23 +108,53 @@ func fire(ctx context.Context, schedRepo *repository.ApplicationScheduleReposito
 		_ = schedRepo.SetScheduleEnabled(s.ID, false)
 		return errArchived
 	}
-	var overrides map[string]string
+	overrides := map[string]string{}
+	var inst *models.ApplicationInstallation
 	if s.InstallationID > 0 {
-		inst, ierr := instRepo.GetInstallation(s.InstallationID)
-		if ierr != nil {
-			return ierr
-		}
-		overrides, err = appexec.OpenEnv(inst.ConfigValues)
+		inst, err = instRepo.GetInstallation(s.InstallationID)
 		if err != nil {
 			return err
 		}
+		if inst.ConfigSealed {
+			cfg, oerr := appexec.OpenEnv(inst.ConfigValues)
+			if oerr != nil {
+				return oerr
+			}
+			for k, v := range cfg {
+				overrides[k] = v
+			}
+		} else if inst.ConfigValues != "" {
+			legacy := map[string]string{}
+			if uerr := json.Unmarshal([]byte(inst.ConfigValues), &legacy); uerr != nil {
+				return fmt.Errorf("installation config is corrupt")
+			}
+			for k, v := range legacy {
+				overrides[k] = v
+			}
+		}
+	}
+	// Catalog-level secrets are part of every scheduled environment.
+	secrets, serr := repository.NewApplicationSecretRepository(appRepo.DB()).GetApplicationSecrets(s.ApplicationID)
+	if serr != nil {
+		return serr
+	}
+	for k, sealedSecret := range secrets {
+		raw, derr := base64.StdEncoding.DecodeString(sealedSecret)
+		if derr != nil {
+			return fmt.Errorf("secret %q is corrupt", k)
+		}
+		clear, derr := secretbox.Open(raw)
+		if derr != nil {
+			return fmt.Errorf("secret %q could not be decrypted", k)
+		}
+		overrides[k] = string(clear)
 	}
 	_, cmd, env, err := appexec.BuildRunPayload(app, overrides)
 	if err != nil {
 		return err
 	}
 	if len(cmd) > appspec.MaxCommandBytes {
-		return errArchived
+		return fmt.Errorf("command exceeds 64 KiB")
 	}
 	sealed, err := appexec.SealEnv(env)
 	if err != nil {
@@ -134,10 +169,8 @@ func fire(ctx context.Context, schedRepo *repository.ApplicationScheduleReposito
 	if mode == "" {
 		mode = models.AppExecModeHost
 	}
-	if s.InstallationID > 0 && nodeID == 0 {
-		if inst, ierr := instRepo.GetInstallation(s.InstallationID); ierr == nil {
-			nodeID = inst.NodeID
-		}
+	if inst != nil && nodeID == 0 {
+		nodeID = inst.NodeID
 	}
 	owner := s.OwnerID
 	run := &models.ApplicationRun{
@@ -155,7 +188,7 @@ func fire(ctx context.Context, schedRepo *repository.ApplicationScheduleReposito
 		Run:            run,
 		SealedEnv:      sealed,
 		MaxAttempts:    1,
-		IdempotencyKey: "schedule:" + itoa(s.ID) + ":" + now.UTC().Format("20060102150405"),
+		IdempotencyKey: "schedule:" + strconv.FormatInt(s.ID, 10) + ":" + now.UTC().Format("20060102150405"),
 	})
 	if err != nil {
 		return err
@@ -222,26 +255,4 @@ func reconcile() {
 		}
 		_ = schedRepo.UpdateScheduleRun(s.ID, run.ID, run.Status, run.Error, s.LastRunAt, s.NextRunAt)
 	}
-}
-
-func itoa(v int64) string {
-	if v == 0 {
-		return "0"
-	}
-	var buf [20]byte
-	i := len(buf)
-	neg := v < 0
-	if neg {
-		v = -v
-	}
-	for v > 0 {
-		i--
-		buf[i] = byte('0' + v%10)
-		v /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }

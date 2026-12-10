@@ -196,5 +196,3 @@ func (w *Worker) finish(repo *repository.ApplicationRepository, run models.Appli
 	// loop when it observes the completed run; interactive activity is
 	// recorded by the HTTP handler.
 }
-
-func finishRunDB(repo *repository.ApplicationRepository) *sql.DB { return repo.DB() }
