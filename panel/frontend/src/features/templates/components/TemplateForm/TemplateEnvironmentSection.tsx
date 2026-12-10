@@ -134,7 +134,8 @@ export const TemplateEnvironmentSection: React.FC<EnvironmentSectionProps> = ({
       {/* Section B: Infra & Environment */}
       <div className={sectionCls}>
         <h4 className="text-sm font-semibold uppercase tracking-wide text-gray-400 mb-1">Section B · Infra & Environment</h4>
-        <div className={canEditImages ? 'flex items-center justify-between gap-3 flex-wrap' : 'hidden'}>
+        {canEditImages && (
+        <div className="flex items-center justify-between gap-3 flex-wrap">
           <div>
             <span className="block text-sm font-medium text-gray-300 ks-label">Multi-image</span>
             <p className="text-[11px] text-gray-500">
@@ -154,6 +155,7 @@ export const TemplateEnvironmentSection: React.FC<EnvironmentSectionProps> = ({
             <span className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full transition ${multiImage ? 'translate-x-4' : ''}`} />
           </button>
         </div>
+        )}
 
         {!multiImage && (
         <div>
