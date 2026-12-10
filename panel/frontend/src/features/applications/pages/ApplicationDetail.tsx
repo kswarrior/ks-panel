@@ -1,7 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { deleteApplication, getApplication, listApplicationRuns } from '@/features/applications/api/applications';
+import {
+  deleteApplication,
+  getApplication,
+  listApplicationRuns,
+  listApplicationInstallations,
+  createApplicationInstallation,
+  startApplicationInstallation,
+  stopApplicationInstallation,
+  deleteApplicationInstallation,
+  getApplicationInstallationStatus,
+  getApplicationInstallationLogs,
+  type ApplicationInstallation,
+} from '@/features/applications/api/applications';
 import { appCapabilityMeta, type Application, type ApplicationRun } from '@/features/applications/types/application';
+import { listNodes } from '@/shared/api/admin';
+import type { Node } from '@/shared/types/node';
 import GlassCard from '@/shared/components/ui/Card';
 import ErrorState from '@/shared/components/ui/ErrorState';
 import CardMenu from '@/shared/components/ui/CardMenu/CardMenu';
@@ -55,6 +69,8 @@ const ApplicationDetail: React.FC = () => {
   const confirm = useConfirm();
   const [app, setApp] = useState<Application | null>(null);
   const [runs, setRuns] = useState<ApplicationRun[]>([]);
+  const [installations, setInstallations] = useState<ApplicationInstallation[]>([]);
+  const [nodes, setNodes] = useState<Node[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -74,13 +90,17 @@ const ApplicationDetail: React.FC = () => {
       setLoading(true);
       setError('');
       try {
-        const [a, r] = await Promise.all([
+        const [a, r, inst, nodeList] = await Promise.all([
           getApplication(numericId),
           listApplicationRuns(numericId, 10).catch(() => [] as ApplicationRun[]),
+          listApplicationInstallations(numericId).catch(() => [] as ApplicationInstallation[]),
+          listNodes().catch(() => [] as Node[]),
         ]);
         if (cancelled) return;
         setApp(a);
         setRuns(r);
+        setInstallations(inst);
+        setNodes(nodeList);
       } catch (e: any) {
         if (!cancelled) setError(getErrorMessage(e, 'Failed to load application'));
       } finally {
@@ -104,6 +124,111 @@ const ApplicationDetail: React.FC = () => {
       alert(getErrorMessage(e, 'Delete failed'));
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const [instOpen, setInstOpen] = useState(false);
+  const [instName, setInstName] = useState('');
+  const [instNode, setInstNode] = useState(0);
+  const [instConfig, setInstConfig] = useState<Record<string, string>>({});
+  const [instAutoRestart, setInstAutoRestart] = useState(true);
+  const [instMemory, setInstMemory] = useState(0);
+  const [instPids, setInstPids] = useState(0);
+  const [instBusy, setInstBusy] = useState(false);
+  const [instErr, setInstErr] = useState('');
+  const [logsFor, setLogsFor] = useState<ApplicationInstallation | null>(null);
+  const [logsData, setLogsData] = useState('');
+  const [logsStream, setLogsStream] = useState<'stdout' | 'stderr'>('stdout');
+
+  const openInstall = () => {
+    setInstName(`${app?.name || 'Application'} install`);
+    setInstNode(nodes[0]?.id || 0);
+    setInstConfig({});
+    setInstAutoRestart(true);
+    setInstMemory(0);
+    setInstPids(0);
+    setInstErr('');
+    setInstOpen(true);
+  };
+
+  const createInstall = async () => {
+    if (!app) return;
+    if (!instName.trim() || !instNode) { setInstErr('Name and node are required'); return; }
+    setInstBusy(true);
+    setInstErr('');
+    try {
+      await createApplicationInstallation(app.id, {
+        name: instName.trim(),
+        node_id: instNode,
+        config: instConfig,
+        auto_restart: instAutoRestart,
+        memory_mb: instMemory,
+        pids_limit: instPids,
+      });
+      setInstOpen(false);
+      setInstallations(await listApplicationInstallations(app.id));
+    } catch (e: any) {
+      setInstErr(getErrorMessage(e, 'Create failed'));
+    } finally {
+      setInstBusy(false);
+    }
+  };
+
+  const refreshInstall = async (id: number) => {
+    try {
+      const next = await getApplicationInstallationStatus(id);
+      setInstallations((prev) => prev.map((i) => (i.id === id ? next : i)));
+    } catch (e: any) {
+      alert(getErrorMessage(e, 'Status refresh failed'));
+    }
+  };
+
+  const startInstall = async (id: number) => {
+    setInstBusy(true);
+    try {
+      const next = await startApplicationInstallation(id);
+      setInstallations((prev) => prev.map((i) => (i.id === id ? next : i)));
+    } catch (e: any) {
+      alert(getErrorMessage(e, 'Start failed'));
+    } finally {
+      setInstBusy(false);
+    }
+  };
+
+  const stopInstall = async (id: number) => {
+    setInstBusy(true);
+    try {
+      const next = await stopApplicationInstallation(id);
+      setInstallations((prev) => prev.map((i) => (i.id === id ? next : i)));
+    } catch (e: any) {
+      alert(getErrorMessage(e, 'Stop failed'));
+    } finally {
+      setInstBusy(false);
+    }
+  };
+
+  const removeInstall = async (inst: ApplicationInstallation) => {
+    if (!(await confirm({ title: 'Delete installation', message: `Stop and delete installation "${inst.name}"?`, tone: 'danger', confirmLabel: 'Delete' }))) return;
+    setInstBusy(true);
+    try {
+      await deleteApplicationInstallation(inst.id);
+      setInstallations((prev) => prev.filter((i) => i.id !== inst.id));
+    } catch (e: any) {
+      alert(getErrorMessage(e, 'Delete failed'));
+    } finally {
+      setInstBusy(false);
+    }
+  };
+
+  const openLogs = async (inst: ApplicationInstallation, stream: 'stdout' | 'stderr') => {
+    setLogsFor(inst);
+    setLogsStream(stream);
+    setLogsData('Loading…');
+    try {
+      const res = await getApplicationInstallationLogs(inst.id, stream);
+      setLogsData(res.data || '(no output)');
+    } catch (e: any) {
+      setLogsData(getErrorMessage(e, 'Failed to load logs'));
     }
   };
 
@@ -233,6 +358,40 @@ const ApplicationDetail: React.FC = () => {
       </div>
 
       <GlassCard className="p-4">
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <h4 className="text-xs uppercase tracking-wide text-gray-500">Installations · {installations.length}</h4>
+          <button onClick={openInstall} className="text-xs px-2.5 py-1 rounded-md bg-white text-black hover:bg-gray-200">+ Install on node</button>
+        </div>
+        {installations.length === 0 ? (
+          <p className="text-sm text-gray-500">No persistent installations yet. An installation runs the application as a supervised service on an edge node.</p>
+        ) : (
+          <div className="divide-y divide-white/5">
+            {installations.map((i) => {
+              const busy = instBusy || i.status === 'starting' || i.status === 'stopping';
+              return (
+                <div key={i.id} className="py-2 flex flex-wrap items-center gap-2 text-sm">
+                  <span className="font-medium text-white">{i.name}</span>
+                  <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded-md border bg-white/5 border-white/10 text-gray-300">{i.status}</span>
+                  <span className="text-xs text-gray-500">node {i.node_id} · rev {i.revision}{i.auto_restart ? ' · auto-restart' : ''}</span>
+                  {i.last_error && <span className="text-xs text-red-300 truncate max-w-[220px]" title={i.last_error}>{i.last_error}</span>}
+                  <span className="ml-auto flex items-center gap-1.5">
+                    {i.status === 'running' ? (
+                      <button disabled={busy} onClick={() => void stopInstall(i.id)} className="text-xs px-2 py-1 rounded border border-amber-700/40 bg-amber-900/20 text-amber-200 disabled:opacity-50">Stop</button>
+                    ) : (
+                      <button disabled={busy} onClick={() => void startInstall(i.id)} className="text-xs px-2 py-1 rounded border border-emerald-700/40 bg-emerald-900/20 text-emerald-200 disabled:opacity-50">Start</button>
+                    )}
+                    <button disabled={busy} onClick={() => void refreshInstall(i.id)} className="text-xs px-2 py-1 rounded border border-white/10 bg-white/5 text-gray-300 disabled:opacity-50">Status</button>
+                    <button onClick={() => void openLogs(i, 'stdout')} className="text-xs px-2 py-1 rounded border border-white/10 bg-white/5 text-gray-300">Logs</button>
+                    <button disabled={busy} onClick={() => void removeInstall(i)} className="text-xs px-2 py-1 rounded border border-red-900/40 bg-red-900/20 text-red-200 disabled:opacity-50">Delete</button>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </GlassCard>
+
+      <GlassCard className="p-4">
         <h4 className="text-xs uppercase tracking-wide text-gray-500 mb-2">Recent runs · {runs.length}</h4>
         {runs.length === 0 ? (
           <p className="text-sm text-gray-500">No runs recorded yet.</p>
@@ -250,6 +409,72 @@ const ApplicationDetail: React.FC = () => {
           </div>
         )}
       </GlassCard>
+
+      {instOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => !instBusy && setInstOpen(false)}>
+          <GlassCard className="w-full max-w-lg p-5 max-h-[90vh] overflow-y-auto">
+            <div onClick={(e) => e.stopPropagation()}>
+              <h3 className="text-base font-semibold text-white mb-4">Install {app.name}</h3>
+              <div className="space-y-3">
+                <label className="text-xs text-gray-400 block">Name
+                  <input className="mt-1 w-full rounded-lg bg-black/40 border border-white/10 px-3 py-2 text-sm text-white" value={instName} onChange={(e) => setInstName(e.target.value)} />
+                </label>
+                <label className="text-xs text-gray-400 block">Edge node
+                  <select className="mt-1 w-full rounded-lg bg-black/40 border border-white/10 px-3 py-2 text-sm text-white" value={instNode} onChange={(e) => setInstNode(Number(e.target.value))}>
+                    <option value={0}>— select —</option>
+                    {nodes.map((n) => <option key={n.id} value={n.id}>{n.name} ({n.address})</option>)}
+                  </select>
+                </label>
+                {(app.config_schema || []).map((f) => (
+                  <label key={f.key} className="text-xs text-gray-400 block">
+                    {f.label || f.key}{f.required ? ' *' : ''}
+                    {f.type === 'textarea' ? (
+                      <textarea className="mt-1 w-full rounded-lg bg-black/40 border border-white/10 px-3 py-2 text-sm text-white" rows={3} value={instConfig[f.key] ?? ''} onChange={(e) => setInstConfig((p) => ({ ...p, [f.key]: e.target.value }))} placeholder={f.placeholder} />
+                    ) : (
+                      <input type={f.type === 'secret' ? 'password' : f.type === 'number' ? 'number' : 'text'} className="mt-1 w-full rounded-lg bg-black/40 border border-white/10 px-3 py-2 text-sm text-white" value={instConfig[f.key] ?? ''} onChange={(e) => setInstConfig((p) => ({ ...p, [f.key]: e.target.value }))} placeholder={f.placeholder} />
+                    )}
+                    {f.description && <span className="block mt-0.5 text-[11px] text-gray-500">{f.description}</span>}
+                  </label>
+                ))}
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs text-gray-400 block">Memory limit (MB, 0 = none)
+                    <input type="number" min={0} className="mt-1 w-full rounded-lg bg-black/40 border border-white/10 px-3 py-2 text-sm text-white" value={instMemory} onChange={(e) => setInstMemory(Number(e.target.value) || 0)} />
+                  </label>
+                  <label className="text-xs text-gray-400 block">PID limit (0 = none)
+                    <input type="number" min={0} className="mt-1 w-full rounded-lg bg-black/40 border border-white/10 px-3 py-2 text-sm text-white" value={instPids} onChange={(e) => setInstPids(Number(e.target.value) || 0)} />
+                  </label>
+                </div>
+                <label className="text-xs text-gray-400 flex items-center gap-2">
+                  <input type="checkbox" checked={instAutoRestart} onChange={(e) => setInstAutoRestart(e.target.checked)} /> Restart automatically on failure
+                </label>
+              </div>
+              {instErr && <p className="mt-3 text-xs text-red-300">{instErr}</p>}
+              <div className="mt-5 flex justify-end gap-2">
+                <button type="button" onClick={() => setInstOpen(false)} disabled={instBusy} className="px-3 py-2 text-sm rounded-lg border border-white/10 text-gray-300 hover:bg-white/5">Cancel</button>
+                <button type="button" onClick={() => void createInstall()} disabled={instBusy} className="px-3 py-2 text-sm rounded-lg bg-white text-black hover:bg-gray-200 disabled:opacity-50">{instBusy ? 'Creating…' : 'Create installation'}</button>
+              </div>
+            </div>
+          </GlassCard>
+        </div>
+      )}
+
+      {logsFor && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => setLogsFor(null)}>
+          <GlassCard className="w-full max-w-3xl p-5">
+            <div onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h3 className="text-base font-semibold text-white">Logs · {logsFor.name}</h3>
+                <div className="flex gap-1.5">
+                  <button onClick={() => void openLogs(logsFor, 'stdout')} className={`text-xs px-2 py-1 rounded border ${logsStream === 'stdout' ? 'border-white/30 bg-white/10 text-white' : 'border-white/10 text-gray-400'}`}>stdout</button>
+                  <button onClick={() => void openLogs(logsFor, 'stderr')} className={`text-xs px-2 py-1 rounded border ${logsStream === 'stderr' ? 'border-white/30 bg-white/10 text-white' : 'border-white/10 text-gray-400'}`}>stderr</button>
+                  <button onClick={() => setLogsFor(null)} className="text-xs px-2 py-1 rounded border border-white/10 text-gray-300">Close</button>
+                </div>
+              </div>
+              <pre className="max-h-[60vh] overflow-auto rounded-lg bg-black/60 border border-white/10 p-3 text-xs text-gray-200 whitespace-pre-wrap">{logsData}</pre>
+            </div>
+          </GlassCard>
+        </div>
+      )}
 
       <div className="flex gap-2">
         <button onClick={() => navigate(`/applications/${app.id}/configure`)} className="px-4 py-2 text-sm rounded-lg bg-white text-black hover:bg-gray-200">Configure</button>
