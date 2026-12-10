@@ -917,6 +917,96 @@ func RunMigrations(d Dialect, db *sql.DB) error {
 				return err
 			}
 			continue
+		case name == "097_applications_platform.sql":
+			// Production application platform (soft delete, durable run
+			// queue, installation lifecycle, secrets, schedules). Every
+			// ALTER and CREATE INDEX is runtime-guarded because migrations
+			// replay on each launch and MySQL cannot re-add either.
+			if err := guardedAddColumns(d, db, name, "applications", []columnSpec{
+				{"deleted_at", d.datetimeType()},
+				{"deleted_by", "INTEGER"},
+			}); err != nil {
+				return err
+			}
+			if err := guardedAddColumns(d, db, name, "application_runs", []columnSpec{
+				{"installation_id", "INTEGER NOT NULL DEFAULT 0"},
+				{"idempotency_key", "VARCHAR(128)"},
+				{"source", "VARCHAR(32) NOT NULL DEFAULT 'dashboard'"},
+				{"priority", "INTEGER NOT NULL DEFAULT 0"},
+				{"attempt", "INTEGER NOT NULL DEFAULT 0"},
+				{"max_attempts", "INTEGER NOT NULL DEFAULT 1"},
+				{"available_at", d.datetimeType()},
+				{"started_at", d.datetimeType()},
+				{"lease_until", d.datetimeType()},
+				{"worker_id", "VARCHAR(128) NOT NULL DEFAULT ''"},
+				{"cancel_requested", "INTEGER NOT NULL DEFAULT 0"},
+				{"sealed_env", "TEXT NOT NULL DEFAULT ''"},
+			}); err != nil {
+				return err
+			}
+			if err := guardedAddColumns(d, db, name, "application_installations", []columnSpec{
+				{"revision", "INTEGER NOT NULL DEFAULT 1"},
+				{"config_sealed", "INTEGER NOT NULL DEFAULT 0"},
+				{"auto_restart", "INTEGER NOT NULL DEFAULT 1"},
+				{"memory_mb", "INTEGER NOT NULL DEFAULT 0"},
+				{"pids_limit", "INTEGER NOT NULL DEFAULT 0"},
+				{"cpu_shares", "INTEGER NOT NULL DEFAULT 0"},
+				{"started_at", d.datetimeType()},
+				{"stopped_at", d.datetimeType()},
+				{"last_run_id", "INTEGER NOT NULL DEFAULT 0"},
+			}); err != nil {
+				return err
+			}
+			body, rerr := readMigrationsFile(fsys, name)
+			if rerr != nil {
+				return rerr
+			}
+			for _, col := range []struct{ table, column string }{
+				{"applications", "deleted_at"}, {"applications", "deleted_by"},
+				{"application_runs", "installation_id"}, {"application_runs", "idempotency_key"},
+				{"application_runs", "source"}, {"application_runs", "priority"},
+				{"application_runs", "attempt"}, {"application_runs", "max_attempts"},
+				{"application_runs", "available_at"}, {"application_runs", "started_at"},
+				{"application_runs", "lease_until"}, {"application_runs", "worker_id"},
+				{"application_runs", "cancel_requested"}, {"application_runs", "sealed_env"},
+				{"application_installations", "revision"}, {"application_installations", "config_sealed"},
+				{"application_installations", "auto_restart"}, {"application_installations", "memory_mb"},
+				{"application_installations", "pids_limit"}, {"application_installations", "cpu_shares"},
+				{"application_installations", "started_at"}, {"application_installations", "stopped_at"},
+				{"application_installations", "last_run_id"},
+			} {
+				body = stripAlterColumnLines(body, col.table, col.column)
+			}
+			for _, idx := range []string{
+				"application_runs_queue_idx", "application_runs_install_idx",
+				"application_runs_idem_idx", "application_schedules_due_idx",
+				"application_schedules_app_idx", "application_secrets_app_key_idx",
+			} {
+				body = stripCreateIndexLines(body, idx)
+				body = stripCreateUniqueIndexLines(body, idx)
+			}
+			if err := execMigrationBody(d, db, name, body); err != nil {
+				return err
+			}
+			if err := guardedCreateIndex(d, db, name, "application_runs", "application_runs_queue_idx", "status, available_at, priority"); err != nil {
+				return err
+			}
+			if err := guardedCreateIndex(d, db, name, "application_runs", "application_runs_install_idx", "installation_id, created_at"); err != nil {
+				return err
+			}
+			if err := guardedCreateUniqueIndex(d, db, name, "application_runs", "application_runs_idem_idx", "application_id, idempotency_key"); err != nil {
+				return err
+			}
+			if err := guardedCreateIndex(d, db, name, "application_schedules", "application_schedules_due_idx", "enabled, next_run_at"); err != nil {
+				return err
+			}
+			if err := guardedCreateIndex(d, db, name, "application_schedules", "application_schedules_app_idx", "application_id"); err != nil {
+				return err
+			}
+			if err := guardedCreateUniqueIndex(d, db, name, "application_secrets", "application_secrets_app_key_idx", "application_id, secret_key"); err != nil {
+				return err
+			}
+			continue
 		case name == "096_drop_mod_engine_versions.sql":
 			// The single unified mod manifest has no engine-generation
 			// column. Drop the legacy columns guarded so a fresh DB (where
@@ -2039,6 +2129,38 @@ func stripCreateIndexLines(content []byte, indexName string) []byte {
 	return []byte(strings.Join(out, "\n"))
 }
 
+// stripCreateUniqueIndexLines mirrors stripCreateIndexLines for
+// CREATE UNIQUE INDEX statements (the idempotency/dedup indexes), which the
+// plain CREATE INDEX matcher deliberately does not touch.
+func stripCreateUniqueIndexLines(content []byte, indexName string) []byte {
+	lines := strings.Split(string(content), "\n")
+	out := make([]string, 0, len(lines))
+	needle := strings.ToUpper("CREATE UNIQUE INDEX")
+	wantIdx := strings.ToUpper(indexName)
+	for _, ln := range lines {
+		trim := strings.TrimSpace(strings.TrimRight(ln, "\r"))
+		upper := strings.ToUpper(trim)
+		if strings.HasPrefix(upper, needle) && strings.Contains(upper, wantIdx) {
+			continue
+		}
+		out = append(out, ln)
+	}
+	return []byte(strings.Join(out, "\n"))
+}
+
+// guardedCreateUniqueIndex creates one unique index when absent. Same
+// fail-closed convention as guardedCreateIndex.
+func guardedCreateUniqueIndex(d Dialect, db *sql.DB, migration, table, indexName, column string) error {
+	if hasIndex(d, db, table, indexName) {
+		return nil
+	}
+	stmt := fmt.Sprintf("CREATE UNIQUE INDEX %s ON %s(%s)", indexName, table, column)
+	if _, err := db.Exec(stmt); err != nil {
+		return fmt.Errorf("migration %s failed: %w", migration, err)
+	}
+	return nil
+}
+
 // guardedCreateIndex creates one index when absent, dialect-aware:
 // sqlite_master for SQLite, pg_indexes for Postgres and
 // information_schema.statistics for MySQL — mirroring hasColumn's shape.
@@ -2179,6 +2301,14 @@ func SeedCore(d Dialect, db *sql.DB) error {
 		('MANAGE_APPLICATIONS', 'Manage the Applications catalog (upload, edit, activate/deactivate)'),
 		('MANAGE_STACKS', 'Manage the Stacks catalog (upload, edit, activate/deactivate full-stack apps)'),
 		('USE_APPLICATIONS', 'Install and run user-level Applications (bots, services)'),
+		('APPLICATIONS_ACTIVATE', 'Activate/deactivate an Application (admin approval of its capabilities)'),
+		('APPLICATIONS_RUN', 'Run an Application once'),
+		('APPLICATIONS_CONFIGURE', 'Configure an installation and its secrets'),
+		('APPLICATIONS_MANAGE_INSTALLATIONS', 'Install, start, stop and uninstall Applications'),
+		('APPLICATIONS_MANAGE_SCHEDULES', 'Create and edit Application schedules'),
+		('APPLICATIONS_VIEW_LOGS', 'View Application run and installation logs'),
+		('APPLICATIONS_MANAGE_SECRETS', 'Override catalog-level Application secrets'),
+		('APPLICATIONS_TRUSTED_HOST', 'Allow Applications to run directly on a host (unsandboxed)'),
 		('USE_LOCAL_THEMES', 'Use personal (browser) themes and assign them to pages for yourself'),
 		('CREATE_LOCAL_THEMES', 'Create new personal (browser localStorage) themes in the Theme Studio'),
 		('USE_GLOBAL_THEMES', 'Assign an existing GLOBAL theme to a page / area (affects everyone)'),

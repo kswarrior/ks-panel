@@ -218,6 +218,19 @@ const (
 	ApplicationsEditKey   = "APPLICATIONS_EDIT"
 	ApplicationsDeleteKey = "APPLICATIONS_DELETE"
 
+	// Granular application-platform actions (migration 097). MANAGE_APPLICATIONS
+	// and the legacy action keys remain the umbrella fallback so existing
+	// seeded roles keep working; these keys let an admin grant, say, only
+	// "run" or "view logs" without handing over catalog management.
+	ApplicationsActivateKey      = "APPLICATIONS_ACTIVATE"
+	ApplicationsRunKey           = "APPLICATIONS_RUN"
+	ApplicationsConfigureKey     = "APPLICATIONS_CONFIGURE"
+	ApplicationsInstallationsKey = "APPLICATIONS_MANAGE_INSTALLATIONS"
+	ApplicationsSchedulesKey     = "APPLICATIONS_MANAGE_SCHEDULES"
+	ApplicationsViewLogsKey      = "APPLICATIONS_VIEW_LOGS"
+	ApplicationsSecretsKey       = "APPLICATIONS_MANAGE_SECRETS"
+	ApplicationsTrustedHostKey   = "APPLICATIONS_TRUSTED_HOST"
+
 	StacksViewKey   = "STACKS_VIEW"
 	StacksCreateKey = "STACKS_CREATE"
 	StacksEditKey   = "STACKS_EDIT"
@@ -415,6 +428,10 @@ var AreaGroups = []Group{
 	}, OwnKey: ModsOwnKey, AllKey: ModsAllKey},
 	{Label: "Applications", Umbrella: ManageApplicationsKey, Keys: map[Action]string{
 		ActionView: ApplicationsViewKey, ActionCreate: ApplicationsCreateKey, ActionEdit: ApplicationsEditKey, ActionDelete: ApplicationsDeleteKey,
+	}, ExtraKeys: []string{
+		ApplicationsActivateKey, ApplicationsRunKey, ApplicationsConfigureKey,
+		ApplicationsInstallationsKey, ApplicationsSchedulesKey, ApplicationsViewLogsKey,
+		ApplicationsSecretsKey, ApplicationsTrustedHostKey,
 	}, OwnKey: ApplicationsOwnKey, AllKey: ApplicationsAllKey},
 	{Label: "Instance Pages", Umbrella: ManageInstancePagesKey, Keys: map[Action]string{
 		ActionView: InstancePagesViewKey, ActionCreate: InstancePagesCreateKey, ActionEdit: InstancePagesEditKey, ActionDelete: InstancePagesDeleteKey,
