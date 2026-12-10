@@ -2094,10 +2094,10 @@ func hasIndex(d Dialect, db *sql.DB, table, index string) bool {
 
 // EnsureSchemaAndSeed brings the database up to date for the given dialect:
 // it runs every pending migration and then idempotently seeds permissions,
-// roles, and role-permission links. Designed to be called from `launch` so
-// the server always serves a schema that matches the code — new permissions
-// added between releases are automatically picked up and granted to the
-// admin role without requiring a manual `kspanel seed` run.
+// roles, role-permission links and the Seeded template catalog. Designed to be
+// called from `launch` so the server always serves a schema that matches the
+// code — new permissions added between releases are automatically picked up and
+// granted to the admin role without requiring a manual `kspanel seed` run.
 func EnsureSchemaAndSeed(d Dialect, db *sql.DB) error {
 	if err := RunMigrations(d, db); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
@@ -2139,8 +2139,9 @@ func insertIgnorePrefix(d Dialect) (prefix, suffix string) {
 	}
 }
 
-// SeedCore inserts default roles, permissions, and an admin user if needed.
-// The seeded roles follow a fixed logical order used by the CLI:
+// SeedCore inserts default roles, permissions, role-permission links and the
+// Seeded deployment templates if needed. The seeded roles follow a fixed
+// logical order used by the CLI:
 //
 //	1 -> admin     (full access)
 //	2 -> moderator (limited admin access)
