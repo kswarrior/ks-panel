@@ -46,43 +46,40 @@ func installationPathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	return id, true
 }
 
-func loadInstallation(w http.ResponseWriter, r *http.Request) (*repository.ApplicationInstallationRepository, *models.ApplicationInstallation, *models.Application, bool) {
+func loadInstallation(w http.ResponseWriter, r *http.Request) (*repository.ApplicationInstallationRepository, *models.ApplicationInstallation, *models.Application, func(), bool) {
 	id, ok := installationPathID(w, r)
 	if !ok {
-		return nil, nil, nil, false
+		return nil, nil, nil, func() {}, false
 	}
 	appRepo, closeFn := openAppRepo()
 	if appRepo == nil {
 		http.Error(w, "server error", http.StatusInternalServerError)
-		return nil, nil, nil, false
+		return nil, nil, nil, func() {}, false
 	}
 	instRepo := repository.NewApplicationInstallationRepository(appRepo.DB())
 	inst, err := instRepo.GetInstallation(id)
 	if err != nil {
 		closeFn()
 		http.Error(w, "installation not found", http.StatusNotFound)
-		return nil, nil, nil, false
+		return nil, nil, nil, func() {}, false
 	}
 	app, err := appRepo.GetApplication(inst.ApplicationID)
 	if err != nil {
 		closeFn()
 		http.Error(w, "application not found", http.StatusNotFound)
-		return nil, nil, nil, false
+		return nil, nil, nil, func() {}, false
 	}
 	if err := loadAppAccess(r).checkApp(app); err != nil {
 		closeFn()
 		writeAppAccessError(w, err)
-		return nil, nil, nil, false
+		return nil, nil, nil, func() {}, false
 	}
 	if err := loadAppAccess(r).checkOwner(inst.OwnerID); err != nil {
 		closeFn()
 		writeAppAccessError(w, err)
-		return nil, nil, nil, false
+		return nil, nil, nil, func() {}, false
 	}
-	// The close func is attached to the request lifetime by the caller; these
-	// handlers are short-lived and DB pooling makes the extra open cheap.
-	_ = closeFn
-	return instRepo, inst, app, true
+	return instRepo, inst, app, closeFn, true
 }
 
 func sealInstallationConfig(cfg map[string]string) (string, error) {
@@ -93,12 +90,7 @@ func sealInstallationConfig(cfg map[string]string) (string, error) {
 	if len(clean) == 0 {
 		return "", nil
 	}
-	raw, err := json.Marshal(clean)
-	if err != nil {
-		return "", err
-	}
 	return appexec.SealEnv(clean)
-	_ = raw
 }
 
 func installationEnv(inst *models.ApplicationInstallation) (map[string]string, error) {
@@ -157,7 +149,12 @@ func edgeInstallStatus(s string) string {
 // startInstallationOnEdge builds and dispatches the supervisor start request.
 func startInstallationOnEdge(r *http.Request, inst *models.ApplicationInstallation, app *models.Application) (edge.AppServiceStatus, error) {
 	uid, _ := UserIDFromContext(r)
-	granted, err := effectiveGrantedCapabilities(repository.NewApplicationRepository(mustDB()), app.ID)
+	con, err := repository.OpenDB()
+	if err != nil {
+		return edge.AppServiceStatus{}, err
+	}
+	defer con.Close()
+	granted, err := effectiveGrantedCapabilities(repository.NewApplicationRepository(con), app.ID)
 	if err != nil {
 		return edge.AppServiceStatus{}, err
 	}
@@ -179,7 +176,7 @@ func startInstallationOnEdge(r *http.Request, inst *models.ApplicationInstallati
 	for k, v := range cfg {
 		overrides[k] = v
 	}
-	secretRepo := repository.NewApplicationSecretRepository(mustDB())
+	secretRepo := repository.NewApplicationSecretRepository(con)
 	if err := mergeCatalogSecrets(secretRepo, app.ID, overrides); err != nil {
 		return edge.AppServiceStatus{}, err
 	}
@@ -203,14 +200,6 @@ func startInstallationOnEdge(r *http.Request, inst *models.ApplicationInstallati
 		AutoRestart:    inst.AutoRestart,
 		Limits:         edge.AppServiceLimits{MemoryMB: inst.MemoryMB, PIDs: inst.PIDsLimit},
 	})
-}
-
-func mustDB() *sqlDB {
-	con, err := repository.OpenDB()
-	if err != nil {
-		return nil
-	}
-	return &sqlDB{DB: con}
 }
 
 // ListApplicationInstallationsHandler serves
@@ -287,7 +276,7 @@ func CreateApplicationInstallationHandler(w http.ResponseWriter, r *http.Request
 		http.Error(w, "name is required (max 128 chars)", http.StatusBadRequest)
 		return
 	}
-	limits := appspec.InstallationResourceLimits{MemoryMB: dto.MemoryMB, PIDsLimit: dto.PIDsLimit, CPUShares: dto.CPUShares}
+	limits := appspec.InstallationResourceLimits{MemoryMB: dto.MemoryMB, PIDs: dto.PIDsLimit, CPUShares: dto.CPUShares}
 	if err := appspec.ValidateResourceLimits(limits); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -351,7 +340,7 @@ func CreateApplicationInstallationHandler(w http.ResponseWriter, r *http.Request
 		NodeID:        dto.NodeID,
 		AutoRestart:   autoRestart,
 		MemoryMB:      dto.MemoryMB,
-		PIDsLimit:     dto.PIDsLimit,
+		PIDsLimit:     limits.PIDs,
 		CPUShares:     dto.CPUShares,
 	})
 	if err != nil {
@@ -371,10 +360,11 @@ func CreateApplicationInstallationHandler(w http.ResponseWriter, r *http.Request
 
 // GetApplicationInstallationHandler serves GET /api/applications/installations/{installID}.
 func GetApplicationInstallationHandler(w http.ResponseWriter, r *http.Request) {
-	_, inst, _, ok := loadInstallation(w, r)
+	_, inst, _, closeFn, ok := loadInstallation(w, r)
 	if !ok {
 		return
 	}
+	defer closeFn()
 	writeJSON(w, inst)
 }
 
@@ -382,10 +372,11 @@ func GetApplicationInstallationHandler(w http.ResponseWriter, r *http.Request) {
 // /api/applications/installations/{installID}. The installation must be
 // stopped (or failed) before its config can be replaced.
 func UpdateApplicationInstallationHandler(w http.ResponseWriter, r *http.Request) {
-	instRepo, inst, app, ok := loadInstallation(w, r)
+	instRepo, inst, app, closeFn, ok := loadInstallation(w, r)
 	if !ok {
 		return
 	}
+	defer closeFn()
 	var dto installationDTO
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&dto); err != nil {
 		http.Error(w, "invalid payload", http.StatusBadRequest)
@@ -403,7 +394,7 @@ func UpdateApplicationInstallationHandler(w http.ResponseWriter, r *http.Request
 		http.Error(w, "stop the installation before changing its configuration", http.StatusConflict)
 		return
 	}
-	limits := appspec.InstallationResourceLimits{MemoryMB: dto.MemoryMB, PIDsLimit: dto.PIDsLimit, CPUShares: dto.CPUShares}
+	limits := appspec.InstallationResourceLimits{MemoryMB: dto.MemoryMB, PIDs: dto.PIDsLimit, CPUShares: dto.CPUShares}
 	if err := appspec.ValidateResourceLimits(limits); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -437,7 +428,7 @@ func UpdateApplicationInstallationHandler(w http.ResponseWriter, r *http.Request
 		NodeID:       nodeID,
 		AutoRestart:  autoRestart,
 		MemoryMB:     limits.MemoryMB,
-		PIDsLimit:    limits.PIDsLimit,
+		PIDsLimit:    limits.PIDs,
 		CPUShares:    limits.CPUShares,
 	})
 	if err != nil {
@@ -457,10 +448,11 @@ func UpdateApplicationInstallationHandler(w http.ResponseWriter, r *http.Request
 
 // StartApplicationInstallationHandler serves POST /api/applications/installations/{installID}/start.
 func StartApplicationInstallationHandler(w http.ResponseWriter, r *http.Request) {
-	instRepo, inst, app, ok := loadInstallation(w, r)
+	instRepo, inst, app, closeFn, ok := loadInstallation(w, r)
 	if !ok {
 		return
 	}
+	defer closeFn()
 	if app.DeletedAt != nil {
 		http.Error(w, "application is archived", http.StatusConflict)
 		return
@@ -494,10 +486,11 @@ func StartApplicationInstallationHandler(w http.ResponseWriter, r *http.Request)
 
 // StopApplicationInstallationHandler serves POST /api/applications/installations/{installID}/stop.
 func StopApplicationInstallationHandler(w http.ResponseWriter, r *http.Request) {
-	instRepo, inst, app, ok := loadInstallation(w, r)
+	instRepo, inst, app, closeFn, ok := loadInstallation(w, r)
 	if !ok {
 		return
 	}
+	defer closeFn()
 	var lastErr string
 	if inst.NodeID > 0 {
 		client, err := appNodeClient(inst.NodeID)
@@ -531,10 +524,11 @@ func StopApplicationInstallationHandler(w http.ResponseWriter, r *http.Request) 
 // DeleteApplicationInstallationHandler serves DELETE
 // /api/applications/installations/{installID}.
 func DeleteApplicationInstallationHandler(w http.ResponseWriter, r *http.Request) {
-	instRepo, inst, app, ok := loadInstallation(w, r)
+	instRepo, inst, app, closeFn, ok := loadInstallation(w, r)
 	if !ok {
 		return
 	}
+	defer closeFn()
 	var lastErr string
 	if inst.NodeID > 0 {
 		if client, err := appNodeClient(inst.NodeID); err == nil {
@@ -568,10 +562,11 @@ func DeleteApplicationInstallationHandler(w http.ResponseWriter, r *http.Request
 // ReconcileApplicationInstallationHandler serves
 // GET /api/applications/installations/{installID}/status.
 func ReconcileApplicationInstallationHandler(w http.ResponseWriter, r *http.Request) {
-	instRepo, inst, _, ok := loadInstallation(w, r)
+	instRepo, inst, _, closeFn, ok := loadInstallation(w, r)
 	if !ok {
 		return
 	}
+	defer closeFn()
 	if inst.NodeID <= 0 {
 		writeJSON(w, map[string]any{"installation": inst, "edge": nil})
 		return
@@ -607,10 +602,11 @@ func ReconcileApplicationInstallationHandler(w http.ResponseWriter, r *http.Requ
 // ApplicationInstallationLogsHandler serves
 // GET /api/applications/installations/{installID}/logs?stream=stdout&tail=65536.
 func ApplicationInstallationLogsHandler(w http.ResponseWriter, r *http.Request) {
-	_, inst, _, ok := loadInstallation(w, r)
+	_, inst, _, closeFn, ok := loadInstallation(w, r)
 	if !ok {
 		return
 	}
+	defer closeFn()
 	client, err := appNodeClient(inst.NodeID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
