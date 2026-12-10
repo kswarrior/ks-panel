@@ -38,25 +38,40 @@ func TestBuiltinSpecsAreYAMLParseable(t *testing.T) {
 	}
 }
 
-// TestBuiltinMinecraftSpecShape pins the canned minecraft template's
-// multi-image demo: the exact YAML shipped above must carry both runtimes
-// with Java 21 as the default.
+// TestBuiltinMinecraftSpecShape pins the canned minecraft template shape:
+// the image is resolved from the java_version env var (default 21 — Temurin
+// 25 JRE is not usable for installs because that image drops curl/wget), and
+// the env/install/terminal wiring the deploy depends on is present.
 func TestBuiltinMinecraftSpecShape(t *testing.T) {
 	b := findBuiltinTemplate("minecraft")
 	if b == nil {
 		t.Fatal("minecraft builtin missing")
 	}
+	if b.Image != "eclipse-temurin:${java_version}-jre" {
+		t.Fatalf("minecraft image must resolve from java_version, got %q", b.Image)
+	}
 	m, err := specyaml.Parse(b.Spec)
 	if err != nil {
 		t.Fatalf("minecraft spec does not parse: %v", err)
 	}
-	images, ok := m["images"].([]any)
-	if !ok || len(images) != 2 {
-		t.Fatalf("want 2 runtimes, got %#v", m["images"])
+	if _, hasImages := m["images"]; hasImages {
+		t.Fatalf("minecraft must not ship a fixed images list: %#v", m["images"])
 	}
-	first, _ := images[0].(map[string]any)
-	if first["name"] != "Java 21" || first["default"] != true {
-		t.Fatalf("Java 21 must be the default runtime: %#v", images[0])
+	env, ok := m["env"].([]any)
+	if !ok || len(env) < 3 {
+		t.Fatalf("want java_version/mc_port/server_jar_url env rows, got %#v", m["env"])
+	}
+	java, _ := env[0].(map[string]any)
+	if java["name"] != "java_version" || java["default"] != "21" {
+		t.Fatalf("java_version must default to 21: %#v", env[0])
+	}
+	port, _ := env[1].(map[string]any)
+	if port["name"] != "mc_port" {
+		t.Fatalf("mc_port env row missing: %#v", env[1])
+	}
+	jar, _ := env[2].(map[string]any)
+	if jar["name"] != "server_jar_url" {
+		t.Fatalf("server_jar_url env row missing: %#v", env[2])
 	}
 	if !strings.Contains(b.Spec, "mc-console") {
 		t.Fatalf("minecraft spec lost its terminal binding")

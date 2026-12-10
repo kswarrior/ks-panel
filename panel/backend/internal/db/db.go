@@ -10,6 +10,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/example/kspanel/internal/builtin"
 	"github.com/example/kspanel/internal/config"
 	"github.com/example/kspanel/internal/specyaml"
 )
@@ -2369,6 +2370,30 @@ func SeedCore(d Dialect, db *sql.DB) error {
 		'ACCOUNT_EDIT_BANNER', 'ACCOUNT_EDIT_ABOUT', 'ACCOUNT_EDIT_ACCENT',
 		'ACCOUNT_USE_AVATAR_SYMBOL', 'ACCOUNT_UPLOAD_AVATAR')`, "role_permissions")); err != nil {
 		return err
+	}
+	// Default deployment templates (the catalog entries flagged Seeded).
+	if err := seedBuiltinTemplates(d, db); err != nil {
+		return err
+	}
+	return nil
+}
+
+// seedBuiltinTemplates inserts the code-owned template catalog into a fresh
+// database. It is insert-only: templates.name is UNIQUE, and the dialect's
+// idempotent INSERT leaves an existing row untouched so operator edits survive
+// restarts. `kspanel import:template <key>` is the explicit refresh path that
+// updates an existing row from the catalog. SeedCore runs this from `seed`,
+// `launch` (via EnsureSchemaAndSeed), create:user and setup:localnode.
+func seedBuiltinTemplates(d Dialect, db *sql.DB) error {
+	prefix, suffix := insertIgnorePrefix(d)
+	for _, t := range builtin.Templates {
+		if !t.Seeded {
+			continue
+		}
+		q := Rebind(d.Name(), prefix+` templates (name, description, kind, image, spec) VALUES (?, ?, ?, ?, ?)`+suffix)
+		if _, err := db.Exec(q, t.Name, t.Description, t.Kind, t.Image, t.Spec); err != nil {
+			return fmt.Errorf("seed template %q: %w", t.Key, err)
+		}
 	}
 	return nil
 }
