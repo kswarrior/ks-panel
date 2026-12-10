@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/example/kspanel/internal/appspec"
 	"github.com/example/kspanel/internal/models"
 	"github.com/example/kspanel/internal/permissions"
 	"github.com/example/kspanel/internal/repository"
@@ -24,20 +25,20 @@ const (
 )
 
 type appResponse struct {
-	ID            int64                       `json:"id"`
-	Name          string                      `json:"name"`
-	Slug          string                      `json:"slug"`
-	Category      string                      `json:"category"`
-	Version       string                      `json:"version"`
-	Description   string                      `json:"description"`
-	Icon          string                      `json:"icon"`
-	Color         string                      `json:"color,omitempty"`
-	Runtime       string                      `json:"runtime"`
-	Entrypoint    string                      `json:"entrypoint"`
-	ConfigSchema  json.RawMessage             `json:"config_schema"`
-	Files         json.RawMessage             `json:"files"`
-	Env           json.RawMessage             `json:"env"`
-	Permissions   json.RawMessage             `json:"permissions"`
+	ID             int64               `json:"id"`
+	Name           string              `json:"name"`
+	Slug           string              `json:"slug"`
+	Category       string              `json:"category"`
+	Version        string              `json:"version"`
+	Description    string              `json:"description"`
+	Icon           string              `json:"icon"`
+	Color          string              `json:"color,omitempty"`
+	Runtime        string              `json:"runtime"`
+	Entrypoint     string              `json:"entrypoint"`
+	ConfigSchema   json.RawMessage     `json:"config_schema"`
+	Files          json.RawMessage     `json:"files"`
+	Env            json.RawMessage     `json:"env"`
+	Permissions    json.RawMessage     `json:"permissions"`
 	Active         bool                `json:"active"`
 	UploadedBy     *int64              `json:"uploaded_by,omitempty"`
 	OwnerName      string              `json:"owner_name,omitempty"`
@@ -45,6 +46,7 @@ type appResponse struct {
 	SourceURL      string              `json:"source_url,omitempty"`
 	PermissionRows []appPermissionView `json:"permission_rows"`
 	Pending        int                 `json:"pending"`
+	Archived       bool                `json:"archived"`
 	CreatedAt      string              `json:"created_at"`
 	UpdatedAt      string              `json:"updated_at"`
 }
@@ -63,6 +65,102 @@ func openAppRepo() (*repository.ApplicationRepository, func()) {
 		return nil, func() {}
 	}
 	return repository.NewApplicationRepository(con), func() { _ = con.Close() }
+}
+
+// appAccess is the ownership decision for application rows. It mirrors the
+// documented matrix: ALL/umbrella → every row; OWN alone → only rows the
+// caller uploaded; neither → legacy callers keep full access (the route gate
+// still requires an application permission). Permission-lookup errors deny.
+type appAccess struct {
+	uid   int64
+	all   bool
+	own   bool
+	err   error
+	known bool
+}
+
+func loadAppAccess(r *http.Request) appAccess {
+	uid, err := UserIDFromContext(r)
+	if err != nil {
+		return appAccess{known: true}
+	}
+	if uid == 0 {
+		return appAccess{uid: uid, all: true, known: true}
+	}
+	con, oerr := repository.OpenDB()
+	if oerr != nil {
+		return appAccess{uid: uid, err: oerr, known: true}
+	}
+	defer con.Close()
+	chk := permissions.NewChecker(con)
+	hasOwn, hasAll, serr := chk.HasScope(uid, permissions.ApplicationsOwnKey, permissions.ApplicationsAllKey, permissions.ManageApplicationsKey)
+	if serr != nil {
+		return appAccess{uid: uid, err: serr, known: true}
+	}
+	if !hasOwn && !hasAll {
+		// Legacy compatibility: callers without an explicit scope were
+		// historically treated as ALL. Keep that until scopes are seeded.
+		return appAccess{uid: uid, all: true, known: true}
+	}
+	return appAccess{uid: uid, all: hasAll, own: hasOwn, known: true}
+}
+
+func (a appAccess) checkApp(app *models.Application) error {
+	if a.err != nil {
+		return a.err
+	}
+	if !a.known || a.all {
+		return nil
+	}
+	owner := app.OwnerID
+	if owner == 0 && app.UploadedBy != nil {
+		owner = *app.UploadedBy
+	}
+	// Orphans require ALL (fail closed).
+	if owner == 0 || owner != a.uid {
+		return errAppForbidden
+	}
+	return nil
+}
+
+func (a appAccess) checkOwner(ownerID int64) error {
+	if a.err != nil {
+		return a.err
+	}
+	if !a.known || a.all {
+		return nil
+	}
+	if ownerID == 0 || ownerID != a.uid {
+		return errAppForbidden
+	}
+	return nil
+}
+
+var errAppForbidden = errors.New("forbidden: own-scope may only access applications you uploaded")
+
+func writeAppAccessError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errAppForbidden) {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	log.Println("application ownership check error:", err)
+	http.Error(w, "server error", http.StatusInternalServerError)
+}
+
+func toAppspecPerms(in []repository.ApplicationPermissionReq) []appspec.PermissionReq {
+	out := make([]appspec.PermissionReq, 0, len(in))
+	for _, p := range in {
+		out = append(out, appspec.PermissionReq{Capability: p.Capability, AccessLevel: p.AccessLevel})
+	}
+	return out
+}
+
+func fromAppspecPerms(in []appspec.PermissionReq) []repository.ApplicationPermissionReq {
+	out := make([]repository.ApplicationPermissionReq, 0, len(in))
+	for _, p := range in {
+		out = append(out, repository.ApplicationPermissionReq{Capability: p.Capability, AccessLevel: p.AccessLevel})
+	}
+	return out
 }
 
 func toAppResponse(repo *repository.ApplicationRepository, app *models.Application) appResponse {
@@ -86,20 +184,20 @@ func toAppResponse(repo *repository.ApplicationRepository, app *models.Applicati
 		source = models.ApplicationSourceFile
 	}
 	return appResponse{
-		ID:            app.ID,
-		Name:          app.Name,
-		Slug:          app.Slug,
-		Category:      app.Category,
-		Version:       app.Version,
-		Description:   app.Description,
-		Icon:          app.Icon,
-		Color:         app.Color,
-		Runtime:       app.Runtime,
-		Entrypoint:    app.Entrypoint,
-		ConfigSchema:  app.ConfigSchema,
-		Files:         app.Files,
-		Env:           app.Env,
-		Permissions:   app.Permissions,
+		ID:             app.ID,
+		Name:           app.Name,
+		Slug:           app.Slug,
+		Category:       app.Category,
+		Version:        app.Version,
+		Description:    app.Description,
+		Icon:           app.Icon,
+		Color:          app.Color,
+		Runtime:        app.Runtime,
+		Entrypoint:     app.Entrypoint,
+		ConfigSchema:   app.ConfigSchema,
+		Files:          app.Files,
+		Env:            app.Env,
+		Permissions:    app.Permissions,
 		Active:         app.Active,
 		UploadedBy:     app.UploadedBy,
 		OwnerName:      app.OwnerName,
@@ -107,6 +205,7 @@ func toAppResponse(repo *repository.ApplicationRepository, app *models.Applicati
 		SourceURL:      app.SourceURL,
 		PermissionRows: out,
 		Pending:        pending,
+		Archived:       app.DeletedAt != nil,
 		CreatedAt:      isoString(app.CreatedAt),
 		UpdatedAt:      isoString(app.UpdatedAt),
 	}
@@ -119,33 +218,21 @@ func ListApplicationsHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer closeFn()
-	apps, err := repo.ListApplications()
+	access := loadAppAccess(r)
+	if access.err != nil {
+		writeAppAccessError(w, access.err)
+		return
+	}
+	includeArchived := r.URL.Query().Get("archived") == "1" || r.URL.Query().Get("include_archived") == "1"
+	apps, err := repo.ListApplicationsFiltered(includeArchived)
 	if err != nil {
 		log.Println("ListApplications error:", err)
 		http.Error(w, "server error", http.StatusInternalServerError)
 		return
 	}
 	out := make([]appResponse, 0, len(apps))
-	// Ownership scope (migration 054): APPLICATIONS_OWN → only apps the
-	// caller uploaded; ALL / MANAGE_APPLICATIONS umbrella → full catalog.
-	var scopeOwn map[int]bool
-	if uid, _ := UserIDFromContext(r); uid != 0 {
-		if con, perr := repository.OpenDB(); perr == nil {
-			chk := permissions.NewChecker(con)
-			hasOwn, hasAll, _ := chk.HasScope(uid, permissions.ApplicationsOwnKey, permissions.ApplicationsAllKey, permissions.ManageApplicationsKey)
-			con.Close()
-			if !hasAll && hasOwn {
-				scopeOwn = make(map[int]bool)
-				for i := range apps {
-					if apps[i].OwnerID != uid {
-						scopeOwn[i] = true
-					}
-				}
-			}
-		}
-	}
 	for i := range apps {
-		if scopeOwn != nil && scopeOwn[i] {
+		if access.checkApp(&apps[i]) != nil {
 			continue
 		}
 		out = append(out, toAppResponse(repo, &apps[i]))
@@ -170,40 +257,25 @@ func GetApplicationHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "application not found", http.StatusNotFound)
 		return
 	}
-	// Ownership scope (migration 054): owner-or-ALL; orphans (OwnerID==0
-	// and no uploaded_by fallback) require ALL (fail closed, mirrors Update).
-	if uid, _ := UserIDFromContext(r); uid != 0 {
-		owner := app.OwnerID
-		if owner == 0 && app.UploadedBy != nil {
-			owner = *app.UploadedBy
-		}
-		if owner != uid {
-			if con, perr := repository.OpenDB(); perr == nil {
-				chk := permissions.NewChecker(con)
-				hasOwn, hasAll, _ := chk.HasScope(uid, permissions.ApplicationsOwnKey, permissions.ApplicationsAllKey, permissions.ManageApplicationsKey)
-				con.Close()
-				if !hasAll && hasOwn {
-					http.Error(w, "forbidden", http.StatusForbidden)
-					return
-				}
-			}
-		}
+	if err := loadAppAccess(r).checkApp(app); err != nil {
+		writeAppAccessError(w, err)
+		return
 	}
 	writeJSON(w, toAppResponse(repo, app))
 }
 
 type appUpsertDTO struct {
-	Name           string                     `json:"name"`
-	Slug           string                     `json:"slug"`
-	Category       string                     `json:"category"`
-	Version        string                     `json:"version"`
-	Description    string                     `json:"description"`
-	Icon           string                     `json:"icon"`
-	Color          string                     `json:"color"`
-	Runtime        string                     `json:"runtime"`
-	Entrypoint     string                     `json:"entrypoint"`
-	ConfigSchema   json.RawMessage            `json:"config_schema"`
-	Files          json.RawMessage            `json:"files"`
+	Name           string                                `json:"name"`
+	Slug           string                                `json:"slug"`
+	Category       string                                `json:"category"`
+	Version        string                                `json:"version"`
+	Description    string                                `json:"description"`
+	Icon           string                                `json:"icon"`
+	Color          string                                `json:"color"`
+	Runtime        string                                `json:"runtime"`
+	Entrypoint     string                                `json:"entrypoint"`
+	ConfigSchema   json.RawMessage                       `json:"config_schema"`
+	Files          json.RawMessage                       `json:"files"`
 	PermissionsReq []repository.ApplicationPermissionReq `json:"permissionsRequested"`
 }
 
@@ -263,27 +335,31 @@ func CreateApplicationHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid manifest JSON: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	if in.Name == "" || in.Slug == "" {
-		http.Error(w, "manifest must declare name and slug", http.StatusBadRequest)
-		return
-	}
-	// Fail closed on slug + color like the mod/template paths: the slug
-	// keys routes and the color is injected into stylesheets.
-	if !models.ValidModSlug(in.Slug) {
-		http.Error(w, "invalid slug: use lowercase letters, digits and hyphens (max 64 chars)", http.StatusBadRequest)
-		return
-	}
-	if c := strings.TrimSpace(in.Color); c != "" && !validNodeColorHex(c) {
-		http.Error(w, "color must be a #rrggbb hex value", http.StatusBadRequest)
-		return
-	}
-	if len(in.Icon) > 16*1024 {
-		http.Error(w, "icon too large (max 16KB)", http.StatusBadRequest)
-		return
-	}
 	if len(specOverride) > 0 {
 		in.ConfigSchema = specOverride
 	}
+	def, verr := appspec.ValidateDefinition(appspec.Definition{
+		Name:           in.Name,
+		Slug:           in.Slug,
+		Category:       in.Category,
+		Version:        in.Version,
+		Description:    in.Description,
+		Icon:           in.Icon,
+		Color:          in.Color,
+		Runtime:        in.Runtime,
+		Entrypoint:     in.Entrypoint,
+		ConfigSchema:   in.ConfigSchema,
+		Files:          in.Files,
+		PermissionsReq: toAppspecPerms(in.PermissionsReq),
+		Source:         source,
+	}, true)
+	if verr != nil {
+		http.Error(w, verr.Error(), http.StatusBadRequest)
+		return
+	}
+	in.Name, in.Slug, in.Category, in.Version = def.Name, def.Slug, def.Category, def.Version
+	in.Description, in.Icon, in.Color = def.Description, def.Icon, def.Color
+	in.Runtime, in.Entrypoint = def.Runtime, def.Entrypoint
 	repo, closeFn := openAppRepo()
 	if repo == nil {
 		http.Error(w, "server error", http.StatusInternalServerError)
@@ -297,14 +373,14 @@ func CreateApplicationHandler(w http.ResponseWriter, r *http.Request) {
 		Version:        in.Version,
 		Description:    in.Description,
 		Icon:           in.Icon,
-		Color:          strings.ToUpper(strings.TrimSpace(in.Color)),
+		Color:          in.Color,
 		Runtime:        in.Runtime,
 		Entrypoint:     in.Entrypoint,
 		ConfigSchema:   in.ConfigSchema,
 		Files:          in.Files,
-		PermissionsReq: in.PermissionsReq,
+		PermissionsReq: fromAppspecPerms(def.PermissionsReq),
 		UploadedBy:     uid,
-		Source:         source,
+		Source:         def.Source,
 		SourceURL:      "",
 	})
 	if err != nil {
@@ -362,20 +438,24 @@ func InstallApplicationFromURLHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "manifest from URL is invalid: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	if in.Name == "" || in.Slug == "" {
-		http.Error(w, "manifest must declare name and slug", http.StatusBadRequest)
-		return
-	}
-	if !models.ValidModSlug(in.Slug) {
-		http.Error(w, "invalid slug: use lowercase letters, digits and hyphens (max 64 chars)", http.StatusBadRequest)
-		return
-	}
-	if c := strings.TrimSpace(in.Color); c != "" && !validNodeColorHex(c) {
-		http.Error(w, "color must be a #rrggbb hex value", http.StatusBadRequest)
-		return
-	}
-	if len(in.Icon) > 16*1024 {
-		http.Error(w, "icon too large (max 16KB)", http.StatusBadRequest)
+	def, verr := appspec.ValidateDefinition(appspec.Definition{
+		Name:           in.Name,
+		Slug:           in.Slug,
+		Category:       in.Category,
+		Version:        in.Version,
+		Description:    in.Description,
+		Icon:           in.Icon,
+		Color:          in.Color,
+		Runtime:        in.Runtime,
+		Entrypoint:     in.Entrypoint,
+		ConfigSchema:   in.ConfigSchema,
+		Files:          in.Files,
+		PermissionsReq: toAppspecPerms(in.PermissionsReq),
+		Source:         models.ApplicationSourceURL,
+		SourceURL:      dto.URL,
+	}, true)
+	if verr != nil {
+		http.Error(w, verr.Error(), http.StatusBadRequest)
 		return
 	}
 	repo, closeFn := openAppRepo()
@@ -385,21 +465,21 @@ func InstallApplicationFromURLHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	defer closeFn()
 	app, err := repo.CreateApplication(repository.CreateApplicationInput{
-		Name:           in.Name,
-		Slug:           in.Slug,
-		Category:       in.Category,
-		Version:        in.Version,
-		Description:    in.Description,
-		Icon:           in.Icon,
-		Color:          strings.ToUpper(strings.TrimSpace(in.Color)),
-		Runtime:        in.Runtime,
-		Entrypoint:     in.Entrypoint,
-		ConfigSchema:   in.ConfigSchema,
-		Files:          in.Files, // URL manifests may ship script files, same as uploads
-		PermissionsReq: in.PermissionsReq,
+		Name:           def.Name,
+		Slug:           def.Slug,
+		Category:       def.Category,
+		Version:        def.Version,
+		Description:    def.Description,
+		Icon:           def.Icon,
+		Color:          def.Color,
+		Runtime:        def.Runtime,
+		Entrypoint:     def.Entrypoint,
+		ConfigSchema:   def.ConfigSchema,
+		Files:          def.Files, // URL manifests may ship script files, same as uploads
+		PermissionsReq: fromAppspecPerms(def.PermissionsReq),
 		UploadedBy:     uid,
-		Source:         models.ApplicationSourceURL,
-		SourceURL:      dto.URL,
+		Source:         def.Source,
+		SourceURL:      def.SourceURL,
 	})
 	if err != nil {
 		log.Println("InstallApplicationFromURL CreateApplication error:", err)
@@ -431,19 +511,20 @@ func UpdateApplicationHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid payload", http.StatusBadRequest)
 		return
 	}
-	if dto.Name == "" {
-		http.Error(w, "name is required", http.StatusBadRequest)
-		return
-	}
-	// Fail closed on color/icon like Create (slug is immutable on update,
-	// so no slug check here): color is injected into stylesheets, icon is
-	// capped at 16KB.
-	if c := strings.TrimSpace(dto.Color); c != "" && !validNodeColorHex(c) {
-		http.Error(w, "color must be a #rrggbb hex value", http.StatusBadRequest)
-		return
-	}
-	if len(dto.Icon) > 16*1024 {
-		http.Error(w, "icon too large (max 16KB)", http.StatusBadRequest)
+	def, verr := appspec.ValidateDefinition(appspec.Definition{
+		Name:         dto.Name,
+		Category:     dto.Category,
+		Version:      dto.Version,
+		Description:  dto.Description,
+		Icon:         dto.Icon,
+		Color:        dto.Color,
+		Runtime:      dto.Runtime,
+		Entrypoint:   dto.Entrypoint,
+		ConfigSchema: dto.ConfigSchema,
+		Files:        dto.Files,
+	}, false)
+	if verr != nil {
+		http.Error(w, verr.Error(), http.StatusBadRequest)
 		return
 	}
 	repo, closeFn := openAppRepo()
@@ -452,39 +533,25 @@ func UpdateApplicationHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer closeFn()
-	// Ownership scope (migration 054): APPLICATIONS_OWN without ALL may
-	// only edit applications they uploaded (owner_id mirrors uploaded_by;
-	// fall back to uploaded_by for pre-054 orphan rows). Orphans
-	// (resolved owner==0) require ALL (fail closed, mirrors template).
-	if uid, _ := UserIDFromContext(r); uid != 0 {
-		if ex, gerr := repo.GetApplication(id); gerr == nil && ex != nil {
-			owner := ex.OwnerID
-			if owner == 0 && ex.UploadedBy != nil {
-				owner = *ex.UploadedBy
-			}
-			if owner != uid {
-				if con, perr := repository.OpenDB(); perr == nil {
-					chk := permissions.NewChecker(con)
-					hasOwn, hasAll, _ := chk.HasScope(uid, permissions.ApplicationsOwnKey, permissions.ApplicationsAllKey, permissions.ManageApplicationsKey)
-					con.Close()
-					if !hasAll && hasOwn {
-						http.Error(w, "forbidden: own-scope may only edit applications you uploaded", http.StatusForbidden)
-						return
-					}
-				}
-			}
-		}
+	existing, gerr := repo.GetApplication(id)
+	if gerr != nil {
+		http.Error(w, "application not found", http.StatusNotFound)
+		return
+	}
+	if err := loadAppAccess(r).checkApp(existing); err != nil {
+		writeAppAccessError(w, err)
+		return
 	}
 	app, err := repo.UpdateApplication(id, repository.UpdateApplicationInput{
-		Name:         dto.Name,
-		Category:     dto.Category,
-		Version:      dto.Version,
-		Description:  dto.Description,
-		Icon:         dto.Icon,
-		Color:        strings.ToUpper(strings.TrimSpace(dto.Color)),
-		Runtime:      dto.Runtime,
-		Entrypoint:   dto.Entrypoint,
-		ConfigSchema: dto.ConfigSchema,
+		Name:         def.Name,
+		Category:     def.Category,
+		Version:      def.Version,
+		Description:  def.Description,
+		Icon:         def.Icon,
+		Color:        def.Color,
+		Runtime:      def.Runtime,
+		Entrypoint:   def.Entrypoint,
+		ConfigSchema: def.ConfigSchema,
 		Files:        dto.Files,
 	})
 	if err != nil {
@@ -513,30 +580,18 @@ func DeleteApplicationHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer closeFn()
-	label := ""
-	var ownerID int64
-	if a, gerr := repo.GetApplication(id); gerr == nil && a != nil {
-		label = a.Name
-		ownerID = a.OwnerID
-		if ownerID == 0 && a.UploadedBy != nil {
-			ownerID = *a.UploadedBy
-		}
+	app, gerr := repo.GetApplication(id)
+	if gerr != nil {
+		http.Error(w, "application not found", http.StatusNotFound)
+		return
 	}
-	// Ownership scope (migration 054): own-scope callers may only delete
-	// applications they uploaded. Orphans (resolved owner==0) require ALL
-	// (fail closed, mirrors template).
-	if uid, _ := UserIDFromContext(r); uid != 0 && ownerID != uid {
-		if con, perr := repository.OpenDB(); perr == nil {
-			chk := permissions.NewChecker(con)
-			hasOwn, hasAll, _ := chk.HasScope(uid, permissions.ApplicationsOwnKey, permissions.ApplicationsAllKey, permissions.ManageApplicationsKey)
-			con.Close()
-			if !hasAll && hasOwn {
-				http.Error(w, "forbidden: own-scope may only delete applications you uploaded", http.StatusForbidden)
-				return
-			}
-		}
+	if err := loadAppAccess(r).checkApp(app); err != nil {
+		writeAppAccessError(w, err)
+		return
 	}
-	if err := repo.DeleteApplication(id); err != nil {
+	label := app.Name
+	uid, _ := UserIDFromContext(r)
+	if err := repo.SoftDeleteApplication(id, uid); err != nil {
 		http.Error(w, "application not found", http.StatusNotFound)
 		return
 	}
@@ -547,6 +602,69 @@ func DeleteApplicationHandler(w http.ResponseWriter, r *http.Request) {
 		TargetLabel: label,
 		Message:     fmt.Sprintf("deleted application %q", label),
 	})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// RestoreApplicationHandler serves POST /api/applications/{id}/restore.
+func RestoreApplicationHandler(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+	repo, closeFn := openAppRepo()
+	if repo == nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	defer closeFn()
+	app, gerr := repo.GetApplication(id)
+	if gerr != nil {
+		http.Error(w, "application not found", http.StatusNotFound)
+		return
+	}
+	if err := loadAppAccess(r).checkApp(app); err != nil {
+		writeAppAccessError(w, err)
+		return
+	}
+	if err := repo.RestoreApplication(id); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	restored, _ := repo.GetApplication(id)
+	writeJSON(w, toAppResponse(repo, restored))
+}
+
+// PurgeApplicationHandler serves DELETE /api/applications/{id}/purge.
+func PurgeApplicationHandler(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil {
+		http.Error(w, "invalid id", http.StatusBadRequest)
+		return
+	}
+	repo, closeFn := openAppRepo()
+	if repo == nil {
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	defer closeFn()
+	app, gerr := repo.GetApplication(id)
+	if gerr != nil {
+		http.Error(w, "application not found", http.StatusNotFound)
+		return
+	}
+	if app.DeletedAt == nil {
+		http.Error(w, "application must be archived before purge", http.StatusConflict)
+		return
+	}
+	if err := loadAppAccess(r).checkApp(app); err != nil {
+		writeAppAccessError(w, err)
+		return
+	}
+	if err := repo.PurgeApplication(id); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -681,18 +799,10 @@ func UpdateApplicationEnvHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid payload", http.StatusBadRequest)
 		return
 	}
-	// Mirror the run engine's rules here so a bad key is rejected with a
-	// clear 400 at save time instead of silently poisoning the saved env
-	// and failing every future Run with an obscure runtime error.
-	if len(dto.Env) > 64 {
-		http.Error(w, "too many env keys (max 64)", http.StatusBadRequest)
+	env, verr := appspec.ValidateEnv(dto.Env)
+	if verr != nil {
+		http.Error(w, verr.Error(), http.StatusBadRequest)
 		return
-	}
-	for k := range dto.Env {
-		if !isAppEnvName(k) {
-			http.Error(w, fmt.Sprintf("env key %q is not a valid POSIX identifier", k), http.StatusBadRequest)
-			return
-		}
 	}
 	repo, closeFn := openAppRepo()
 	if repo == nil {
@@ -700,11 +810,16 @@ func UpdateApplicationEnvHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer closeFn()
-	if _, gerr := repo.GetApplication(id); gerr != nil {
+	app, gerr := repo.GetApplication(id)
+	if gerr != nil {
 		http.Error(w, "application not found", http.StatusNotFound)
 		return
 	}
-	envBytes, err := json.Marshal(dto.Env)
+	if err := loadAppAccess(r).checkApp(app); err != nil {
+		writeAppAccessError(w, err)
+		return
+	}
+	envBytes, err := json.Marshal(env)
 	if err != nil {
 		http.Error(w, "invalid env", http.StatusBadRequest)
 		return
