@@ -8,7 +8,6 @@ export interface ImagesSectionProps {
   onImageAdd: () => void;
   onImageDelete: (i: number) => void;
   onImageDefault: (i: number) => void;
-  sectionCls: string;
   labelCls: string;
   monoCls: string;
   addBtn: string;
@@ -20,7 +19,6 @@ export const TemplateImagesSection: React.FC<ImagesSectionProps> = ({
   onImageAdd,
   onImageDelete,
   onImageDefault,
-  sectionCls,
   labelCls,
   monoCls,
   addBtn,
@@ -35,7 +33,7 @@ export const TemplateImagesSection: React.FC<ImagesSectionProps> = ({
   }, [images.length]);
 
   return (
-    <div className={sectionCls}>
+    <div>
       <div className="flex items-center justify-between mb-1">
         <label className={labelCls}>
           Additional runtimes · multi-image ({images.length})
