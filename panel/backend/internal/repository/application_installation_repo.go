@@ -220,6 +220,45 @@ func (r *ApplicationInstallationRepository) UpdateInstallationConfig(id int64, s
 	return r.GetInstallation(id)
 }
 
+// UpdateInstallationSettings replaces the editable installation fields and
+// bumps revision. Config is sealed by the API layer before it reaches here.
+type UpdateInstallationInput struct {
+	Name         string
+	SealedConfig string
+	NodeID       int64
+	AutoRestart  bool
+	MemoryMB     int64
+	PIDsLimit    int64
+	CPUShares    int64
+}
+
+func (r *ApplicationInstallationRepository) UpdateInstallationSettings(id int64, in UpdateInstallationInput) (*models.ApplicationInstallation, error) {
+	autoRestart := 0
+	if in.AutoRestart {
+		autoRestart = 1
+	}
+	sealed := 0
+	if in.SealedConfig != "" {
+		sealed = 1
+	}
+	now := dbTimeArg(time.Now())
+	res, err := r.db.Exec(r.rebind(
+		`UPDATE application_installations
+		 SET name = ?, config_values = ?, config_sealed = ?, node_id = ?,
+		     auto_restart = ?, memory_mb = ?, pids_limit = ?, cpu_shares = ?,
+		     revision = revision + 1, updated_at = ?
+		 WHERE id = ?`),
+		in.Name, in.SealedConfig, sealed, in.NodeID,
+		autoRestart, in.MemoryMB, in.PIDsLimit, in.CPUShares, now, id)
+	if err != nil {
+		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, fmt.Errorf("installation not found")
+	}
+	return r.GetInstallation(id)
+}
+
 // SetInstallationStatus applies a validated lifecycle transition and bumps
 // the revision so an in-flight start for an older revision cannot win.
 func (r *ApplicationInstallationRepository) SetInstallationStatus(id int64, from, to, lastErr string) error {
