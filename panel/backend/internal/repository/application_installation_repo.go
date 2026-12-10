@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/example/kspanel/internal/db"
 	"github.com/example/kspanel/internal/models"
 )
 
@@ -21,6 +22,8 @@ func NewApplicationInstallationRepository(db *sql.DB) *ApplicationInstallationRe
 }
 
 func (r *ApplicationInstallationRepository) engine() string { return detectEngine(r.db) }
+
+func (r *ApplicationInstallationRepository) rebind(q string) string { return db.Rebind(r.engine(), q) }
 
 const installationColumns = `id, application_id, owner_id, name, config_values, status, last_error, node_id,
 	revision, config_sealed, auto_restart, memory_mb, pids_limit, cpu_shares, started_at, stopped_at,
@@ -150,8 +153,8 @@ func (r *ApplicationInstallationRepository) GetInstallation(id int64) (*models.A
 
 // ListInstallationsFilter narrows the installation list.
 type ListInstallationsFilter struct {
-	ApplicationID int64
-	OwnerID       int64
+	ApplicationID  int64
+	OwnerID        int64
 	IncludeDeleted bool
 }
 

@@ -641,10 +641,10 @@ func scanApplicationRunWithEnv(scanner interface{ Scan(...any) error }, withEnv 
 
 // EnqueueRunInput is the durable queue write for a new execution.
 type EnqueueRunInput struct {
-	Run          *models.ApplicationRun
-	SealedEnv    string
-	AvailableAt  *time.Time
-	MaxAttempts  int
+	Run            *models.ApplicationRun
+	SealedEnv      string
+	AvailableAt    *time.Time
+	MaxAttempts    int
 	IdempotencyKey string
 }
 
@@ -867,8 +867,8 @@ func (r *ApplicationRepository) RecoverExpiredRuns(now time.Time) (int, error) {
 		return 0, err
 	}
 	type stuck struct {
-		id                    int64
-		attempt, maxAttempts  int
+		id                   int64
+		attempt, maxAttempts int
 	}
 	var list []stuck
 	for rows.Next() {
