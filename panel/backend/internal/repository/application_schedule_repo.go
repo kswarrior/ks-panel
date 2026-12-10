@@ -19,6 +19,8 @@ func NewApplicationScheduleRepository(db *sql.DB) *ApplicationScheduleRepository
 	return &ApplicationScheduleRepository{db: db}
 }
 
+func (r *ApplicationScheduleRepository) DB() *sql.DB { return r.db }
+
 func (r *ApplicationScheduleRepository) engine() string { return detectEngine(r.db) }
 
 func (r *ApplicationScheduleRepository) rebind(q string) string { return db.Rebind(r.engine(), q) }
