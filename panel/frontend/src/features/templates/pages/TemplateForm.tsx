@@ -689,9 +689,11 @@ const TemplateForm: React.FC = () => {
             onImageDefault={(i) => setForm((f) => ({ ...f, images: f.images.map((r, j) => ({ ...r, is_default: j === i ? !r.is_default : false })), default_image: '' }))}
             onMultiImageChange={(on) => setForm((f) => {
               if (on) {
-                // Multi-image mode needs at least one runtime row.
+                // Multi-image mode needs at least one runtime row. Seed it
+                // from the current single image and flag it default so the
+                // deploy picker resolves it ahead of the legacy top-level image.
                 if (f.images.length > 0) return f;
-                return { ...f, images: [emptyTemplateImage()] };
+                return { ...f, images: [{ ...emptyTemplateImage(), image: f.image.trim(), is_default: true }] };
               }
               // Collapse to single-image mode: keep the default runtime's
               // image as the normal image field when it was the only source.
