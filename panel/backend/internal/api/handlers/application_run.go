@@ -87,10 +87,12 @@ func effectiveGrantedCapabilities(repo *repository.ApplicationRepository, appID 
 // requires APPLICATIONS_TRUSTED_HOST (or MANAGE_APPLICATIONS). Sandboxed
 // modes rely on the workload boundary.
 func enforceRunCapabilities(r *http.Request, repo *repository.ApplicationRepository, appID int64, mode string, uid int64, granted []appspec.PermissionReq) error {
-	if err := appspec.CapabilityEnforcementError(mode, granted); err != nil {
-		return err
+	if mode != models.AppExecModeHost {
+		// Sandboxed modes rely on the workload boundary; the registry still
+		// validates the granted rows at enqueue time.
+		return appspec.CapabilityEnforcementError(mode, granted)
 	}
-	if mode != models.AppExecModeHost || len(granted) == 0 {
+	if len(granted) == 0 {
 		return nil
 	}
 	con, err := repository.OpenDB()
