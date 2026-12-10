@@ -83,12 +83,12 @@ export const TemplateEnvironmentSection: React.FC<EnvironmentSectionProps> = ({
   const [editingMountIdx, setEditingMountIdx] = useState<number | null>(null);
   const nonDocker = kind !== 'docker';
   const isHost = kind === 'host';
-  const multiImage = (images?.length ?? 0) > 0;
   // Editable multi-image only when the parent wired the callbacks (the
   // instance deploy form reuses this section read-only).
   const canEditImages = !!(
     images && onImageUpdate && onImageAdd && onImageDelete && onImageDefault && onMultiImageChange
   );
+  const multiImage = canEditImages && (images?.length ?? 0) > 0;
   const runtimeLabel = kind === 'docker' ? 'Docker image (registry)' 
     : kind === 'multipass' ? 'Multipass image (e.g. ubuntu-lts)'
     : kind === 'kvm' ? 'KVM ISO path'
