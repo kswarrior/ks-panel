@@ -19,6 +19,8 @@ import (
 
 	"github.com/example/kspanel/internal/api"
 	"github.com/example/kspanel/internal/api/handlers"
+	"github.com/example/kspanel/internal/appexec"
+	"github.com/example/kspanel/internal/appsched"
 	"github.com/example/kspanel/internal/banner"
 	"github.com/example/kspanel/internal/cli/print"
 	"github.com/example/kspanel/internal/config"
@@ -303,6 +305,13 @@ func runLaunch(cmd *cobra.Command, args []string) error {
 	schedCtx, schedCancel := context.WithCancel(context.Background())
 	defer schedCancel()
 	scheduler.Start(schedCtx)
+
+	// Durable application run queue: claim queued application_runs rows,
+	// execute them on the selected edge/panel target, renew leases, poll the
+	// cancel flag and retry infrastructure failures. Application schedules
+	// are evaluated by appsched, which enqueues through the same repository.
+	appexec.Start(schedCtx)
+	appsched.Start(schedCtx)
 
 	// Start the ticket/notification mail worker (065): in-process queue with
 	// retries (3 attempts, 2s/10s backoff). Handlers EnqueueMail and return
