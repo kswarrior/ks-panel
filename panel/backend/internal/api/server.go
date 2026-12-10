@@ -671,22 +671,48 @@ func NewRouter() http.Handler {
 			// then the same parse + insert path the file upload uses. SSRF-
 			// guarded (only public IPs, DNS-pinned, size/time capped).
 			r.With(requireUmbrellaOrAction(appsG, permissions.ActionCreate)).Post("/url", handlers.InstallApplicationFromURLHandler)
+			// Static collection routes must be declared before /{id}.
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsInstallationsKey, permissions.ApplicationsViewKey)).Get("/installations", handlers.ListApplicationInstallationsHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsViewLogsKey, permissions.ApplicationsViewKey)).Get("/runs/{runID}", handlers.GetApplicationRunHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsRunKey, permissions.ApplicationsEditKey)).Post("/runs/{runID}/cancel", handlers.CancelApplicationRunHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsInstallationsKey, permissions.ApplicationsViewKey)).Get("/installations/{installID}", handlers.GetApplicationInstallationHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsConfigureKey, permissions.ApplicationsEditKey)).Put("/installations/{installID}", handlers.UpdateApplicationInstallationHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsInstallationsKey, permissions.ApplicationsDeleteKey)).Delete("/installations/{installID}", handlers.DeleteApplicationInstallationHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsRunKey, permissions.ApplicationsEditKey)).Post("/installations/{installID}/start", handlers.StartApplicationInstallationHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsRunKey, permissions.ApplicationsEditKey)).Post("/installations/{installID}/stop", handlers.StopApplicationInstallationHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsInstallationsKey, permissions.ApplicationsViewKey)).Get("/installations/{installID}/status", handlers.ReconcileApplicationInstallationHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsViewLogsKey, permissions.ApplicationsViewKey)).Get("/installations/{installID}/logs", handlers.ApplicationInstallationLogsHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsSchedulesKey, permissions.ApplicationsEditKey)).Put("/schedules/{scheduleID}", handlers.UpdateApplicationScheduleHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsSchedulesKey, permissions.ApplicationsEditKey)).Post("/schedules/{scheduleID}/toggle", handlers.SetApplicationScheduleEnabledHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsSchedulesKey, permissions.ApplicationsDeleteKey)).Delete("/schedules/{scheduleID}", handlers.DeleteApplicationScheduleHandler)
 			r.With(requireUmbrellaOrAction(appsG, permissions.ActionView)).Get("/{id}", handlers.GetApplicationHandler)
 			r.With(requireUmbrellaOrAction(appsG, permissions.ActionEdit)).Put("/{id}", handlers.UpdateApplicationHandler)
 			r.With(requireUmbrellaOrAction(appsG, permissions.ActionDelete)).Delete("/{id}", handlers.DeleteApplicationHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsDeleteKey, permissions.ApplicationsEditKey)).Post("/{id}/restore", handlers.RestoreApplicationHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsDeleteKey)).Delete("/{id}/purge", handlers.PurgeApplicationHandler)
 			// Per-capability approval: the admin's explicit "yes/no" for each
 			// requested permission. Activation refuses to flip until every
 			// requested cap has granted = true.
 			r.With(requireUmbrellaOrAction(appsG, permissions.ActionEdit)).Put("/{id}/grants", handlers.SetApplicationGrantsHandler)
-			r.With(requireUmbrellaOrAction(appsG, permissions.ActionEdit)).Post("/{id}/activate", handlers.ActivateApplicationHandler)
-			r.With(requireUmbrellaOrAction(appsG, permissions.ActionEdit)).Post("/{id}/deactivate", handlers.DeactivateApplicationHandler)
-			r.With(requireUmbrellaOrAction(appsG, permissions.ActionEdit)).Post("/{id}/env", handlers.UpdateApplicationEnvHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsActivateKey, permissions.ApplicationsEditKey)).Post("/{id}/activate", handlers.ActivateApplicationHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsActivateKey, permissions.ApplicationsEditKey)).Post("/{id}/deactivate", handlers.DeactivateApplicationHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsConfigureKey, permissions.ApplicationsEditKey)).Post("/{id}/env", handlers.UpdateApplicationEnvHandler)
 			// One-shot execution of the application's script on a chosen
 			// target (registered node / panel host via its local node or
-			// direct shell; host or container/VM exec mode). EDIT-gated like
-			// activation because a run executes arbitrary staged code.
-			r.With(requireUmbrellaOrAction(appsG, permissions.ActionEdit)).Post("/{id}/run", handlers.RunApplicationHandler)
+			// direct shell; host or container/VM exec mode). Run-gated because
+			// it executes arbitrary staged code; EDIT stays a compatibility
+			// fallback for roles seeded before the granular keys.
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsRunKey, permissions.ApplicationsEditKey)).Post("/{id}/run", handlers.RunApplicationHandler)
 			r.With(requireUmbrellaOrAction(appsG, permissions.ActionView)).Get("/{id}/runs", handlers.ListApplicationRunsHandler)
+			// Persistent installations (supervised processes) + their config.
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsInstallationsKey, permissions.ApplicationsEditKey)).Post("/{id}/installations", handlers.CreateApplicationInstallationHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsInstallationsKey, permissions.ApplicationsViewKey)).Get("/{id}/installations", handlers.ListApplicationInstallationsHandler)
+			// Schedules + catalog secrets.
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsSchedulesKey, permissions.ApplicationsViewKey)).Get("/{id}/schedules", handlers.ListApplicationSchedulesHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsSchedulesKey, permissions.ApplicationsEditKey)).Post("/{id}/schedules", handlers.CreateApplicationScheduleHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsSecretsKey, permissions.ApplicationsEditKey)).Get("/{id}/secrets", handlers.ListApplicationSecretsHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsSecretsKey, permissions.ApplicationsEditKey)).Put("/{id}/secrets", handlers.SetApplicationSecretsHandler)
+			r.With(requireAnyPermission(permissions.ManageApplicationsKey, permissions.ApplicationsSecretsKey, permissions.ApplicationsEditKey)).Delete("/{id}/secrets/{key}", handlers.DeleteApplicationSecretHandler)
 		})
 
 		// Admin: Stacks management. MANAGE_STACKS (umbrella) implies every action;
