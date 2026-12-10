@@ -250,6 +250,20 @@ func (e *Executor) runOnLocalNode(ctx context.Context, mode, workload, cmd strin
 }
 
 func execOnClient(ctx context.Context, client *edge.Client, mode, workload, cmd string, files []edge.ExecFile, env map[string]string, timeout int, runKey string, cancelled *atomic.Bool, nodeID int64, nodeName string) Result {
+	if runKey != "" {
+		// The watcher cancels ctx when the durable cancel flag is set; also
+		// tell the edge explicitly so the process group is killed even if
+		// the HTTP connection lingers.
+		go func() {
+			<-ctx.Done()
+			if !cancelled.Load() {
+				return
+			}
+			cctx, ccancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer ccancel()
+			_, _ = client.CancelExec(cctx, runKey)
+		}()
+	}
 	if mode == models.AppExecModeHost {
 		resp, err := client.HostExecCtx(ctx, edge.HostExecRequest{
 			Command: cmd, Files: files, Env: env, TimeoutSec: timeout, RunKey: runKey,
@@ -365,17 +379,23 @@ func TruncateOutput(s string) string {
 	return cut
 }
 
-// isLocalNode mirrors handlers.isLocalNode: a panel-host edge is identified by
-// a loopback base URL or the explicit "local" marker in its name.
+// isLocalNode mirrors handlers.isLocalNode: explicit local_* connection
+// modes win, then loopback address sniffing covers legacy direct rows.
 func isLocalNode(n *models.Node) bool {
 	if n == nil {
 		return false
 	}
-	base := strings.ToLower(strings.TrimSpace(n.BaseURL))
-	if strings.Contains(base, "127.0.0.1") || strings.Contains(base, "localhost") || strings.Contains(base, "::1") {
+	switch strings.ToLower(strings.TrimSpace(n.ConnectionMode)) {
+	case "local_port", "local_wss", "local_both":
+		return true
+	case "reverse_tunnel":
+		return false
+	}
+	addr := strings.TrimSpace(n.Address)
+	if strings.HasPrefix(addr, "127.") || strings.HasPrefix(addr, "localhost:") || addr == "localhost" {
 		return true
 	}
-	return strings.Contains(strings.ToLower(n.Name), "local")
+	return addr == "::1" || strings.HasPrefix(addr, "::1:") || strings.HasPrefix(addr, "[::1]")
 }
 
 // RetryDelay is the exponential-ish backoff used between attempts.
