@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { glassFieldClass } from '@/shared/components/ui/Field';
 import type { TemplateImage } from '@/features/templates/types/templateForm';
 
@@ -26,6 +26,13 @@ export const TemplateImagesSection: React.FC<ImagesSectionProps> = ({
   addBtn,
 }) => {
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  // Open the freshly added runtime row straight away — a collapsed empty
+  // "unnamed" card would hide the required Name / Image fields.
+  const prevCount = useRef(images.length);
+  useEffect(() => {
+    if (images.length > prevCount.current) setEditingIdx(images.length - 1);
+    prevCount.current = images.length;
+  }, [images.length]);
 
   return (
     <div className={sectionCls}>
@@ -38,10 +45,9 @@ export const TemplateImagesSection: React.FC<ImagesSectionProps> = ({
         </button>
       </div>
       <p className="text-[11px] text-gray-500 mb-2">
-        Named runtimes the operator picks at deploy time (e.g. Java 21 vs Java 17). The
-        top-level Image above stays the implicit default; the ★ row is the default when
-        set. Per-image env differences live on the Env Variables tab (per-var image
-        selector + auto-set).
+        Named runtimes the operator picks at deploy time (e.g. Java 21 vs Java 17). At
+        least one runtime is required; the ★ row is the default when set. Per-image env
+        differences live on the Env Variables tab (per-var image selector + auto-set).
       </p>
       {images.length === 0 && (
         <p className="text-xs text-gray-500 border border-dashed border-white/10 rounded-md px-3 py-2">

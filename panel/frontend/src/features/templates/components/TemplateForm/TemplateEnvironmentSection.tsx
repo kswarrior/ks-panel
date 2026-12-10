@@ -26,6 +26,9 @@ export interface EnvironmentSectionProps {
   onImageAdd?: () => void;
   onImageDelete?: (i: number) => void;
   onImageDefault?: (i: number) => void;
+  // Multi-image mode toggle: ON seeds the first runtime row (at least one
+  // is required), OFF collapses back to the single image field.
+  onMultiImageChange?: (on: boolean) => void;
   // Ports
   ports: PortMappingInput[];
   onPortUpdate: (i: number, patch: Partial<PortMappingInput>) => void;
@@ -58,6 +61,7 @@ export const TemplateEnvironmentSection: React.FC<EnvironmentSectionProps> = ({
   onImageAdd,
   onImageDelete,
   onImageDefault,
+  onMultiImageChange,
   ports,
   onPortUpdate,
   onPortAdd,
@@ -79,6 +83,12 @@ export const TemplateEnvironmentSection: React.FC<EnvironmentSectionProps> = ({
   const [editingMountIdx, setEditingMountIdx] = useState<number | null>(null);
   const nonDocker = kind !== 'docker';
   const isHost = kind === 'host';
+  const multiImage = (images?.length ?? 0) > 0;
+  // Editable multi-image only when the parent wired the callbacks (the
+  // instance deploy form reuses this section read-only).
+  const canEditImages = !!(
+    images && onImageUpdate && onImageAdd && onImageDelete && onImageDefault && onMultiImageChange
+  );
   const runtimeLabel = kind === 'docker' ? 'Docker image (registry)' 
     : kind === 'multipass' ? 'Multipass image (e.g. ubuntu-lts)'
     : kind === 'kvm' ? 'KVM ISO path'
@@ -124,6 +134,28 @@ export const TemplateEnvironmentSection: React.FC<EnvironmentSectionProps> = ({
       {/* Section B: Infra & Environment */}
       <div className={sectionCls}>
         <h4 className="text-sm font-semibold uppercase tracking-wide text-gray-400 mb-1">Section B · Infra & Environment</h4>
+        <div className={canEditImages ? 'flex items-center justify-between gap-3 flex-wrap' : 'hidden'}>
+          <div>
+            <span className="block text-sm font-medium text-gray-300 ks-label">Multi-image</span>
+            <p className="text-[11px] text-gray-500">
+              {multiImage
+                ? 'Named runtimes — the operator picks one at deploy time (★ = default). At least one runtime is required.'
+                : 'Off — the template deploys the single image below. Turn on to offer named runtime images instead.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={multiImage}
+            aria-label="Multi-image template"
+            onClick={() => onMultiImageChange?.(!multiImage)}
+            className={`relative w-9 h-5 rounded-full transition shrink-0 ${multiImage ? 'bg-green-600' : 'bg-neutral-700'}`}
+          >
+            <span className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full transition ${multiImage ? 'translate-x-4' : ''}`} />
+          </button>
+        </div>
+
+        {!multiImage && (
         <div>
           <label className={labelCls}>{runtimeLabel}</label>
           <input
@@ -137,14 +169,15 @@ export const TemplateEnvironmentSection: React.FC<EnvironmentSectionProps> = ({
             Variables work here: <code className="font-mono text-gray-400">{'{{IMAGE}}'}</code> / <code className="font-mono text-gray-400">{'${IMAGE}'}</code> / <code className="font-mono text-gray-400">{'$(IMAGE)'}</code> + a select env var = multi-image template.
           </p>
         </div>
+        )}
 
-        {onImageUpdate && onImageAdd && onImageDelete && onImageDefault && images ? (
+        {multiImage && canEditImages ? (
           <TemplateImagesSection
-            images={images}
-            onImageUpdate={onImageUpdate}
-            onImageAdd={onImageAdd}
-            onImageDelete={onImageDelete}
-            onImageDefault={onImageDefault}
+            images={images!}
+            onImageUpdate={onImageUpdate!}
+            onImageAdd={onImageAdd!}
+            onImageDelete={onImageDelete!}
+            onImageDefault={onImageDefault!}
             sectionCls={sectionCls}
             labelCls={labelCls}
             monoCls={monoCls}
