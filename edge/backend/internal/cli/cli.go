@@ -16,10 +16,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/example/ksedge/internal/appsvc"
 	"github.com/example/ksedge/internal/attach"
 	"github.com/example/ksedge/internal/config"
 	"github.com/example/ksedge/internal/exec"
+	"github.com/example/ksedge/internal/execcancel"
 	"github.com/example/ksedge/internal/execrpc"
+	"github.com/example/ksedge/internal/execstage"
 	"github.com/example/ksedge/internal/files"
 	"github.com/example/ksedge/internal/health"
 	"github.com/example/ksedge/internal/heartbeat"
@@ -81,14 +84,14 @@ func launchCmd() *cobra.Command {
 		Use:   "launch",
 		Short: "Run the edge agent (heartbeat + local HTTP server)",
 		RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, err := config.Load(configPath)
-		if err != nil {
-			// Missing config.toml is fine for the panel's localnode flow
-			// where the operator only supplied a port. Fall back to the
-			// documented defaults so the health endpoint still starts;
-			// the panel can push a populated config.toml later.
-			if errors.Is(err, os.ErrNotExist) {
-				log.Printf("config.toml not found at %s — starting with defaults (token + panel_url unset)", configPath)
+			cfg, err := config.Load(configPath)
+			if err != nil {
+				// Missing config.toml is fine for the panel's localnode flow
+				// where the operator only supplied a port. Fall back to the
+				// documented defaults so the health endpoint still starts;
+				// the panel can push a populated config.toml later.
+				if errors.Is(err, os.ErrNotExist) {
+					log.Printf("config.toml not found at %s — starting with defaults (token + panel_url unset)", configPath)
 					cfg = config.Default()
 				} else {
 					return err
@@ -154,13 +157,13 @@ func launchCmd() *cobra.Command {
 			rootCtx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stopSignals()
 			go sender.Run(rootCtx)
-		// WSS reverse tunnel: keep a persistent websocket to the panel so the
-		// panel can push RPCs without dialing the edge directly. Only for
-		// tunnel modes (reverse_tunnel / local_wss / both / local_both);
-		// direct and local_port use plain HTTP and don't need the extra
-		// websocket.
-		mode := strings.ToLower(strings.TrimSpace(cfg.ConnectionMode))
-		if mode == "reverse_tunnel" || mode == "local_wss" || mode == "both" || mode == "local_both" {
+			// WSS reverse tunnel: keep a persistent websocket to the panel so the
+			// panel can push RPCs without dialing the edge directly. Only for
+			// tunnel modes (reverse_tunnel / local_wss / both / local_both);
+			// direct and local_port use plain HTTP and don't need the extra
+			// websocket.
+			mode := strings.ToLower(strings.TrimSpace(cfg.ConnectionMode))
+			if mode == "reverse_tunnel" || mode == "local_wss" || mode == "both" || mode == "local_both" {
 				portForTunnel := cfg.ListenPortOr(4040)
 				if port != 0 {
 					portForTunnel = port
@@ -269,6 +272,21 @@ func runHealthServer(cfg config.Config, ctx context.Context, sftpPort int) error
 	// (panel host fallback / a node's own filesystem) rather than a
 	// container or VM. Same shared-token gate as every other RPC.
 	mux.Handle("/api/edge/host-exec", hostexec.Handler(cfg.Token))
+	// Real cancellation + status for durable application runs: the panel
+	// enqueues a run, the exec handlers register the run key, and these
+	// endpoints cancel/inspect the actual process instead of only flipping a
+	// DB flag.
+	mux.Handle("/api/edge/exec-cancel", execcancel.Global.Handler(cfg.Token, false))
+	mux.Handle("/api/edge/exec-status", execcancel.Global.Handler(cfg.Token, true))
+	// Persistent installation supervisor (start/stop/status/logs/delete).
+	// State lives under instances_dir/applications so it survives edge
+	// restarts; the supervisor adopts still-running processes on boot.
+	appSupervisor, supErr := appsvc.NewSupervisor(cfg.AppsDirOr())
+	if supErr != nil {
+		log.Printf("ksedge: application supervisor disabled: %v", supErr)
+	} else {
+		mux.Handle("/api/edge/apps/", appsvc.Handler(cfg.Token, appSupervisor))
+	}
 	mux.Handle("/api/edge/files", files.Handler(cfg.Token))
 	// Read-only browser for the daemon's own instance-files directory
 	// (instances_dir) with that directory as root — the panel's
@@ -456,9 +474,9 @@ func recoverPanic(h http.Handler) http.Handler {
 // truncation deterministically rather than silently reading until EOF.
 func edgeBodyLimit(h http.Handler) http.Handler {
 	const (
-		smallLimit   int64 = 1 << 20 // 1 MiB — every JSON RPC
-		hostExecLim  int64 = 8 << 20 // 8 MiB — host-exec with inline script files
-		filesLimit   int64 = 4 << 30 // 4 GiB — file manager uploads (streamed, not buffered)
+		smallLimit  int64 = 1 << 20                   // 1 MiB — every tiny JSON RPC
+		hostExecLim int64 = execstage.MaxRequestBytes // 33 MiB — exec-rpc/host-exec + staged files
+		filesLimit  int64 = 4 << 30                   // 4 GiB — file manager uploads (streamed, not buffered)
 	)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body == nil {
@@ -469,7 +487,7 @@ func edgeBodyLimit(h http.Handler) http.Handler {
 		switch r.URL.Path {
 		case "/api/edge/files", "/api/edge/hostfiles":
 			limit = filesLimit
-		case "/api/edge/host-exec", "/api/edge/exec-rpc":
+		case "/api/edge/host-exec", "/api/edge/exec-rpc", "/api/edge/apps/start":
 			limit = hostExecLim
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)

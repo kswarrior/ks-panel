@@ -75,8 +75,8 @@ type Config struct {
 // behaviour of the original flag-only launcher).
 func Default() Config {
 	return Config{
-		PanelURL:                "http://localhost:5050",
-		ListenPort:              4040,
+		PanelURL:                 "http://localhost:5050",
+		ListenPort:               4040,
 		HeartbeatIntervalSeconds: 60,
 	}
 }
@@ -170,6 +170,14 @@ func (c Config) InstancesDirOr(def string) string {
 		return DefaultInstancesDir
 	}
 	return ResolveInstancesDir(raw)
+}
+
+// AppsDirOr returns the persistent application-installation state directory
+// (supervised processes, staged files, logs) under instances_dir. Keeping it
+// inside instances_dir means existing backup/permission assumptions already
+// cover it; it is never exposed through the instance-files browser root.
+func (c Config) AppsDirOr() string {
+	return filepath.Join(c.InstancesDirOr(""), "applications")
 }
 
 // ResolveInstancesDir turns an operator-supplied instances_dir string into an

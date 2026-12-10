@@ -17,7 +17,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -97,21 +96,21 @@ type DeleteRequest struct {
 
 // ServiceStatus is the wire status envelope.
 type ServiceStatus struct {
-	OK      bool   `json:"ok"`
-	ID      int64  `json:"installation_id"`
-	Status  string `json:"status"`
-	PID     int    `json:"pid"`
-	Revision int64 `json:"revision"`
-	StartedAt string `json:"started_at,omitempty"`
-	StoppedAt string `json:"stopped_at,omitempty"`
-	UptimeSec int64 `json:"uptime_sec"`
-	LastExitCode int `json:"last_exit_code"`
-	LastError    string `json:"last_error,omitempty"`
-	AutoRestart  bool   `json:"auto_restart"`
-	RestartCount int    `json:"restart_count"`
-	LogBytesStdout int64 `json:"log_bytes_stdout"`
-	LogBytesStderr int64 `json:"log_bytes_stderr"`
-	Error string `json:"error,omitempty"`
+	OK             bool   `json:"ok"`
+	ID             int64  `json:"installation_id"`
+	Status         string `json:"status"`
+	PID            int    `json:"pid"`
+	Revision       int64  `json:"revision"`
+	StartedAt      string `json:"started_at,omitempty"`
+	StoppedAt      string `json:"stopped_at,omitempty"`
+	UptimeSec      int64  `json:"uptime_sec"`
+	LastExitCode   int    `json:"last_exit_code"`
+	LastError      string `json:"last_error,omitempty"`
+	AutoRestart    bool   `json:"auto_restart"`
+	RestartCount   int    `json:"restart_count"`
+	LogBytesStdout int64  `json:"log_bytes_stdout"`
+	LogBytesStderr int64  `json:"log_bytes_stderr"`
+	Error          string `json:"error,omitempty"`
 }
 
 // StartResponse adds the idempotency signal.
@@ -122,32 +121,32 @@ type StartResponse struct {
 
 // LogsResponse carries one tail chunk plus the full current file size.
 type LogsResponse struct {
-	OK     bool   `json:"ok"`
-	Stream string `json:"stream"`
-	Data   string `json:"data"`
-	Size   int64  `json:"size"`
-	Truncated bool `json:"truncated"`
-	Error  string `json:"error,omitempty"`
+	OK        bool   `json:"ok"`
+	Stream    string `json:"stream"`
+	Data      string `json:"data"`
+	Size      int64  `json:"size"`
+	Truncated bool   `json:"truncated"`
+	Error     string `json:"error,omitempty"`
 }
 
 type persisted struct {
-	ID            int64             `json:"id"`
-	Revision      int64             `json:"revision"`
-	Name          string            `json:"name"`
-	Command       string            `json:"command"`
-	Env           map[string]string `json:"env"`
-	AutoRestart   bool              `json:"auto_restart"`
-	Limits        Limits            `json:"limits"`
-	Desired       string            `json:"desired"`
-	Status        string            `json:"status"`
-	PID           int               `json:"pid"`
-	StartTicks    uint64            `json:"start_ticks"`
-	StartedAt     string            `json:"started_at"`
-	StoppedAt     string            `json:"stopped_at"`
-	LastExitCode  int               `json:"last_exit_code"`
-	LastError     string            `json:"last_error"`
-	RestartCount  int               `json:"restart_count"`
-	UpdatedAt     string            `json:"updated_at"`
+	ID           int64             `json:"id"`
+	Revision     int64             `json:"revision"`
+	Name         string            `json:"name"`
+	Command      string            `json:"command"`
+	Env          map[string]string `json:"env"`
+	AutoRestart  bool              `json:"auto_restart"`
+	Limits       Limits            `json:"limits"`
+	Desired      string            `json:"desired"`
+	Status       string            `json:"status"`
+	PID          int               `json:"pid"`
+	StartTicks   uint64            `json:"start_ticks"`
+	StartedAt    string            `json:"started_at"`
+	StoppedAt    string            `json:"stopped_at"`
+	LastExitCode int               `json:"last_exit_code"`
+	LastError    string            `json:"last_error"`
+	RestartCount int               `json:"restart_count"`
+	UpdatedAt    string            `json:"updated_at"`
 }
 
 type service struct {
@@ -295,11 +294,21 @@ func (s *Supervisor) Start(req StartRequest) (StartResponse, error) {
 		svc.mu.Unlock()
 		return StartResponse{}, fmt.Errorf("stale revision %d (current %d)", req.Revision, svc.st.Revision)
 	}
-	if svc.st.PID > 0 && processMatches(svc.st.PID, svc.st.StartTicks) && svc.st.Status == StatusRunning && !svc.stopping {
+	running := svc.st.PID > 0 && processMatches(svc.st.PID, svc.st.StartTicks) && svc.st.Status == StatusRunning && !svc.stopping
+	if running && req.Revision == svc.st.Revision {
 		st := s.statusOfLocked(svc)
 		svc.mu.Unlock()
 		return StartResponse{ServiceStatus: st, AlreadyRunning: true}, nil
 	}
+	svc.mu.Unlock()
+	if running {
+		// A newer revision replaces the workload: stop the old process group
+		// first so the new code actually starts instead of being shadowed.
+		if _, err := s.Stop(StopRequest{InstallationID: req.InstallationID, GraceSec: defaultGraceSec}); err != nil {
+			return StartResponse{}, fmt.Errorf("stop previous revision: %w", err)
+		}
+	}
+	svc.mu.Lock()
 	svc.st.Revision = req.Revision
 	svc.st.Name = strings.TrimSpace(req.Name)
 	svc.st.Command = cmdLine
@@ -470,7 +479,7 @@ func (s *Supervisor) afterExit(svc *service, gen uint64, exitCode int, waitErr e
 
 func (s *Supervisor) restartAfterExit(svc *service, gen uint64) {
 	delays := []time.Duration{time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second}
-	for attempt, d := range delays {
+	for _, d := range delays {
 		time.Sleep(d)
 		svc.mu.Lock()
 		if svc.generation != gen || svc.st.Desired != "running" || !svc.st.AutoRestart {
@@ -534,7 +543,6 @@ func (s *Supervisor) restartAfterExit(svc *service, gen uint64) {
 		svc.mu.Unlock()
 		s.persist(svc)
 		go s.monitor(svc, cmd, gen, stdout, stderr)
-		_ = attempt
 		return
 	}
 	s.failRestart(svc, gen, fmt.Errorf("auto-restart budget exhausted"))
@@ -1014,6 +1022,3 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
-
-// Keep runtime imported for future GOOS-specific rlimit handling.
-var _ = runtime.GOOS
