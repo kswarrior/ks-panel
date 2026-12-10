@@ -47,6 +47,7 @@ Role: single Go API server + serves embedded frontend + talks to edge nodes. DB:
 * `panel/backend/internal/pagelib/` — Instance-page library loader + `library/` embed target. Reads `instance_pages/` on disk first, embedded binary fallback second. See §4.
 * `panel/backend/internal/themelib/` — Same pattern for `themes_market/`.
 * `panel/backend/internal/cli/` — Cobra-style commands (launch, seed, setup-localnode).
+* `panel/backend/internal/builtin/` — Code-owned deployment-template catalog (`specs/*.yaml` embedded), shared by `import:template` CLI and `db.SeedCore` (`Seeded` entries land in a fresh DB).
 * `panel/backend/internal/config/` + `internal/edgeconfig/` + `internal/stackstore/` + `internal/tunnel/` + `internal/oauth/` + `internal/specyaml/` — Infra: config load, node pairing config, external stack registry, tunnel, OAuth, template spec YAML parsing.
 * `panel/backend/internal/cron/` + `internal/scheduler/` + `internal/heartbeat/` + `internal/probe/` + `internal/sysinfo/` + `internal/health/` + `internal/version/` + `internal/secretbox/` + `internal/security/` + `internal/backup/` + `internal/datamove/` + `internal/banner/` + `internal/dbprov/` + `internal/telemetry/` + `internal/themeval/` + `internal/updatewin/` — Background jobs, telemetry, health, version stamp, secrets, rate-limit state, backup, MOTD banner, DB provisioning adapters, telemetry client, theme validation, update windows.
 * `panel/backend/internal/ui/` — Embed target for built frontend (`frontend/dist` copied here by `rebuild.sh`). Never edit directly.
