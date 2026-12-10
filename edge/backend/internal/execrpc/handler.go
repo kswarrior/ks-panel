@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/example/ksedge/internal/drivers"
+	"github.com/example/ksedge/internal/execcancel"
 	"github.com/example/ksedge/internal/execstage"
 )
 
@@ -48,6 +49,10 @@ type Request struct {
 	Env        map[string]string `json:"env,omitempty"`
 	Files      []execstage.File  `json:"files,omitempty"`
 	TimeoutSec int               `json:"timeout_sec,omitempty"`
+	// RunKey is the panel's durable application_runs id (e.g. "apprun-42").
+	// When set the handler registers a cancellation callback so the panel's
+	// cancel RPC kills the actual child process.
+	RunKey string `json:"run_key,omitempty"`
 }
 
 // Response carries the captured process I/O. The shape mirrors the panel's
@@ -81,7 +86,10 @@ func Handler(token string) http.Handler {
 			return
 		}
 		var req Request
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		// MaxRequestBytes matches the panel's MaxWireBodyBytes: the staged
+		// script payload is capped at 4 MiB (execstage), and JSON escaping can
+		// inflate it, so both trust boundaries agree on the envelope size.
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, execstage.MaxRequestBytes)).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, "invalid payload: "+err.Error())
 			return
 		}
@@ -102,6 +110,10 @@ func Handler(token string) http.Handler {
 			writeErr(w, http.StatusBadRequest, "command is required")
 			return
 		}
+		if len(req.Command) > execstage.MaxCommandBytes {
+			writeErr(w, http.StatusBadRequest, "command exceeds 64 KiB")
+			return
+		}
 
 		timeout := defaultTimeout
 		if req.TimeoutSec > 0 {
@@ -112,6 +124,8 @@ func Handler(token string) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
+		unregister := execcancel.Global.Register(req.RunKey, cancel)
+		defer unregister()
 
 		// Build the /bin/sh program via the shared staging package: env
 		// exports, optional file staging into a fresh temp dir, then the

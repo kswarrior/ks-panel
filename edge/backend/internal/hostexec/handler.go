@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"time"
 
+	"github.com/example/ksedge/internal/execcancel"
 	"github.com/example/ksedge/internal/execstage"
 )
 
@@ -30,6 +31,7 @@ type Request struct {
 	Env        map[string]string `json:"env,omitempty"`
 	Files      []execstage.File  `json:"files,omitempty"`
 	TimeoutSec int               `json:"timeout_sec,omitempty"`
+	RunKey     string            `json:"run_key,omitempty"`
 }
 
 // Response carries the captured process I/O. The shape mirrors execrpc's
@@ -59,7 +61,7 @@ func Handler(token string) http.Handler {
 			return
 		}
 		var req Request
-		if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&req); err != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, execstage.MaxRequestBytes)).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, "invalid payload: "+err.Error())
 			return
 		}
@@ -67,7 +69,7 @@ func Handler(token string) http.Handler {
 			writeErr(w, http.StatusUnauthorized, "invalid token")
 			return
 		}
-		if len(req.Command) == 0 || len(req.Command) > 64<<10 {
+		if len(req.Command) == 0 || len(req.Command) > execstage.MaxCommandBytes {
 			writeErr(w, http.StatusBadRequest, "command is required (max 64 KiB)")
 			return
 		}
@@ -88,6 +90,8 @@ func Handler(token string) http.Handler {
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)
 		defer cancel()
+		unregister := execcancel.Global.Register(req.RunKey, cancel)
+		defer unregister()
 
 		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", script)
 		stdout, perr := cmd.StdoutPipe()

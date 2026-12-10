@@ -28,6 +28,14 @@ const (
 	MaxFileBytes   = 1 << 20 // 1 MiB per file
 	MaxTotalBytes  = 4 << 20 // 4 MiB combined payload
 	maxContentLine = 0       // unused placeholder for future streaming support
+
+	// MaxRequestBytes is the JSON envelope cap shared with the panel
+	// (appspec.MaxWireBodyBytes). JSON escaping can inflate content up to 6x,
+	// so this is 8x the staged payload plus 1 MiB of command/env headroom.
+	MaxRequestBytes = 8*MaxTotalBytes + (1 << 20)
+
+	// MaxCommandBytes caps the command string a single exec RPC may carry.
+	MaxCommandBytes = 64 << 10
 )
 
 // File is one staged file. Path must be relative and stay inside the
