@@ -943,7 +943,26 @@
       "crate_dir": ".fast/ports/internal.drivers.normalizeJSON",
       "recorded": 40,
       "calls_seen": 40,
-      "verify": null,
+      "verify": {
+        "built": true,
+        "build_log": null,
+        "total": 248,
+        "derived": 208,
+        "edges": 8,
+        "held_out": 8,
+        "passed": 248,
+        "failed": 0,
+        "failures": [],
+        "micro": {
+          "original_ns": 2702033.6,
+          "rust_ns": 1826338.525,
+          "speedup": 1.47948124786997,
+          "clock_ns": 22.0773
+        },
+        "lang": "go",
+        "source_hash": "0b435300e02d853f",
+        "switched_off": false
+      },
       "enabled": false,
       "lang": "go",
       "owner": "github.com/example/ksedge/internal/drivers.normalizeJSON",
