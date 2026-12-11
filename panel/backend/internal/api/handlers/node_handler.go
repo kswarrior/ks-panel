@@ -878,16 +878,20 @@ type heartbeatRequest struct {
 		LXD       bool `json:"lxd"`
 		Host      bool `json:"host"`
 	} `json:"drivers"`
-	// Per-metric "did the edge actually collect this?" flags the edge now
-	// ships alongside every telemetry snapshot. Missing on legacy edges,
-	// defaulting to false — the panel treats false + zero telemetry as
-	// "no data" so the card shows a "partial" verdict instead of pretending
-	// the zeros are real measurements.
-	HwRAMOK     bool `json:"hw_ram_ok"`
-	HwCPUOK     bool `json:"hw_cpu_ok"`
-	HwDiskOK    bool `json:"hw_disk_ok"`
-	HwUptimeOK  bool `json:"hw_uptime_ok"`
-	HwDriversOK bool `json:"hw_drivers_ok"`
+// Per-metric "did the edge actually collect this?" flags the edge now
+// ships alongside every telemetry snapshot. Missing on legacy edges,
+// defaulting to false — the panel treats false + zero telemetry as
+// "no data" so the card shows a "partial" verdict instead of pretending
+// the zeros are real measurements.
+	HwRAMOK      bool `json:"hw_ram_ok"`
+	HwCPUOK      bool `json:"hw_cpu_ok"`
+	HwDiskOK     bool `json:"hw_disk_ok"`
+	HwUptimeOK   bool `json:"hw_uptime_ok"`
+	HwNetworkOK  bool `json:"hw_network_ok"`
+	HwDriversOK  bool `json:"hw_drivers_ok"`
+	// Network I/O bytes (new field from edge telemetry)
+	NetRxBytes   int64 `json:"net_rx_bytes"`
+	NetTxBytes   int64 `json:"net_tx_bytes"`
 }
 
 // HeartbeatIngestHandler is the public endpoint a ksedge calls once per minute.
@@ -918,6 +922,8 @@ func HeartbeatIngestHandler(w http.ResponseWriter, r *http.Request) {
 		DiskUsed:        req.DiskUsed,
 		DiskTotal:       req.DiskTotal,
 		UptimeSecs:      req.UptimeSecs,
+		NetRxBytes:      req.NetRxBytes,
+		NetTxBytes:      req.NetTxBytes,
 		DriverDocker:    req.Drivers.Docker,
 		DriverKVM:       req.Drivers.KVM,
 		DriverMultipass: req.Drivers.Multipass,
@@ -927,6 +933,7 @@ func HeartbeatIngestHandler(w http.ResponseWriter, r *http.Request) {
 		HwCPUOK:         req.HwCPUOK,
 		HwDiskOK:        req.HwDiskOK,
 		HwUptimeOK:      req.HwUptimeOK,
+		HwNetworkOK:     req.HwNetworkOK,
 		HwDriversOK:     req.HwDriversOK,
 	})
 	if err != nil {
