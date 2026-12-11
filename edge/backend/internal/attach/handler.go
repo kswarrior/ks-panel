@@ -94,12 +94,43 @@ func Handler(token string) http.Handler {
 			return
 		}
 
+		// Create a unique key for this instance attachment to track/prevent duplicates.
+		attachKey := kind + ":" + name
+
 		conn, err := up.Upgrade(w, r, nil)
 		if err != nil {
 			// upgrader.Upgrade already wrote an error response.
 			return
 		}
 		defer conn.Close()
+
+		// Register this attachment to track active connections and prevent duplicates.
+		sessionInfo := &attachSession{
+			kind:      kind,
+			name:      name,
+			conn:      conn,
+			startTime: time.Now(),
+		}
+		// Check if there's already an active attachment for this instance.
+		// If so, close the old one (last-write-wins for console access).
+		if existing, loaded := activeAttachments.LoadOrStore(attachKey, sessionInfo); loaded {
+			if oldSession, ok := existing.(*attachSession); ok && !oldSession.closed.Load() {
+				log.Printf("attach: closing previous session for %s (new connection)", attachKey)
+				oldSession.closed.Store(true)
+				_ = oldSession.conn.Close()
+			}
+			// Replace with new session
+			activeAttachments.Store(attachKey, sessionInfo)
+		}
+		// Ensure we clean up the attachment tracking on exit.
+		defer func() {
+			if current, ok := activeAttachments.Load(attachKey); ok {
+				if current.(*attachSession) == sessionInfo {
+					activeAttachments.Delete(attachKey)
+				}
+			}
+			sessionInfo.closed.Store(true)
+		}()
 
 		// Spawn inside the request context so once the WS closes we
 		// promptly tear down the attach via the driver's attached context.
@@ -125,10 +156,16 @@ func Handler(token string) http.Handler {
 		// a "console ready" state against a session that didn't start.
 		gw.write(map[string]any{"type": "ready"})
 
-		errCh := make(chan error, 2)
+		errCh := make(chan error, 3) // +1 for pong timeout
 
 		go pumpReader(session.Stdout, gw, "stdout")
 		go pumpReader(session.Stderr, gw, "stderr")
+
+		// Ping/pong heartbeat to detect dead connections.
+		// Client should send ping every 30s; we wait up to 60s for pong.
+		pingTicker := time.NewTicker(30 * time.Second)
+		pongReceived := make(chan struct{}, 1)
+		defer pingTicker.Stop()
 
 		// Inbound pump: stdin + control frames (resize is accepted and
 		// ignored — an attached main process has no PTY to resize).
@@ -161,6 +198,41 @@ func Handler(token string) http.Handler {
 				case "close":
 					errCh <- errClientClose
 					return
+				case "pong":
+					// Heartbeat response from client.
+					select {
+					case pongReceived <- struct{}{}:
+					default:
+					}
+				case "ping":
+					// Respond to client ping with pong.
+					gw.write(map[string]any{"type": "pong"})
+				}
+			}
+		}()
+
+		// Ping sender goroutine - sends ping and waits for pong.
+		go func() {
+			defer cancel()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-pingTicker.C:
+					// Send ping
+					gw.write(map[string]any{"type": "ping"})
+					// Wait for pong with timeout
+					select {
+					case <-pongReceived:
+						// Received pong, connection is alive
+					case <-time.After(30 * time.Second):
+						// No pong received, connection likely dead
+						log.Printf("attach: pong timeout for %s, closing", attachKey)
+						errCh <- simpleErr("pong timeout")
+						return
+					case <-ctx.Done():
+						return
+					}
 				}
 			}
 		}()
@@ -247,3 +319,21 @@ var errClientClose = simpleErr("client closed")
 type simpleErr string
 
 func (e simpleErr) Error() string { return string(e) }
+
+// ActiveAttachments returns a snapshot of currently active console attachments.
+// Used for monitoring/debugging.
+func ActiveAttachments() []map[string]any {
+	var result []map[string]any
+	activeAttachments.Range(func(key, value any) bool {
+		if session, ok := value.(*attachSession); ok && !session.closed.Load() {
+			result = append(result, map[string]any{
+				"key":        key,
+				"kind":       session.kind,
+				"name":       session.name,
+				"duration_s": time.Since(session.startTime).Seconds(),
+			})
+		}
+		return true
+	})
+	return result
+}
