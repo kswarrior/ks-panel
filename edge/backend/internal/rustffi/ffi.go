@@ -7,21 +7,15 @@ package rustffi
 #include <stdint.h>
 #include <stddef.h>
 
-typedef struct {
-	const uint8_t *key;
-	size_t key_len;
-	const uint8_t *val;
-	size_t val_len;
-} ks_entry;
-
 int64_t ks_parse_tar_list_total(const uint8_t *ptr, size_t len);
 int32_t ks_normalize_json(const uint8_t *ptr, size_t len, size_t *out_start, size_t *out_len);
-uint8_t *ks_substitute(const uint8_t *v, size_t v_len, const ks_entry *entries, size_t n_entries, size_t *out_len, int32_t *out_changed);
+uint8_t *ks_substitute(const uint8_t *v, size_t v_len, const uint8_t *blob, size_t blob_len, size_t n_entries, size_t *out_len, int32_t *out_changed);
 void ks_free(uint8_t *ptr, size_t len);
 */
 import "C"
 
 import (
+	"encoding/binary"
 	"strings"
 	"unsafe"
 )
@@ -33,6 +27,31 @@ func dataOf(s string) *C.uint8_t {
 		return nil
 	}
 	return (*C.uint8_t)(unsafe.Pointer(unsafe.StringData(s)))
+}
+
+func bytesOf(b []byte) *C.uint8_t {
+	if len(b) == 0 {
+		return nil
+	}
+	return (*C.uint8_t)(unsafe.Pointer(unsafe.SliceData(b)))
+}
+
+func encodeEnv(env map[string]string) ([]byte, int) {
+	size := 0
+	for k, val := range env {
+		size += 8 + len(k) + len(val)
+	}
+	blob := make([]byte, 0, size)
+	var hdr [4]byte
+	for k, val := range env {
+		binary.LittleEndian.PutUint32(hdr[:], uint32(len(k)))
+		blob = append(blob, hdr[:]...)
+		blob = append(blob, k...)
+		binary.LittleEndian.PutUint32(hdr[:], uint32(len(val)))
+		blob = append(blob, hdr[:]...)
+		blob = append(blob, val...)
+	}
+	return blob, len(env)
 }
 
 // ParseTarListTotal mirrors internal/pageaction.parseTarListTotal.
@@ -57,20 +76,12 @@ func Substitute(v string, env map[string]string) string {
 	if len(env) == 0 || (!strings.Contains(v, "{{") && !strings.Contains(v, "${") && !strings.Contains(v, "$(")) {
 		return v
 	}
-	entries := make([]C.ks_entry, 0, len(env))
-	for k, val := range env {
-		entries = append(entries, C.ks_entry{
-			key:     dataOf(k),
-			key_len: C.size_t(len(k)),
-			val:     dataOf(val),
-			val_len: C.size_t(len(val)),
-		})
-	}
+	blob, n := encodeEnv(env)
 	var outLen C.size_t
 	var changed C.int32_t
 	ptr := C.ks_substitute(
 		dataOf(v), C.size_t(len(v)),
-		&entries[0], C.size_t(len(entries)),
+		bytesOf(blob), C.size_t(len(blob)), C.size_t(n),
 		&outLen, &changed,
 	)
 	if changed == 0 {
