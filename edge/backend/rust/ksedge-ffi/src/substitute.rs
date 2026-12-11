@@ -38,7 +38,8 @@ fn replace_all(hay: &[u8], needle: &[u8], val: &[u8]) -> Vec<u8> {
 }
 
 fn simple_key(k: &[u8]) -> bool {
-    !k.iter().any(|b| matches!(b, b'{' | b'}' | b'$' | b'(' | b')'))
+    !k.iter()
+        .any(|b| matches!(b, b'{' | b'}' | b'$' | b'(' | b')'))
 }
 
 fn safe_value(v: &[u8]) -> bool {
@@ -157,7 +158,10 @@ mod tests {
     #[test]
     fn basic() {
         let env = [("TAG", "v2"), ("IMAGE", "nginx:alpine")];
-        assert_eq!(run("deploy {{TAG}} ${IMAGE} {{MISSING}}", &env), "deploy v2 nginx:alpine {{MISSING}}");
+        assert_eq!(
+            run("deploy {{TAG}} ${IMAGE} {{MISSING}}", &env),
+            "deploy v2 nginx:alpine {{MISSING}}"
+        );
         assert_eq!(run("plain", &env), "plain");
         assert_eq!(run("x", &[]), "x");
         assert_eq!(run("{{TAG}}|${TAG}|$(TAG)", &[("TAG", "v")]), "v|v|v");

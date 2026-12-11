@@ -68,7 +68,7 @@ func NormalizeJSON(s string) string {
 	if C.ks_normalize_json(dataOf(s), C.size_t(len(s)), &start, &n) == 0 {
 		return ""
 	}
-	return s[int(start) : int(start+n)]
+	return s[int(start):int(start+n)]
 }
 
 // Substitute mirrors internal/install.substitute.
@@ -91,5 +91,5 @@ func Substitute(v string, env map[string]string) string {
 	if outLen == 0 {
 		return ""
 	}
-	return C.GoStringN((*C.char)(unsafe.Pointer(ptr)), C.int(outLen))
+	return strings.Clone(unsafe.String((*byte)(unsafe.Pointer(ptr)), int(outLen)))
 }

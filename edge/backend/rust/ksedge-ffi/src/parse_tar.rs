@@ -6,10 +6,16 @@ fn ascii_space(b: u8) -> bool {
 fn is_go_space(c: char) -> bool {
     matches!(
         c,
-        '\t' | '\n' | '\u{000b}' | '\u{000c}' | '\r' | ' '
-            | '\u{0085}' | '\u{00a0}' | '\u{1680}'
-            | '\u{2000}'..='\u{200a}'
-            | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
+        '\t' | '\n'
+            | '\u{000b}'
+            | '\u{000c}'
+            | '\r'
+            | ' '
+            | '\u{0085}'
+            | '\u{00a0}'
+            | '\u{1680}'
+            | '\u{2000}'
+            ..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
     )
 }
 
@@ -106,7 +112,11 @@ fn parse_int64(field: &[u8]) -> Option<i64> {
             return None;
         }
     }
-    Some(if neg { (n as i64).wrapping_neg() } else { n as i64 })
+    Some(if neg {
+        (n as i64).wrapping_neg()
+    } else {
+        n as i64
+    })
 }
 
 pub fn parse_tar_list_total(raw: &[u8]) -> i64 {
@@ -191,7 +201,10 @@ mod tests {
 
     #[test]
     fn sums_third_column() {
-        assert_eq!(go("-rw-r--r-- u/g 100 2024-01-01 a\n-rw-r--r-- u/g 200 2024-01-01 b\n"), 300);
+        assert_eq!(
+            go("-rw-r--r-- u/g 100 2024-01-01 a\n-rw-r--r-- u/g 200 2024-01-01 b\n"),
+            300
+        );
         assert_eq!(go(""), 0);
         assert_eq!(go("one two\n"), 0);
         assert_eq!(go("a b -5\n"), 0);
