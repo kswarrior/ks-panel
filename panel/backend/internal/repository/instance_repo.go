@@ -352,16 +352,25 @@ func nullableInt64(v int64) any {
 // start/stop/destroy handlers and by a future inspect reconciliation loop.
 // It also maintains started_at for uptime: set to now when entering running,
 // cleared when entering stopped/destroyed, otherwise left as-is.
+// Uses optimistic locking via lock_version to prevent race conditions.
 func (r *InstanceRepository) SetStatus(id int64, status, extID, errMsg string) error {
-	res, err := r.db.Exec(`UPDATE instances SET status = ?, external_id = COALESCE(NULLIF(?,''), external_id), error = ?, started_at = CASE WHEN ? = 'running' THEN CURRENT_TIMESTAMP WHEN ? IN ('stopped','destroyed') THEN NULL ELSE started_at END, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-		status, extID, errMsg, status, status, id)
-	if err != nil {
-		return err
+	for {
+		var currentVersion int
+		err := r.db.QueryRow(`SELECT lock_version FROM instances WHERE id = ?`, id).Scan(&currentVersion)
+		if err != nil {
+			return fmt.Errorf("instance not found")
+		}
+		res, err := r.db.Exec(`UPDATE instances SET status = ?, external_id = COALESCE(NULLIF(?,''), external_id), error = ?, started_at = CASE WHEN ? = 'running' THEN CURRENT_TIMESTAMP WHEN ? IN ('stopped','destroyed') THEN NULL ELSE started_at END, updated_at = CURRENT_TIMESTAMP, lock_version = lock_version + 1 WHERE id = ? AND lock_version = ?`,
+			status, extID, errMsg, status, status, id, currentVersion)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			// Retry with new version
+			continue
+		}
+		return nil
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("instance not found")
-	}
-	return nil
 }
 
 // SetExternalID updates the workload's external id (docker recreates the
@@ -376,6 +385,60 @@ func (r *InstanceRepository) SetExternalID(id int64, extID string) error {
 		return fmt.Errorf("instance not found")
 	}
 	return nil
+}
+
+// SetRequestedState updates the requested_state field with optimistic locking.
+// Returns the new lock_version on success, or an error if the instance was
+// modified concurrently (caller should retry with fresh data).
+func (r *InstanceRepository) SetRequestedState(id int64, requestedState string) (int, error) {
+	for {
+		var currentVersion int
+		err := r.db.QueryRow(`SELECT lock_version FROM instances WHERE id = ?`, id).Scan(&currentVersion)
+		if err != nil {
+			return 0, fmt.Errorf("instance not found")
+		}
+		res, err := r.db.Exec(`UPDATE instances SET requested_state = ?, lock_version = lock_version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND lock_version = ?`,
+			requestedState, id, currentVersion)
+		if err != nil {
+			return 0, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			// Retry with new version
+			continue
+		}
+		return currentVersion + 1, nil
+	}
+}
+
+// ClearRequestedState clears the requested_state field (sets to empty string)
+// with optimistic locking. Called when an operation completes or is cancelled.
+func (r *InstanceRepository) ClearRequestedState(id int64) (int, error) {
+	for {
+		var currentVersion int
+		err := r.db.QueryRow(`SELECT lock_version FROM instances WHERE id = ?`, id).Scan(&currentVersion)
+		if err != nil {
+			return 0, fmt.Errorf("instance not found")
+		}
+		res, err := r.db.Exec(`UPDATE instances SET requested_state = '', lock_version = lock_version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND lock_version = ?`,
+			id, currentVersion)
+		if err != nil {
+			return 0, err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			continue
+		}
+		return currentVersion + 1, nil
+	}
+}
+
+// GetLockVersion returns the current lock_version for an instance.
+func (r *InstanceRepository) GetLockVersion(id int64) (int, error) {
+	var version int
+	err := r.db.QueryRow(`SELECT lock_version FROM instances WHERE id = ?`, id).Scan(&version)
+	if err != nil {
+		return 0, fmt.Errorf("instance not found")
+	}
+	return version, nil
 }
 
 // UpdateInstallStatus updates the install workflow tracking columns. Called by

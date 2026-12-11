@@ -337,6 +337,32 @@ type LifecycleResponse struct {
 	Error      string `json:"error,omitempty"`
 }
 
+// DriverCapabilities mirrors the edge's DriverCapabilities struct
+// (internal/drivers/drivers.go) so the panel can validate specs against
+// what each driver actually supports.
+type DriverCapabilities struct {
+	CPULimit          bool     `json:"cpu_limit"`
+	MemoryLimit       bool     `json:"memory_limit"`
+	DiskLimit         bool     `json:"disk_limit"`
+	PIDsLimit         bool     `json:"pids_limit"`
+	PortMapping       bool     `json:"port_mapping"`
+	NetworkIsolation  bool     `json:"network_isolation"`
+	ProcessIsolation  bool     `json:"process_isolation"`
+	FilesystemIsolation bool   `json:"filesystem_isolation"`
+	SnapshotCreate    bool     `json:"snapshot_create"`
+	SnapshotRestore   bool     `json:"snapshot_restore"`
+	SnapshotDelete    bool     `json:"snapshot_delete"`
+	SnapshotExport    bool     `json:"snapshot_export"`
+	TrustedOnly       bool     `json:"trusted_only"`
+	Limitations       []string `json:"limitations"`
+}
+
+// DriverCapabilitiesResponse is the response from /api/edge/drivers.
+type DriverCapabilitiesResponse struct {
+	OK      bool                          `json:"ok"`
+	Drivers map[string]DriverCapabilities `json:"drivers"`
+}
+
 // InstallStartRequest is the body POST'd to /api/edge/install to kick off an
 // install workflow on the edge. Steps is the spec.install[] array verbatim;
 // EnvVars carries the resolved per-deploy KEY=VALUE map (with the operator's
@@ -807,6 +833,65 @@ func (c *Client) LifecycleCtx(ctx context.Context, req LifecycleRequest) (Lifecy
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
 		// The edge may have returned a text/plain error body; surface status.
 		return LifecycleResponse{}, fmt.Errorf("edge returned HTTP %d", resp.StatusCode)
+	}
+	if resp.StatusCode >= 300 {
+		if out.Error != "" {
+			return out, fmt.Errorf("edge rejected: %s", out.Error)
+		}
+		return out, fmt.Errorf("edge returned HTTP %d", resp.StatusCode)
+	}
+	if !out.OK {
+		if out.Error != "" {
+			return out, fmt.Errorf("%s", out.Error)
+		}
+		return out, fmt.Errorf("edge reported failure without a message")
+	}
+	return out, nil
+}
+
+// GetDriverCapabilities fetches the capabilities of all drivers from the edge.
+// This allows the panel to validate template specs against what each driver
+// actually supports before attempting a deploy.
+func (c *Client) GetDriverCapabilities(ctx context.Context) (DriverCapabilitiesResponse, error) {
+	var out DriverCapabilitiesResponse
+	// Try WSS tunnel first for reverse_tunnel / local_wss / both / local_both.
+	if handled, body, status, err := c.tryTunnel("GET", "/api/edge/drivers", nil); handled {
+		if err != nil {
+			return out, err
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			return out, fmt.Errorf("unmarshal capabilities: %w", err)
+		}
+		if status >= 300 {
+			if out.Error != "" {
+				return out, fmt.Errorf("edge rejected: %s", out.Error)
+			}
+			return out, fmt.Errorf("edge returned HTTP %d", status)
+		}
+		if !out.OK {
+			if out.Error != "" {
+				return out, fmt.Errorf("%s", out.Error)
+			}
+			return out, fmt.Errorf("edge reported failure without a message")
+		}
+		return out, nil
+	}
+
+	endpoint := c.baseURL + "/api/edge/drivers"
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return out, fmt.Errorf("build request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	resp, err := c.http.Do(httpReq)
+	if err != nil {
+		return out, fmt.Errorf("dial edge: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return out, fmt.Errorf("unmarshal capabilities: %w", err)
 	}
 	if resp.StatusCode >= 300 {
 		if out.Error != "" {

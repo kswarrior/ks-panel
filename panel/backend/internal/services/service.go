@@ -67,7 +67,7 @@ type RepositoryProvider interface {
 	RoleRepository() *repository.RoleRepository
 	SettingsRepository() *repository.SettingsRepository
 	ActivityRepository() *repository.ActivityRepository
-	APIKeyRepository() *repository.APIKeyRepository
+	APIKeyRepository() *repository.ApiKeyRepository
 	ApplicationRepository() *repository.ApplicationRepository
 	ApplicationInstallationRepository() *repository.ApplicationInstallationRepository
 	ApplicationScheduleRepository() *repository.ApplicationScheduleRepository
