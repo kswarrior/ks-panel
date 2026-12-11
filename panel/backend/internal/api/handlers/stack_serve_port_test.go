@@ -46,6 +46,12 @@ func newStackServeTestDB(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatalf("setup schema: %v", err)
 	}
+	if _, err := db.Exec(`CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', password_hash TEXT NOT NULL DEFAULT '', role_id INTEGER NOT NULL DEFAULT 0, suspended INTEGER NOT NULL DEFAULT 0, suspended_until TEXT)`); err != nil {
+		t.Fatalf("setup users schema: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO users (id, username, email, password_hash, role_id) VALUES (7, 'serve-tester', 'serve@example.com', 'x', 0)`); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
 	return db
 }
 
