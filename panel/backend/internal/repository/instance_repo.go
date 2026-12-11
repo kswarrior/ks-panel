@@ -86,9 +86,11 @@ func (r *InstanceRepository) List() ([]models.Instance, error) {
 		var suspendedUntil sql.NullString
 		var suspensionCount sql.NullInt64
 		var suspensionHistory sql.NullString
+		var requestedState, lockVersion sql.NullString
 		if err := rows.Scan(&inst.ID, &inst.NodeID, &inst.NodeName, &inst.TemplateID, &inst.TemplateName,
 			&ownerID, &inst.OwnerName,
 			&inst.Name, &inst.DisplayName, &inst.Icon, &inst.Color, &inst.Kind, &inst.Status, &inst.ExternalID, &inst.Config, &inst.Error,
+			&requestedState, &lockVersion,
 			&inst.InstallState, &inst.InstallID, &inst.InstallStep, &inst.InstallError, &inst.InstallStepsJSON,
 			&inst.InstallKind, &inst.InstallAutoStop, &inst.InstallActionID,
 			&suspended, &suspendedUntil, &suspensionCount, &suspensionHistory,
