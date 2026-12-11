@@ -43,6 +43,7 @@ func newPageKVTestDB(t *testing.T) *sql.DB {
 			install_error TEXT NOT NULL DEFAULT '', install_steps_json TEXT NOT NULL DEFAULT '', install_kind TEXT NOT NULL DEFAULT '',
 			install_auto_stop INTEGER NOT NULL DEFAULT 0, install_action_id TEXT NOT NULL DEFAULT '',
 			suspended INTEGER NOT NULL DEFAULT 0, suspended_until TEXT, suspension_count INTEGER NOT NULL DEFAULT 0, suspension_history TEXT NOT NULL DEFAULT '[]',
+			requested_state TEXT NOT NULL DEFAULT '', lock_version INTEGER NOT NULL DEFAULT 0,
 			started_at TEXT, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 		string(mig),
 		`INSERT INTO nodes (id, name) VALUES (1, 'edge-1')`,
