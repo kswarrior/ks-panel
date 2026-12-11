@@ -334,7 +334,6 @@ func (s *InstanceService) RecreateInstance(ctx context.Context, id int64, userID
 		if inst.Config != "" {
 			_ = json.Unmarshal([]byte(inst.Config), &cfg)
 		}
-		cfgBytes, _ := json.Marshal(cfg)
 
 		ec := edge.NewWithTimeout(*node2, token2, 60*time.Second)
 		_, err = ec.Lifecycle(edge.LifecycleRequest{
