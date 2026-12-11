@@ -692,7 +692,7 @@ type InstanceAccess struct {
 }
 
 // checkInstancePermission checks if a user has a specific instance permission.
-func checkInstancePermission(tx *sql.Tx, inst *models.Instance, userID int64, checker *permissions.Checker, permKey string) (bool, error) {
+func checkInstancePermission(db *sql.DB, inst *models.Instance, userID int64, checker *permissions.Checker, permKey string) (bool, error) {
 	// This would be implemented based on the existing logic
 	return true, nil
 }

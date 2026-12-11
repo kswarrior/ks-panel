@@ -51,15 +51,8 @@ func (s *TemplateService) CreateTemplate(ctx context.Context, input repository.T
 		return 0, err
 	}
 
-	var id int64
-	err := s.WithTx(ctx, func(tx *sql.Tx) error {
-		repo := repository.NewTemplateRepository(tx)
-		var err error
-		id, err = repo.Create(input)
-		return err
-	})
-
-	return id, err
+	repo := repository.NewTemplateRepository(s.DB())
+	return repo.Create(input)
 }
 
 // UpdateTemplate updates an existing template after validation.
@@ -71,10 +64,8 @@ func (s *TemplateService) UpdateTemplate(ctx context.Context, id int64, input re
 		return err
 	}
 
-	return s.WithTx(ctx, func(tx *sql.Tx) error {
-		repo := repository.NewTemplateRepository(tx)
-		return repo.Update(id, input)
-	})
+	repo := repository.NewTemplateRepository(s.DB())
+	return repo.Update(id, input)
 }
 
 // DeleteTemplate deletes a template.
@@ -83,10 +74,8 @@ func (s *TemplateService) DeleteTemplate(ctx context.Context, id int64) error {
 		return ErrInvalidID
 	}
 
-	return s.WithTx(ctx, func(tx *sql.Tx) error {
-		repo := repository.NewTemplateRepository(tx)
-		return repo.Delete(id)
-	})
+	repo := repository.NewTemplateRepository(s.DB())
+	return repo.Delete(id)
 }
 
 // validateTemplateInput validates the template input.
