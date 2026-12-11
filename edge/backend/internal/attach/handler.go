@@ -12,6 +12,8 @@
 //	{"type":"resize","cols":120,"rows":40} // accepted, no-op (no PTY)
 //	{"type":"ready"}                       // panel → browser
 //	{"type":"exit","code":0}               // panel → browser (process exited)
+//	{"type":"ping"}                        // client → server (heartbeat)
+//	{"type":"pong"}                        // server → client (heartbeat response)
 //
 // Base64 keeps us inside text-mode WebSocket frames so we don't have to
 // worry about proxy servers that strip/replace binary frames.
@@ -25,13 +27,28 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"log"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/example/ksedge/internal/drivers"
 	"github.com/gorilla/websocket"
 )
+
+// activeAttachments tracks active WebSocket connections per instance to prevent
+// duplicate connections and enable monitoring.
+var activeAttachments = sync.Map{} // map[string]*attachSession
+
+// attachSession represents an active console attachment.
+type attachSession struct {
+	kind      string
+	name      string
+	conn      *websocket.Conn
+	startTime time.Time
+	closed    atomic.Bool
+}
 
 // Handler returns an http.Handler authenticated by the given edge token.
 //
