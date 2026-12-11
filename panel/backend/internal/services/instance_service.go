@@ -389,41 +389,40 @@ func (s *InstanceService) DestroyInstance(ctx context.Context, id int64, userID 
 		return ErrInvalidID
 	}
 
-	return s.WithTx(ctx, func(tx *sql.Tx) error {
-		repo := repository.NewInstanceRepository(tx)
-		inst, err := repo.Get(id)
-		if err != nil || inst == nil {
-			return ErrNotFound
-		}
+	repo := repository.NewInstanceRepository(s.DB())
+	nodeRepo := repository.NewNodeRepository(s.DB())
 
-		// Check delete permission (umbrella or action)
-		if userID != 0 && checker != nil {
-			hasDelete, serr := checker.HasAction(userID, permissions.InstancesDeleteKey)
-			hasManage, _ := checker.HasAction(userID, permissions.ManageInstancesKey)
-			if serr != nil || (!hasDelete && !hasManage) {
-				return ErrForbidden
+	inst, err := repo.Get(id)
+	if err != nil || inst == nil {
+		return ErrNotFound
+	}
+
+	// Check delete permission (umbrella or action)
+	if userID != 0 && checker != nil {
+		hasDelete, serr := checker.HasAction(userID, permissions.InstancesDeleteKey)
+		hasManage, _ := checker.HasAction(userID, permissions.ManageInstancesKey)
+		if serr != nil || (!hasDelete && !hasManage) {
+			return ErrForbidden
+		}
+	}
+
+	// Destroy on edge if exists
+	if inst.ExternalID != "" && inst.Status != "destroyed" {
+		node, err := nodeRepo.GetNode(inst.NodeID)
+		if err == nil && node != nil {
+			token, _ := nodeRepo.PlainToken(inst.NodeID)
+			if token != "" {
+				ec := edge.NewWithTimeout(*node, token, 60*time.Second)
+				ec.Lifecycle(edge.LifecycleRequest{
+					Action: "destroy",
+					Kind:   inst.Kind,
+					Name:   inst.Name,
+				})
 			}
 		}
+	}
 
-		// Destroy on edge if exists
-		if inst.ExternalID != "" && inst.Status != "destroyed" {
-			nodeRepo := repository.NewNodeRepository(tx)
-			node, err := nodeRepo.GetNode(inst.NodeID)
-			if err == nil && node != nil {
-				token, _ := nodeRepo.PlainToken(inst.NodeID)
-				if token != "" {
-					ec := edge.NewWithTimeout(*node, token, 60*time.Second)
-					ec.Lifecycle(edge.LifecycleRequest{
-						Action: "destroy",
-						Kind:   inst.Kind,
-						Name:   inst.Name,
-					})
-				}
-			}
-		}
-
-		return repo.Delete(id)
-	})
+	return repo.Delete(id)
 }
 
 // instanceAction performs a power action on an instance.
@@ -432,51 +431,50 @@ func (s *InstanceService) instanceAction(ctx context.Context, id int64, action s
 		return ErrInvalidID
 	}
 
-	return s.WithTx(ctx, func(tx *sql.Tx) error {
-		repo := repository.NewInstanceRepository(tx)
-		nodeRepo := repository.NewNodeRepository(tx)
+	repo := repository.NewInstanceRepository(s.DB())
+	nodeRepo := repository.NewNodeRepository(s.DB())
 
-		inst, err := repo.Get(id)
-		if err != nil || inst == nil {
-			return ErrNotFound
+	inst, err := repo.Get(id)
+	if err != nil || inst == nil {
+		return ErrNotFound
+	}
+
+	// Check permission
+	if userID != 0 && checker != nil {
+		permKey := permissions.InstPermControlStart
+		switch action {
+		case "stop":
+			permKey = permissions.InstPermControlStop
+		case "kill":
+			permKey = permissions.InstPermControlKill
+		case "restart":
+			permKey = permissions.InstPermControlRestart
+		case "reinstall":
+			permKey = permissions.InstPermControlReinstall
 		}
-
-		// Check permission
-		if userID != 0 && checker != nil {
-			permKey := permissions.InstPermControlStart
-			switch action {
-			case "stop":
-				permKey = permissions.InstPermControlStop
-			case "kill":
-				permKey = permissions.InstPermControlKill
-			case "restart":
-				permKey = permissions.InstPermControlRestart
-			case "reinstall":
-				permKey = permissions.InstPermControlReinstall
-			}
-			allowed, aerr := checkInstancePermission(tx, inst, userID, checker, permKey)
-			if aerr != nil || !allowed {
-				return ErrForbidden
-			}
+		allowed, aerr := checkInstancePermission(s.DB(), inst, userID, checker, permKey)
+		if aerr != nil || !allowed {
+			return ErrForbidden
 		}
+	}
 
-		if inst.ExternalID == "" {
-			return NewHTTPError(http.StatusBadRequest, "instance has no workload", nil)
-		}
+	if inst.ExternalID == "" {
+		return NewHTTPError(http.StatusBadRequest, "instance has no workload", nil)
+	}
 
-		node, err := nodeRepo.GetNode(inst.NodeID)
-		if err != nil {
-			return NewHTTPError(http.StatusBadGateway, "owning node not found", err)
-		}
+	node, err := nodeRepo.GetNode(inst.NodeID)
+	if err != nil {
+		return NewHTTPError(http.StatusBadGateway, "owning node not found", err)
+	}
 
-		token, err := nodeRepo.PlainToken(inst.NodeID)
-		if err != nil || token == "" {
-			return NewHTTPError(http.StatusBadGateway, "node has no usable edge token", nil)
-		}
+	token, err := nodeRepo.PlainToken(inst.NodeID)
+	if err != nil || token == "" {
+		return NewHTTPError(http.StatusBadGateway, "node has no usable edge token", nil)
+	}
 
-		var opErr error
-		for i := 0; i < 3; i++ {
-			ec := edge.NewWithTimeout(*node, token, 60*time.Second)
+	var opErr error
+	for i := 0; i < 3; i++ {
+		ec := edge.NewWithTimeout(*node, token, 60*time.Second)
 			_, opErr = ec.Lifecycle(edge.LifecycleRequest{
 				Action: action,
 				Kind:   inst.Kind,
