@@ -4,9 +4,9 @@
 [0;34m[INFO][0m Copying binaries from release/ ...
 [0;32m[OK][0m Test folder ready:
 total 81M
--rwxr-xr-x 1 runner runner  18M Dec 11 15:44 ksedge
--rwxr-xr-x 1 runner runner  63M Dec 11 15:44 kspanel
-drwxr-xr-x 3 runner runner 4.0K Dec 11 15:44 localnode
+-rwxr-xr-x 1 runner runner  18M Dec 11 16:05 ksedge
+-rwxr-xr-x 1 runner runner  63M Dec 11 16:05 kspanel
+drwxr-xr-x 3 runner runner 4.0K Dec 11 16:05 localnode
 → database     sqlite — /tmp/kspanel-retest/kspanel.db
 ✓ connected    sqlite ready
 → migrations   running
@@ -50,7 +50,7 @@ log:          localnode/ksedge/ksedge.log
 [0;34m[INFO][0m Stopping old kspanel (pid 2580)...
 
 [0;34m==>[0m Launching kspanel on port 8080 (background)...
-[0;32m[OK][0m kspanel running in background (PID 2606)
+[0;32m[OK][0m kspanel running in background (PID 2611)
 [0;32m[OK][0m Logs:   /tmp/kspanel-retest/kspanel.log
 [0;32m[OK][0m Stop:   kill $(cat /tmp/kspanel-retest/kspanel.pid)
  █████╔╝ ███████╗    ██████╔╝███████║██╔██╗ ██║█████╗  ██║
@@ -62,12 +62,12 @@ log:          localnode/ksedge/ksedge.log
 → ui           embedded bundle
 ✓ ui           served from api/handlers
 
-panel pid:    2606
+panel pid:    2611
 engine:       sqlite
 dsn:          /tmp/kspanel-retest/kspanel.db
 listen:       :8080
-open:         http://10.1.0.192:8080
-bind ifs:     10.1.0.192, 172.17.0.1
+open:         http://10.1.1.22:8080
+bind ifs:     10.1.1.22, 172.17.0.1
 go:           1.26.7
 goos:         linux/amd64
 cpus:         4
