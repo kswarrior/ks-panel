@@ -17,7 +17,6 @@ import (
 
 	"github.com/example/ksedge/internal/drivers"
 	"github.com/example/ksedge/internal/execstage"
-	"github.com/example/ksedge/internal/rustffi"
 )
 
 // ActionType represents the type of action to execute
@@ -40,16 +39,16 @@ const (
 // Input is the request body for page action execution
 type Input struct {
 	Token    string                 `json:"token"`
-	Kind     string                 `json:"kind"`                // docker, lxd, kvm, multipass, host
-	Name     string                 `json:"name"`                // instance name
-	Type     ActionType             `json:"type"`                // action type
-	Command  string                 `json:"command"`             // command to execute (for shell)
-	Path     string                 `json:"path"`                // file path (for file ops)
-	Content  string                 `json:"content"`             // file content (for write)
-	Args     []string               `json:"args"`                // additional arguments
-	Env      map[string]string      `json:"env"`                 // environment variables
-	Timeout  int                    `json:"timeout"`             // timeout in seconds
-	Options  map[string]interface{} `json:"options"`             // driver-specific options
+	Kind     string                 `json:"kind"`    // docker, lxd, kvm, multipass, host
+	Name     string                 `json:"name"`    // instance name
+	Type     ActionType             `json:"type"`    // action type
+	Command  string                 `json:"command"` // command to execute (for shell)
+	Path     string                 `json:"path"`    // file path (for file ops)
+	Content  string                 `json:"content"` // file content (for write)
+	Args     []string               `json:"args"`    // additional arguments
+	Env      map[string]string      `json:"env"`     // environment variables
+	Timeout  int                    `json:"timeout"` // timeout in seconds
+	Options  map[string]interface{} `json:"options"` // driver-specific options
 	ModuleID string                 `json:"module_id,omitempty"` // module-based pages (panel forwards, edge ignores but keeps contract)
 	// New edge action types (item 6): explicit fields so the allow-list can
 	// pin them exactly. Mode is the chmod octal string; Names is the archive
@@ -427,10 +426,10 @@ func executeChmod(ctx context.Context, drv drivers.Driver, name, actionPath, mod
 // 10k entries; total unpacked bytes bounded so a 42.zip-style payload fails
 // closed instead of filling the instance disk).
 const (
-	maxArchiveEntries = 10000
-	maxArchiveNameLen = 1024
-	maxArchiveNames   = 1000
-	maxExtractBytes   = 4 << 30 // 4 GiB total unpacked
+	maxArchiveEntries   = 10000
+	maxArchiveNameLen   = 1024
+	maxArchiveNames     = 1000
+	maxExtractBytes     = 4 << 30 // 4 GiB total unpacked
 )
 
 func isZipName(n string) bool { return strings.HasSuffix(strings.ToLower(n), ".zip") }
@@ -621,7 +620,17 @@ func parseUnzipListTotal(raw string) (int64, bool) {
 // (best-effort: unparseable lines are skipped, the entry-count cap above is
 // the strict gate and the byte total is defense-in-depth).
 func parseTarListTotal(raw string) int64 {
-	return rustffi.ParseTarListTotal(raw)
+	var total int64
+	for _, ln := range strings.Split(raw, "\n") {
+		fields := strings.Fields(strings.TrimRight(strings.TrimSpace(ln), "\r"))
+		if len(fields) < 3 {
+			continue
+		}
+		if size, err := strconv.ParseInt(fields[2], 10, 64); err == nil && size > 0 {
+			total += size
+		}
+	}
+	return total
 }
 
 // executeExtract unpacks a .zip/.tar.gz inside the container (first-class
