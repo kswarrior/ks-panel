@@ -56,6 +56,11 @@ func NewRouter() http.Handler {
 
 	r := chi.NewRouter()
 
+	// Version alias + response stamp. Must run before every other middleware
+	// so /api/v1/... is normalized to /api/... for routing, telemetry and
+	// rate-limit bucketing.
+	r.Use(APIVersionMiddleware)
+
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Logger)
