@@ -108,19 +108,22 @@ func (s *Sender) Run(ctx context.Context) {
 // can dim individual metrics when an edge partially loses /proc access
 // instead of blanking the entire card.
 type payload struct {
-	Token      string  `json:"token"`
-	RAMUsed    int64   `json:"ram_used"`
-	RAMTotal   int64   `json:"ram_total"`
-	CPUPercent float64 `json:"cpu_percent"`
-	DiskUsed   int64   `json:"disk_used"`
-	DiskTotal  int64   `json:"disk_total"`
-	UptimeSecs int64   `json:"uptime_secs"`
-	Drivers    telemetry.Drivers `json:"drivers"`
-	HwRAMOK    bool    `json:"hw_ram_ok"`
-	HwCPUOK    bool    `json:"hw_cpu_ok"`
-	HwDiskOK   bool    `json:"hw_disk_ok"`
-	HwUptimeOK bool    `json:"hw_uptime_ok"`
-	HwDriversOK bool   `json:"hw_drivers_ok"`
+	Token        string  `json:"token"`
+	RAMUsed      int64   `json:"ram_used"`
+	RAMTotal     int64   `json:"ram_total"`
+	CPUPercent   float64 `json:"cpu_percent"`
+	DiskUsed     int64   `json:"disk_used"`
+	DiskTotal    int64   `json:"disk_total"`
+	UptimeSecs   int64   `json:"uptime_secs"`
+	NetRxBytes   int64   `json:"net_rx_bytes"`
+	NetTxBytes   int64   `json:"net_tx_bytes"`
+	Drivers      telemetry.Drivers `json:"drivers"`
+	HwRAMOK      bool    `json:"hw_ram_ok"`
+	HwCPUOK      bool    `json:"hw_cpu_ok"`
+	HwDiskOK     bool    `json:"hw_disk_ok"`
+	HwUptimeOK   bool    `json:"hw_uptime_ok"`
+	HwNetworkOK  bool    `json:"hw_network_ok"`
+	HwDriversOK  bool    `json:"hw_drivers_ok"`
 }
 
 // SendOnce collects a fresh telemetry snapshot and POSTs it. Errors are
@@ -141,19 +144,22 @@ func (s *Sender) SendOnceCtx(ctx context.Context) {
 	}
 	snap := telemetry.Collect()
 	body := payload{
-		Token:      s.cfg.Token,
-		RAMUsed:    snap.RAMUsed,
-		RAMTotal:   snap.RAMTotal,
-		CPUPercent: snap.CPUPercent,
-		DiskUsed:   snap.DiskUsed,
-		DiskTotal:  snap.DiskTotal,
-		UptimeSecs: snap.UptimeSecs,
-		Drivers:    snap.Drivers,
-		HwRAMOK:    snap.HwRAMOK,
-		HwCPUOK:    snap.HwCPUOK,
-		HwDiskOK:   snap.HwDiskOK,
-		HwUptimeOK: snap.HwUptimeOK,
-		HwDriversOK: snap.HwDriversOK,
+		Token:         s.cfg.Token,
+		RAMUsed:       snap.RAMUsed,
+		RAMTotal:      snap.RAMTotal,
+		CPUPercent:    snap.CPUPercent,
+		DiskUsed:      snap.DiskUsed,
+		DiskTotal:     snap.DiskTotal,
+		UptimeSecs:    snap.UptimeSecs,
+		NetRxBytes:    snap.NetRxBytes,
+		NetTxBytes:    snap.NetTxBytes,
+		Drivers:       snap.Drivers,
+		HwRAMOK:       snap.HwRAMOK,
+		HwCPUOK:       snap.HwCPUOK,
+		HwDiskOK:      snap.HwDiskOK,
+		HwUptimeOK:    snap.HwUptimeOK,
+		HwNetworkOK:   snap.HwNetworkOK,
+		HwDriversOK:   snap.HwDriversOK,
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
