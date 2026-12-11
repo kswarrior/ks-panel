@@ -19,6 +19,7 @@ import (
 	"github.com/example/ksedge/internal/appsvc"
 	"github.com/example/ksedge/internal/attach"
 	"github.com/example/ksedge/internal/config"
+	"github.com/example/ksedge/internal/drivers"
 	"github.com/example/ksedge/internal/exec"
 	"github.com/example/ksedge/internal/execcancel"
 	"github.com/example/ksedge/internal/execrpc"
@@ -315,6 +316,8 @@ func runHealthServer(cfg config.Config, ctx context.Context, sftpPort int) error
 	mux.Handle("/api/edge/page-action", pageaction.Handler(cfg.Token))
 	mux.Handle("/api/edge/snapshot", snapshot.Handler(cfg.Token))
 	mux.Handle("/api/edge/ports/update", ports.Handler(cfg.Token))
+	// Driver capabilities: unauthenticated (read-only capability discovery)
+	mux.Handle("/api/edge/drivers", drivers.CapabilitiesHandler())
 	// SFTP provision/delete share one handler (own ServeMux with both
 	// literal paths) so /delete is reachable without a trailing-slash
 	// redirect — the same mount-both-paths fix the install handler needs.
