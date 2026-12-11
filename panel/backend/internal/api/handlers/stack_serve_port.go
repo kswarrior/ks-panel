@@ -255,7 +255,8 @@ func stackServeSession(r *http.Request) (int64, string, bool) {
 		return 0, "", false
 	}
 	defer con.Close()
-	if suspended, _, _ := repository.NewUserRepository(con).IsUserSuspended(uid); suspended {
+	suspended, _, serr := repository.NewUserRepository(con).IsUserSuspended(uid)
+	if serr != nil || suspended {
 		return 0, "", false
 	}
 	username, _ := stackServeUsername(con, uid)
