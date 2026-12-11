@@ -396,8 +396,8 @@ func (s *InstanceService) DestroyInstance(ctx context.Context, id int64, userID 
 
 	// Check delete permission (umbrella or action)
 	if userID != 0 && checker != nil {
-		hasDelete, serr := checker.HasAction(userID, permissions.InstancesDeleteKey)
-		hasManage, _ := checker.HasAction(userID, permissions.ManageInstancesKey)
+		hasDelete, serr := checker.HasPermission(userID, permissions.InstancesDeleteKey)
+		hasManage, _ := checker.HasPermission(userID, permissions.ManageInstancesKey)
 		if serr != nil || (!hasDelete && !hasManage) {
 			return ErrForbidden
 		}
@@ -438,16 +438,16 @@ func (s *InstanceService) instanceAction(ctx context.Context, id int64, action s
 
 	// Check permission
 	if userID != 0 && checker != nil {
-		permKey := permissions.InstPermControlStart
+		permKey := permissions.InstancesStartKey
 		switch action {
 		case "stop":
-			permKey = permissions.InstPermControlStop
+			permKey = permissions.InstancesStopKey
 		case "kill":
-			permKey = permissions.InstPermControlKill
+			permKey = permissions.InstancesKillKey
 		case "restart":
-			permKey = permissions.InstPermControlRestart
+			permKey = permissions.InstancesRestartKey
 		case "reinstall":
-			permKey = permissions.InstPermControlReinstall
+			permKey = permissions.InstancesReinstallKey
 		}
 		allowed, aerr := checkInstancePermission(s.DB(), inst, userID, checker, permKey)
 		if aerr != nil || !allowed {
