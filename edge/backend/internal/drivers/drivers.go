@@ -52,10 +52,45 @@ type PortAllocation struct {
 	IP        string `json:"ip,omitempty"`
 }
 
+// DriverCapabilities declares what a driver truly supports.
+// Used by the panel to show honest capabilities and prevent
+// misconfiguration (e.g., requesting disk quota on docker).
+type DriverCapabilities struct {
+	// Resource Limits
+	CPULimit        bool // Can enforce CPU quota/shares
+	MemoryLimit     bool // Can enforce memory limit
+	DiskLimit       bool // Can enforce disk/storage quota
+	PIDsLimit       bool // Can enforce process limit
+
+	// Network
+	PortMapping      bool // Can map host:container ports
+	NetworkIsolation bool // Provides network namespace/bridge isolation
+
+	// Isolation
+	ProcessIsolation     bool // Separate PID namespace
+	FilesystemIsolation  bool // Separate filesystem view
+
+	// Lifecycle
+	SnapshotCreate  bool
+	SnapshotRestore bool
+	SnapshotDelete  bool
+	SnapshotExport  bool // Can export to tar
+
+	// Trust Level
+	TrustedOnly bool // Host mode: requires explicit admin trust
+
+	// Notes for UI
+	Limitations []string // Human-readable limitations
+}
+
 // Driver is the contract each backend implements.
 type Driver interface {
 	// Name returns the kind string the panel uses ("docker", "lxd", …).
 	Name() string
+	// Capabilities returns the driver's declared capabilities.
+	// This is used by the panel to validate template specs and
+	// show honest feature availability.
+	Capabilities() DriverCapabilities
 	// Deploy creates a new instance and returns the driver-side ID.
 	Deploy(ctx context.Context, name string, cfg map[string]any) (Result, error)
 	// Start re-launches an existing instance by name.
