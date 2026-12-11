@@ -1437,6 +1437,19 @@ func DeployInstanceHandler(w http.ResponseWriter, r *http.Request) {
 		tmplSpec[k] = v
 	}
 
+	// ---- RESOURCE LIMITS VALIDATION AGAINST DRIVER CAPABILITIES ----
+	// Validate that the requested resource limits are actually supported
+	// by the driver. This prevents silently ignoring unsupported limits
+	// (e.g., disk quota on docker) which would mislead the operator.
+	if err := validateResourceLimits(r.Context(), node, token, tmpl.Kind, tmplSpec); err != nil {
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{
+			"error":  "resource limits validation failed",
+			"detail": err.Error(),
+			"kind":   tmpl.Kind,
+		})
+		return
+	}
+
 	// ---- MULTI-IMAGE RESOLUTION ----
 	// The operator's image_key (dedicated field, or the legacy
 	// overrides["image_key"] path from advanced editors) picks one named
