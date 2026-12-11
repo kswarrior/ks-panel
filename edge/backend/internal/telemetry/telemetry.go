@@ -35,19 +35,23 @@ type Snapshot struct {
 	DiskUsed   int64   `json:"disk_used"`
 	DiskTotal  int64   `json:"disk_total"`
 	UptimeSecs int64   `json:"uptime_secs"`
+	// Network I/O metrics (bytes)
+	NetRxBytes int64 `json:"net_rx_bytes"`
+	NetTxBytes int64 `json:"net_tx_bytes"`
 	// Quality flags — true when the matching collector succeeded for this
 	// snapshot. The panel stores them so its card can dim only the metrics
 	// that actually failed rather than the whole card.
-	HwRAMOK    bool `json:"hw_ram_ok"`
-	HwCPUOK    bool `json:"hw_cpu_ok"`
-	HwDiskOK   bool `json:"hw_disk_ok"`
-	HwUptimeOK bool `json:"hw_uptime_ok"`
+	HwRAMOK     bool `json:"hw_ram_ok"`
+	HwCPUOK     bool `json:"hw_cpu_ok"`
+	HwDiskOK    bool `json:"hw_disk_ok"`
+	HwUptimeOK  bool `json:"hw_uptime_ok"`
+	HwNetworkOK bool `json:"hw_network_ok"`
 	// Drivers reports which workload drivers the edge can actually execute.
 	// The panel renders the five known kinds (docker/kvm/multipass/lxd/host)
 	// as a coloured ring on the node card; a driver not installed on the
 	// host is reported false so its arc stays grey.
-	Drivers    Drivers `json:"drivers"`
-	HwDriversOK bool    `json:"hw_drivers_ok"`
+	Drivers      Drivers `json:"drivers"`
+	HwDriversOK  bool    `json:"hw_drivers_ok"`
 }
 
 // Drivers is the per-driver availability map the heartbeat ships. Keys mirror
