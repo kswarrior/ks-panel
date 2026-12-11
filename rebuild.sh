@@ -55,7 +55,8 @@ echo "[s-rebuild] commit=$COMMIT date=$BUILD_DATE"
 
 # ---- ldflags ---------------------------------------------------------------
 KSPANEL_LDFLAGS="-X github.com/example/kspanel/internal/version.Version=${VER} -X github.com/example/kspanel/internal/version.Commit=${COMMIT} -X github.com/example/kspanel/internal/version.BuildDate=${BUILD_DATE}"
-KSEDGE_LDFLAGS="-X github.com/example/ksedge/internal/version.Version=${VER} -X github.com/example/ksedge/internal/version.Commit=${COMMIT} -X github.com/example/ksedge/internal/version.BuildDate=${BUILD_DATE}"
+KSEDGE_LDFLAGS="-X github.com/example/ksedge/internal/version.Version=${VER} -X github.com/example/ksedge/internal/version.Commit=${COMMIT} -X github.com/example/ksedge/internal/version.BuildDate=${BUILD_DATE} -linkmode external -extldflags '-static'"
+EDGE_BUILD_TAGS="netgo,osusergo"
 
 # ---- library sync ----------------------------------------------------------
 sync_pagelib() {
@@ -131,16 +132,27 @@ build_frontend() {
     echo "[s-rebuild] frontend OK -> $PANEL_BACKEND_DIR/internal/ui/dist"
 }
 
+# ---- edge Rust FFI ---------------------------------------------------------
+build_edge_rust() {
+    local goos="${GOOS:-linux}" goarch="${GOARCH:-$(go env GOARCH 2>/dev/null || echo amd64)}"
+    if [[ "$goos" != "linux" || "$goarch" != "amd64" ]]; then
+        echo "[s-rebuild] ERR ksedge Rust FFI supports linux/amd64 (got $goos/$goarch)" >&2
+        exit 1
+    fi
+    echo "[s-rebuild] building edge Rust FFI (linux/amd64)"
+    bash "$EDGE_BACKEND_DIR/scripts/build-rust.sh"
+}
+
 # ---- go build (plain, no garble/strip) ------------------------------------
 build_bin() {
-    local name="$1" cmd_dir="$2" out="$3" ldflags="$4" tags="${5:-}"
+    local name="$1" cmd_dir="$2" out="$3" ldflags="$4" tags="${5:-}" cgo="${6:-0}"
     echo "[s-rebuild] building $name -> $out"
     [[ -d "$cmd_dir" ]] || { echo "[s-rebuild] ERR cmd dir missing $cmd_dir" >&2; exit 1; }
     [[ -d "$out" ]] && rm -rf -- "$out"
     mkdir -p -- "$(dirname "$out")"
     local tagargs=()
     [[ -n "$tags" ]] && tagargs=(-tags "$tags")
-    (cd "$cmd_dir" && CGO_ENABLED=0 GOOS="${GOOS:-linux}" GOARCH="${GOARCH:-$(go env GOARCH 2>/dev/null || echo amd64)}" \
+    (cd "$cmd_dir" && CGO_ENABLED="$cgo" GOOS="${GOOS:-linux}" GOARCH="${GOARCH:-$(go env GOARCH 2>/dev/null || echo amd64)}" \
         go build -trimpath "${tagargs[@]}" -ldflags "$ldflags" -o "$out" .)
     # deliberately no strip, no garble
     chmod 755 -- "$out"
