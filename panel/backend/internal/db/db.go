@@ -1047,6 +1047,19 @@ func RunMigrations(d Dialect, db *sql.DB) error {
 				return err
 			}
 			continue
+		case name == "098_instance_requested_state.sql":
+			// Add requested_state and lock_version columns to instances.
+			// Guarded for idempotent re-run.
+			if err := guardedAddColumns(d, db, name, "instances", []columnSpec{
+				{"requested_state", "TEXT NOT NULL DEFAULT ''"},
+				{"lock_version", "INTEGER NOT NULL DEFAULT 0"},
+			}); err != nil {
+				return err
+			}
+			if err := guardedCreateIndex(d, db, name, "instances", "instances_requested_state_idx", "requested_state"); err != nil {
+				return err
+			}
+			continue
 		}
 
 		// Generic path: read the file and exec it statement-by-statement
