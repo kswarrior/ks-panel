@@ -1,9 +1,7 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  MAX_EDITOR_BYTES,
   downloadPath,
-  formatBytes,
   normalizeLocalPath,
   readFileForEditor,
   statPath,
@@ -238,7 +236,7 @@ const InstanceFileEdit: React.FC<InstanceFileEditProps> = ({
                 onClick={() => void downloadPath(instanceId, target, false).catch((e) => toast(errText(e, 'Download failed'), 'error'))}
               >
                 {icon(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="7 10 12 15 17 10" /><line x1="12" y1="15" x2="12" y2="3" /></>)}
-                Download ({formatBytes(MAX_EDITOR_BYTES)} limit)
+                Download
               </button>
             )}
           </div>
