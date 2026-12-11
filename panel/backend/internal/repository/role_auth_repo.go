@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -62,6 +63,55 @@ func (r *RoleAuthorityRepository) GetRoleAllowedAuth(roleID int64) ([]string, er
 		return nil, nil
 	}
 	return out, nil
+}
+
+// GetRoleAllowedAuthBatch resolves the allowed-auth blob for many roles in
+// one settings query (ListRoles used to issue one SELECT per role). The map
+// only holds ids that have a persisted, parseable blob; a missing key means
+// "unrestricted" exactly like the single-role getter's (nil, nil). Corruption
+// is skipped rather than failing the whole list, matching the single getter.
+func (r *RoleAuthorityRepository) GetRoleAllowedAuthBatch(roleIDs []int64) (map[int64][]string, error) {
+	out := make(map[int64][]string, len(roleIDs))
+	if len(roleIDs) == 0 {
+		return out, nil
+	}
+	keys := make([]interface{}, len(roleIDs))
+	for i, id := range roleIDs {
+		keys[i] = roleAuthorityKey(id)
+	}
+	rows, err := r.db.Query(
+		`SELECT key, value FROM settings WHERE key IN (`+placeholders(len(keys))+`)`,
+		keys...)
+	if err != nil {
+		return nil, fmt.Errorf("read role allowed auth: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			key string
+			raw string
+		)
+		if err := rows.Scan(&key, &raw); err != nil {
+			return nil, err
+		}
+		idx := strings.LastIndexByte(key, ':')
+		if idx < 0 {
+			continue
+		}
+		id, err := strconv.ParseInt(key[idx+1:], 10, 64)
+		if err != nil {
+			continue
+		}
+		if strings.TrimSpace(raw) == "" {
+			continue
+		}
+		var list []string
+		if err := json.Unmarshal([]byte(raw), &list); err != nil {
+			continue
+		}
+		out[id] = list
+	}
+	return out, rows.Err()
 }
 
 // SetRoleAllowedAuth persists the supplied provider id list for the
