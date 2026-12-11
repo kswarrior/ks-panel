@@ -116,6 +116,9 @@ export interface FileCodeEditorProps {
   tabs: FileEditorTab[];
   activeId: string | null;
   saving: boolean;
+  /** 'overlay' (default) is the legacy full-screen modal; 'page' renders the
+   *  editor inline inside the dedicated /files/edit/<path> route page. */
+  variant?: 'overlay' | 'page';
   onActivate: (id: string) => void;
   onClose: (id: string) => void;
   onChange: (id: string, value: string) => void;

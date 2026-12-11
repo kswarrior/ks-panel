@@ -559,7 +559,7 @@ const InstanceFiles: React.FC<{
       return;
     }
     if (kind === 'text' || kind === 'code' || kind === 'binary' || languageForFile(entry.name) !== 'plaintext') {
-      await openEditorTab(path, entry.name, entry.size, entry.mod_time);
+      openEditor(path);
       return;
     }
     if (!canDownload) { toast('Downloads are disabled for this Files page', 'error'); return; }
@@ -568,90 +568,6 @@ const InstanceFiles: React.FC<{
     } catch (e) {
       toast(errText(e, 'Download failed'), 'error');
     }
-  };
-
-  const closeTab = async (id: string) => {
-    const tab = tabsRef.current.find((t) => t.id === id);
-    if (tab && tab.content !== tab.savedContent) {
-      const ok = await confirm({ title: 'Discard unsaved changes?', message: `${tab.name} has unsaved edits.`, confirmLabel: 'Discard', tone: 'danger' });
-      if (!ok) return;
-    }
-    const remaining = tabsRef.current.filter((t) => t.id !== id);
-    setTabs(remaining);
-    setActiveTab((current) => {
-      if (current !== id) return current;
-      const idx = tabsRef.current.findIndex((t) => t.id === id);
-      return remaining[Math.min(idx, remaining.length - 1)]?.id ?? null;
-    });
-  };
-
-  const closeAllTabs = async () => {
-    if (tabsRef.current.some((t) => t.content !== t.savedContent)) {
-      const ok = await confirm({ title: 'Discard unsaved changes?', message: 'One or more files have unsaved edits.', confirmLabel: 'Discard', tone: 'danger' });
-      if (!ok) return;
-    }
-    setTabs([]);
-    setActiveTab(null);
-  };
-
-  const saveTab = useCallback(async (id: string) => {
-    if (!canWrite) { toast('Editing is disabled for this Files page', 'error'); return; }
-    const tab = tabsRef.current.find((t) => t.id === id);
-    if (!tab || tab.readOnly || tab.content === tab.savedContent) return;
-    const blocked = filesPolicyBlockReason(policy, tab.path);
-    if (blocked) { toast(blocked, 'error'); return; }
-    setSavingIds((prev) => new Set(prev).add(id));
-    const contentToSave = tab.content;
-    let modTime = tab.modTime;
-    try {
-      const st = await statPath(instanceId, tab.path);
-      if (tab.modTime && st.mod_time && st.mod_time !== tab.modTime) {
-        const ok = await confirm({
-          title: 'File changed on disk',
-          message: `${tab.name} was modified outside the editor since you opened it. Overwrite those changes?`,
-          confirmLabel: 'Overwrite',
-          tone: 'danger',
-        });
-        if (!ok) return;
-      }
-      await writeFile(instanceId, tab.path, contentToSave);
-      modTime = st.mod_time || modTime;
-      setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, savedContent: contentToSave, modTime } : t)));
-      toast(`${tab.name} saved`, 'success');
-      void load(dirRef.current);
-    } catch (e) {
-      toast(errText(e, 'Failed to save file'), 'error');
-    } finally {
-      setSavingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
-    }
-  }, [confirm, instanceId, canWrite, policy]);
-
-  const reloadTab = async (id: string) => {
-    const tab = tabsRef.current.find((t) => t.id === id);
-    if (!tab) return;
-    if (tab.content !== tab.savedContent) {
-      const ok = await confirm({ title: 'Discard local edits?', message: `Reload ${tab.name} from disk?`, confirmLabel: 'Reload', tone: 'danger' });
-      if (!ok) return;
-    }
-    setEditorLoading(true);
-    try {
-      const st = await statPath(instanceId, tab.path);
-      const content = await readFileForEditor(instanceId, tab.path, st.size);
-      setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, content, savedContent: content, modTime: st.mod_time || t.modTime } : t)));
-      toast(`${tab.name} reloaded`, 'success');
-    } catch (e) {
-      toast(errText(e, 'Failed to reload file'), 'error');
-    } finally {
-      setEditorLoading(false);
-    }
-  };
-
-  const onEditorChange = (id: string, value: string) => {
-    setTabs((prev) => prev.map((t) => (t.id === id ? (t.content === value ? t : { ...t, content: value }) : t)));
   };
 
   const enqueueUploads = useCallback(async (incoming: Array<{ file: File; rel: string }>, baseDir: string) => {
@@ -1625,33 +1541,6 @@ const InstanceFiles: React.FC<{
           </div>
         );
       })()}
-
-      {tabs.length > 0 && (
-        <Suspense fallback={<div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 text-sm text-gray-300">Loading editor…</div>}>
-          <FileCodeEditor
-            scope={String(instanceId)}
-            tabs={tabs}
-            activeId={activeTab}
-            saving={savingIds.size > 0}
-            onActivate={setActiveTab}
-            onClose={(id) => void closeTab(id)}
-            onChange={onEditorChange}
-            onSave={(id) => void saveTab(id)}
-            onReload={(id) => void reloadTab(id)}
-            onDownload={(tab) => {
-              if (!canDownload) { toast('Downloads are disabled for this Files page', 'error'); return; }
-              void downloadPath(instanceId, tab.path, false).catch((e) => toast(errText(e, 'Download failed'), 'error'));
-            }}
-            onToggleReadOnly={(id, readOnly) => {
-              if (canWrite === false && readOnly === false) { toast('Editing is disabled for this Files page', 'error'); return; }
-              setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, readOnly } : t)));
-            }}
-            onLanguageChange={(id, language) => setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, language } : t)))}
-            onCloseAll={() => void closeAllTabs()}
-            onToast={toast}
-          />
-        </Suspense>
-      )}
     </div>
   );
 };
