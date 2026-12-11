@@ -355,7 +355,6 @@ func (s *InstanceService) RecreateInstance(ctx context.Context, id int64, userID
 		}()
 
 		return nil
-	})
 }
 
 // StartInstance starts an instance.
@@ -475,40 +474,39 @@ func (s *InstanceService) instanceAction(ctx context.Context, id int64, action s
 	var opErr error
 	for i := 0; i < 3; i++ {
 		ec := edge.NewWithTimeout(*node, token, 60*time.Second)
-			_, opErr = ec.Lifecycle(edge.LifecycleRequest{
-				Action: action,
-				Kind:   inst.Kind,
-				Name:   inst.Name,
-			})
-			if opErr == nil {
-				break
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(time.Second):
-			}
+		_, opErr = ec.Lifecycle(edge.LifecycleRequest{
+			Action: action,
+			Kind:   inst.Kind,
+			Name:   inst.Name,
+		})
+		if opErr == nil {
+			break
 		}
-
-		if opErr != nil {
-			log.Printf("Instance %s failed for instance %d: %v", action, id, opErr)
-			return NewHTTPError(http.StatusBadGateway, fmt.Sprintf("edge %s failed after 3 retries", action), opErr)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
 		}
+	}
 
-		// Update status
-		newStatus := map[string]string{
-			"start":      "running",
-			"stop":       "stopped",
-			"kill":       "stopped",
-			"restart":    "running",
-			"reinstall":  "installing",
-		}[action]
-		if newStatus != "" {
-			_ = repo.SetStatus(id, newStatus, "", "")
-		}
+	if opErr != nil {
+		log.Printf("Instance %s failed for instance %d: %v", action, id, opErr)
+		return NewHTTPError(http.StatusBadGateway, fmt.Sprintf("edge %s failed after 3 retries", action), opErr)
+	}
 
-		return nil
-	})
+	// Update status
+	newStatus := map[string]string{
+		"start":      "running",
+		"stop":       "stopped",
+		"kill":       "stopped",
+		"restart":    "running",
+		"reinstall":  "installing",
+	}[action]
+	if newStatus != "" {
+		_ = repo.SetStatus(id, newStatus, "", "")
+	}
+
+	return nil
 }
 
 // DeployRequest represents the request to deploy an instance.
