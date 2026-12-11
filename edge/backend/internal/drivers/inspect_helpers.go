@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/example/ksedge/internal/rustffi"
 )
 
 // runInsideExec runs a single shell command inside the named instance via the
@@ -477,15 +479,7 @@ func markMetricsScope(metrics, scope string) string {
 // We keep it permissive — a half-printed line still yields "{}"/"[]" instead
 // of corrupting the panel's live-state cache.
 func normalizeJSON(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return s
-	}
-	var js json.RawMessage
-	if json.Unmarshal([]byte(s), &js) != nil {
-		return ""
-	}
-	return s
+	return rustffi.NormalizeJSON(s)
 }
 
 // parseInt is a small helper for drivers parsing CLI numeric output; it never
