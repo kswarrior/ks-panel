@@ -2,7 +2,10 @@ package api
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -10,6 +13,7 @@ import (
 	"time"
 
 	"github.com/example/kspanel/internal/api/handlers"
+	"github.com/example/kspanel/internal/auth"
 )
 
 // CSRFTokenManager manages CSRF tokens
