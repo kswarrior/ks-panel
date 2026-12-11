@@ -124,73 +124,66 @@ func (s *InstanceService) DeployInstance(ctx context.Context, req DeployRequest,
 		return nil, err
 	}
 
-	var inst *models.Instance
-	err := s.WithTx(ctx, func(tx *sql.Tx) error {
-		repo := repository.NewInstanceRepository(tx)
-		nodeRepo := repository.NewNodeRepository(tx)
-		templateRepo := repository.NewTemplateRepository(tx)
+	repo := repository.NewInstanceRepository(s.DB())
+	nodeRepo := repository.NewNodeRepository(s.DB())
+	templateRepo := repository.NewTemplateRepository(s.DB())
 
-		// Get template and node
-		template, err := templateRepo.Get(req.TemplateID)
-		if err != nil || template == nil {
-			return ErrNotFound
-		}
+	// Get template and node
+	template, err := templateRepo.Get(req.TemplateID)
+	if err != nil || template == nil {
+		return nil, ErrNotFound
+	}
 
-		node, err := nodeRepo.GetNode(req.NodeID)
-		if err != nil || node == nil {
-			return ErrNotFound
-		}
+	node, err := nodeRepo.GetNode(req.NodeID)
+	if err != nil || node == nil {
+		return nil, ErrNotFound
+	}
 
-		token, err := nodeRepo.PlainToken(req.NodeID)
-		if err != nil || token == "" {
-			return NewHTTPError(http.StatusBadGateway, "node has no usable edge token", nil)
-		}
+	token, err := nodeRepo.PlainToken(req.NodeID)
+	if err != nil || token == "" {
+		return nil, NewHTTPError(http.StatusBadGateway, "node has no usable edge token", nil)
+	}
 
-		// Build config
-		cfg := buildDeployConfig(template, req)
-		cfgBytes, err := json.Marshal(cfg)
-		if err != nil {
-			return err
-		}
+	// Build config
+	cfg := buildDeployConfig(template, req)
+	cfgBytes, err := json.Marshal(cfg)
+	if err != nil {
+		return nil, err
+	}
 
-		// Create instance record
-		instInput := repository.InstanceInput{
-			NodeID:      req.NodeID,
-			TemplateID:  req.TemplateID,
-			OwnerID:     req.OwnerID,
-			Name:        req.Name,
-			DisplayName: req.DisplayName,
-			Icon:        req.Icon,
-			Color:       req.Color,
-			Kind:        template.Kind,
-			Status:      "creating",
-			Config:      string(cfgBytes),
-		}
+	// Create instance record
+	instInput := repository.InstanceCreateInput{
+		NodeID:      req.NodeID,
+		TemplateID:  req.TemplateID,
+		OwnerID:     req.OwnerID,
+		Name:        req.Name,
+		DisplayName: req.DisplayName,
+		Icon:        req.Icon,
+		Color:       req.Color,
+		Kind:        template.Kind,
+		Status:      "creating",
+		Config:      string(cfgBytes),
+	}
 
-		id, err := repo.Create(instInput)
-		if err != nil {
-			return err
-		}
+	id, err := repo.Create(instInput)
+	if err != nil {
+		return nil, err
+	}
 
-		// Create the instance on the edge
-		ec := edge.NewWithTimeout(*node, token, 60*time.Second)
-		_, err = ec.Lifecycle(edge.LifecycleRequest{
-			Action:   "deploy",
-			Kind:     template.Kind,
-			Name:     req.Name,
-			Config:   string(cfgBytes),
-			ImageKey: req.ImageKey,
-			EnvVars:  req.EnvVars,
-		})
-		if err != nil {
-			_ = repo.SetStatus(id, "deploy_failed", "", err.Error())
-			return err
-		}
-
-		inst, err = repo.Get(id)
-		return err
+	// Create the instance on the edge
+	ec := edge.NewWithTimeout(*node, token, 60*time.Second)
+	_, err = ec.Lifecycle(edge.LifecycleRequest{
+		Action: "deploy",
+		Kind:   template.Kind,
+		Name:   req.Name,
+		Config: cfg,
 	})
+	if err != nil {
+		_ = repo.SetStatus(id, "deploy_failed", "", err.Error())
+		return nil, err
+	}
 
+	inst, err := repo.Get(id)
 	return inst, err
 }
 
