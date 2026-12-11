@@ -159,9 +159,12 @@ func (r *InstanceRepository) ListByOwner(ownerID int64) ([]models.Instance, erro
 		var suspendedUntil sql.NullString
 		var suspensionCount sql.NullInt64
 		var suspensionHistory sql.NullString
+		var requestedState sql.NullString
+		var lockVersion sql.NullInt64
 		if err := rows.Scan(&inst.ID, &inst.NodeID, &inst.NodeName, &inst.TemplateID, &inst.TemplateName,
 			&ownerID, &inst.OwnerName,
 			&inst.Name, &inst.DisplayName, &inst.Icon, &inst.Color, &inst.Kind, &inst.Status, &inst.ExternalID, &inst.Config, &inst.Error,
+			&requestedState, &lockVersion,
 			&inst.InstallState, &inst.InstallID, &inst.InstallStep, &inst.InstallError, &inst.InstallStepsJSON,
 			&inst.InstallKind, &inst.InstallAutoStop, &inst.InstallActionID,
 			&suspended, &suspendedUntil, &suspensionCount, &suspensionHistory,
@@ -184,6 +187,12 @@ func (r *InstanceRepository) ListByOwner(ownerID int64) ([]models.Instance, erro
 		}
 		if suspensionHistory.Valid {
 			inst.SuspensionHistory = suspensionHistory.String
+		}
+		if requestedState.Valid {
+			inst.RequestedState = requestedState.String
+		}
+		if lockVersion.Valid {
+			inst.LockVersion = int(lockVersion.Int64)
 		}
 		scanInstanceTimes(&inst, startedAt, created, updated)
 		out = append(out, inst)

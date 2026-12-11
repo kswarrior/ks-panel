@@ -78,8 +78,8 @@ Do not remove existing drivers to simplify implementation.
 - [ ] Prevent resource access between instances
 - [ ] Secure cleanup (no collateral damage)
 
-### Phase 6: Panel Integration
-- [ ] Add capability endpoint to edge API
+### Phase 6: Panel Integration ✅
+- [x] Add capability endpoint to edge API (`/api/edge/drivers`)
 - [ ] Add validation in panel backend to reject unsupported limits
 - [ ] Add Host mode warnings in template/instance creation
 

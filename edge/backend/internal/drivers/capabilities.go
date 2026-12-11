@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"sort"
-
-	"github.com/example/ksedge/internal/drivers"
 )
 
 // CapabilitiesHandler returns an http.Handler that exposes the capabilities
