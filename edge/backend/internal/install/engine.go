@@ -47,6 +47,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/example/ksedge/internal/rustffi"
 )
 
 // liveStdoutCap bounds the streamed per-stream output kept in a running
@@ -606,21 +608,7 @@ func compileStep(s Step, env map[string]string) (string, error) {
 // NOTE: prefer UPPER_SNAKE env names — a var named e.g. `home` would also
 // rewrite legitimate shell `${home}` expansions in step scripts.
 func substitute(v string, env map[string]string) string {
-	if env == nil || (!strings.Contains(v, "{{") && !strings.Contains(v, "${") && !strings.Contains(v, "$(")) {
-		return v
-	}
-	for k, val := range env {
-		if strings.Contains(v, "{{") {
-			v = strings.ReplaceAll(v, "{{"+k+"}}", val)
-		}
-		if strings.Contains(v, "${") {
-			v = strings.ReplaceAll(v, "${"+k+"}", val)
-		}
-		if strings.Contains(v, "$(") {
-			v = strings.ReplaceAll(v, "$("+k+")", val)
-		}
-	}
-	return v
+	return rustffi.Substitute(v, env)
 }
 
 // clampInt parses an operator-typed retry count from the spec. Negative or
