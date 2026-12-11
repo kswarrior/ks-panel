@@ -102,6 +102,9 @@ export function instancePermissionForPageSlug(slug: string): string | null {
     case 'activity':
       return 'activity.read';
     default:
+      // The native file editor is a child route of the Files page
+      // (files/edit/<path>) and carries the same read permission.
+      if (slug === 'files/edit' || slug.startsWith('files/edit/')) return 'files.read';
       return null;
   }
 }

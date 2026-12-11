@@ -29,6 +29,7 @@ import Slot from '@/shared/components/ui/Slot';
 import InstanceOverview from '@/features/instances/pages/InstanceOverview';
 import InstanceTerminal from '@/features/instances/pages/InstanceTerminal';
 import InstanceFiles from '@/features/instances/pages/InstanceFiles';
+import InstanceFileEdit from '@/features/instances/pages/InstanceFileEdit';
 import InstancePorts from '@/features/instances/pages/InstancePorts';
 import InstanceUsers from '@/features/instances/pages/InstanceUsers';
 import InstanceDatabases from '@/features/instances/pages/InstanceDatabases';
@@ -226,6 +227,30 @@ export const InstanceDynamicPage: React.FC = () => {
     if (effectiveSlug === 'users') return <InstanceUsers instanceId={instanceId} />;
     if (effectiveSlug === 'databases') return <InstanceDatabases instanceId={instanceId} />;
     return <InstanceAutomation instanceId={instanceId} config={instance.config} />;
+  }
+
+  // The native file editor is its own page: /files/edit/<path> renders the
+  // Monaco editor inline instead of an overlay on top of the listing. The
+  // exact "files/edit" slug (no path) stays available for custom sub-pages.
+  if (effectiveSlug.startsWith('files/edit/')) {
+    if (!controls.show_files_page) {
+      return (
+        <div className="ks-card ks-form-card rounded-xl text-center text-gray-400">
+          <p className="text-sm">This page is disabled for this instance.</p>
+        </div>
+      );
+    }
+    const filesSegment = controlRoot === 'files' ? rootParts[0] || 'files' : 'files';
+    return (
+      <InstanceFileEdit
+        instanceId={instanceId}
+        filePath={`/${effectiveSlug.slice('files/edit/'.length)}`}
+        filesBasePath={`/instances/${instanceId}/${filesSegment}`}
+        filesRoot={controlPageRoot(controls, 'files')}
+        filesRootLock={controlPageRootLock(controls, 'files')}
+        filesPolicy={controlPageFilesPolicy(controls, 'files')}
+      />
+    );
   }
 
   // Automation's job editor is a native sub-page (/automation/edit?id=N).
