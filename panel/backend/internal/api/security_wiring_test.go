@@ -155,7 +155,7 @@ func TestValidationMiddlewareWired(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, "/api/themes", strings.NewReader(`{}`))
 	req.Header.Set("Content-Type", "application/x-evil-type")
-	req.Header.Set("X-CSRF-Token", CSRFTokenInstance.GenerateToken())
+	req.Header.Set("X-CSRF-Token", CSRFTokenInstance.GenerateTokenFor(csrfBindingFor(req)))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnsupportedMediaType {

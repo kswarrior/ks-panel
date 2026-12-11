@@ -22,9 +22,21 @@ type CSRFTokenManager struct {
 	tokens map[string]*CSRFToken
 }
 
-// CSRFToken represents a CSRF token with metadata
+// maxCSRFTokens bounds the in-memory synchronizer-token store. GET
+// /api/csrf-token is intentionally unauthenticated (the SPA needs a token
+// before login), so an attacker could otherwise mint tokens until the
+// process is OOM-killed. At the cap the oldest entry is evicted; a
+// legitimate client only holds one token at a time and re-fetches on 403.
+const maxCSRFTokens = 20000
+
+// CSRFToken represents a CSRF token with metadata. Binding ties the token
+// to the session credential that requested it (see csrfBindingFor). A
+// token minted for one session must never validate a mutation sent with a
+// different session — otherwise any leaked/observed token is a universal
+// CSRF bypass for every logged-in user.
 type CSRFToken struct {
 	Token     string
+	Binding   string
 	CreatedAt time.Time
 	ExpiresAt time.Time
 	Used      bool
@@ -37,29 +49,66 @@ func NewCSRFTokenManager() *CSRFTokenManager {
 	}
 }
 
-// GenerateToken creates a new CSRF token
+// GenerateToken creates a new unbound CSRF token. Retained for callers
+// that manage their own binding (tests); production requests go through
+// GenerateTokenFor with csrfBindingFor(r).
 func (ctm *CSRFTokenManager) GenerateToken() string {
+	return ctm.GenerateTokenFor("")
+}
+
+// GenerateTokenFor creates a CSRF token bound to the supplied session
+// binding. The store is bounded so a hostile anonymous client cannot grow
+// it without limit.
+func (ctm *CSRFTokenManager) GenerateTokenFor(binding string) string {
 	ctm.mu.Lock()
 	defer ctm.mu.Unlock()
+
+	now := time.Now()
+	// Opportunistic cleanup keeps the store honest between janitor runs.
+	for k, t := range ctm.tokens {
+		if now.After(t.ExpiresAt) {
+			delete(ctm.tokens, k)
+		}
+	}
+	if len(ctm.tokens) >= maxCSRFTokens {
+		var oldestKey string
+		var oldest time.Time
+		for k, t := range ctm.tokens {
+			if oldestKey == "" || t.CreatedAt.Before(oldest) {
+				oldestKey = k
+				oldest = t.CreatedAt
+			}
+		}
+		if oldestKey != "" {
+			delete(ctm.tokens, oldestKey)
+		}
+	}
 
 	token := generateSecureToken(32)
 	csrfToken := &CSRFToken{
 		Token:     token,
-		CreatedAt: time.Now(),
-		ExpiresAt: time.Now().Add(1 * time.Hour), // 1 hour expiry
+		Binding:   binding,
+		CreatedAt: now,
+		ExpiresAt: now.Add(1 * time.Hour), // 1 hour expiry
 		Used:      false,
 	}
 	ctm.tokens[token] = csrfToken
 	return token
 }
 
-// ValidateToken validates a CSRF token. Tokens are reusable until expiry
-// (1h): the SPA fetches one token via GET /api/csrf-token and sends it as
-// X-CSRF-Token on every mutating request. Single-use semantics would force
-// a token fetch per mutation and break normal SPA flows, so Used is kept
-// only for observability — it never rejects. MarkTokenAsUsed remains for
-// API compatibility but has no enforcement effect.
+// ValidateToken validates an unbound CSRF token. Retained for tests; the
+// middleware always validates with ValidateTokenFor.
 func (ctm *CSRFTokenManager) ValidateToken(token string) bool {
+	return ctm.ValidateTokenFor(token, "")
+}
+
+// ValidateTokenFor validates a CSRF token AND its session binding. Tokens
+// are reusable until expiry (1h): the SPA fetches one via GET
+// /api/csrf-token and sends it as X-CSRF-Token on every mutating request.
+// Single-use semantics would force a token fetch per mutation and break
+// normal SPA flows, so Used is kept only for observability — it never
+// rejects. MarkTokenAsUsed remains for API compatibility.
+func (ctm *CSRFTokenManager) ValidateTokenFor(token, binding string) bool {
 	ctm.mu.Lock()
 	defer ctm.mu.Unlock()
 
@@ -74,7 +123,33 @@ func (ctm *CSRFTokenManager) ValidateToken(token string) bool {
 		return false
 	}
 
+	// Bind the token to the session credential that minted it. Constant-
+	// time compare keeps a token-value oracle out of the response timing.
+	if subtle.ConstantTimeCompare([]byte(csrfToken.Binding), []byte(binding)) != 1 {
+		return false
+	}
+
 	return true
+}
+
+// csrfBindingFor derives the binding a CSRF token must be minted and
+// validated against. The binding is a SHA-256 of the presented session
+// credential (cookie or Bearer) so the token map never stores a usable
+// session secret. Anonymous requests (login page, public endpoints) are
+// bound to their client IP; all pre-auth mutations are CSRF-exempt, so
+// that path only ever affects token fetching, not mutations.
+func csrfBindingFor(r *http.Request) string {
+	raw := ""
+	if tok := extractBearerToken(r); tok != "" {
+		raw = tok
+	} else if cookie, err := r.Cookie(auth.SessionCookieName); err == nil {
+		raw = cookie.Value
+	}
+	if raw != "" {
+		sum := sha256.Sum256([]byte("csrf-binding:" + raw))
+		return "sess:" + hex.EncodeToString(sum[:])
+	}
+	return "anon:" + normalizeClientIP(getClientID(r))
 }
 
 // MarkTokenAsUsed marks a token as used
@@ -169,7 +244,7 @@ func CSRFMiddleware(ctm *CSRFTokenManager) func(http.Handler) http.Handler {
 				csrfToken = r.FormValue("csrf_token")
 			}
 
-			if csrfToken == "" || !ctm.ValidateToken(csrfToken) {
+			if csrfToken == "" || !ctm.ValidateTokenFor(csrfToken, csrfBindingFor(r)) {
 				http.Error(w, "invalid CSRF token", http.StatusForbidden)
 				return
 			}
@@ -242,7 +317,7 @@ func CSRFTokenHandler(ctm *CSRFTokenManager) http.HandlerFunc {
 			return
 		}
 
-		token := ctm.GenerateToken()
+		token := ctm.GenerateTokenFor(csrfBindingFor(r))
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(map[string]string{
 			"csrf_token": token,
