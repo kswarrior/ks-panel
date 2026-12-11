@@ -67,20 +67,18 @@ type RepositoryProvider interface {
 	RoleRepository() *repository.RoleRepository
 	SettingsRepository() *repository.SettingsRepository
 	ActivityRepository() *repository.ActivityRepository
-	APIKeyRepository() *repository.ApiKeyRepository
+	ApiKeyRepository() *repository.ApiKeyRepository
 	ApplicationRepository() *repository.ApplicationRepository
 	ApplicationInstallationRepository() *repository.ApplicationInstallationRepository
 	ApplicationScheduleRepository() *repository.ApplicationScheduleRepository
 	AutomationRepository() *repository.AutomationRepository
-	BackupRepository() *repository.BackupRepository
+	BackupScheduleRepository() *repository.BackupScheduleRepository
 	DatabaseHostRepository() *repository.DatabaseHostRepository
-	DatabaseProvisioningRepository() *repository.DatabaseProvisioningRepository
-	DatabaseVerifyRepository() *repository.DatabaseVerifyRepository
-	FrontendPackageRepository() *repository.FrontendPackageRepository
-	InstanceAdvancedRepository() *repository.InstanceAdvancedRepository
+	InstanceDatabaseProvisioningRepository() *repository.InstanceDatabaseProvisioningRepository
 	InstanceDatabaseRepository() *repository.InstanceDatabaseRepository
 	InstanceDatabaseBackupRepository() *repository.InstanceDatabaseBackupRepository
-	InstanceDatabaseProvisioningRepository() *repository.InstanceDatabaseProvisioningRepository
+	FrontendPackageRepository() *repository.FrontendPackageRepository
+	InstanceAdvancedRepository() *repository.InstanceAdvancedRepository
 	InstancePageRepository() *repository.InstancePageRepository
 	InstancePortRepository() *repository.InstancePortRepository
 	InstanceUserRepository() *repository.InstanceUserRepository
@@ -88,32 +86,26 @@ type RepositoryProvider interface {
 	ModRepository() *repository.ModRepository
 	ModSettingsRepository() *repository.ModSettingsRepository
 	NotificationRepository() *repository.NotificationRepository
-	NotificationPrefRepository() *repository.NotificationPrefRepository
+	NotificationPrefsRepository() *repository.NotificationPrefsRepository
 	PageKVRepository() *repository.PageKVRepository
 	PanelPageRepository() *repository.PanelPageRepository
-	PanelUpdateAutoRepository() *repository.PanelUpdateAutoRepository
+	PasswordHistoryRepository() *repository.PasswordHistoryRepository
 	PermissionRepository() *repository.PermissionRepository
 	RecoveryCodeRepository() *repository.RecoveryCodeRepository
-	RoleAuthRepository() *repository.RoleAuthRepository
+	RoleAuthorityRepository() *repository.RoleAuthorityRepository
 	RoleQuotaRepository() *repository.RoleQuotaRepository
 	SecretRepository() *repository.SecretRepository
 	SecurityRepository() *repository.SecurityRepository
 	StackRepository() *repository.StackRepository
 	ThemeRepository() *repository.ThemeRepository
 	TicketRepository() *repository.TicketRepository
-	TicketAttachmentRepository() *repository.TicketAttachmentRepository
-	TicketSLARepository() *repository.TicketSLARepository
 	UpdateWindowRepository() *repository.UpdateWindowRepository
-	UserAuthRepository() *repository.UserAuthRepository
 	VerificationRepository() *repository.VerificationRepository
-	WSSChannelRepository() *repository.WSSChannelRepository
+	WssChannelRepository() *repository.WssChannelRepository
 	AIConfigRepository() *repository.AIConfigRepository
-	AIPersistRepository() *repository.AIPersistRepository
 	AuthorityRepository() *repository.AuthorityRepository
 	DeviceRegistrationRepository() *repository.DeviceRegistrationRepository
-	PasswordHistoryRepository() *repository.PasswordHistoryRepository
-	SftpRepository() *repository.SftpRepository
-	StackAnnounceRepository() *repository.StackAnnounceRepository
+	SftpRepository() *repository.SFTPRepository
 }
 
 // TxRepositoryProvider provides repositories within a transaction.
