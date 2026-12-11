@@ -336,17 +336,15 @@ func (s *InstanceService) RecreateInstance(ctx context.Context, id int64, userID
 		if inst.Config != "" {
 			_ = json.Unmarshal([]byte(inst.Config), &cfg)
 		}
-			cfgBytes, _ := json.Marshal(cfg)
+		cfgBytes, _ := json.Marshal(cfg)
 
-			ec := edge.NewWithTimeout(*node2, token2, 60*time.Second)
-			_, err = ec.Lifecycle(edge.LifecycleRequest{
-				Action:   "deploy",
-				Kind:     inst.Kind,
-				Name:     inst.Name,
-				Config:   string(cfgBytes),
-				ImageKey: "",
-				EnvVars:  nil,
-			})
+		ec := edge.NewWithTimeout(*node2, token2, 60*time.Second)
+		_, err = ec.Lifecycle(edge.LifecycleRequest{
+			Action: "deploy",
+			Kind:   inst.Kind,
+			Name:   inst.Name,
+			Config: cfg,
+		})
 			if err != nil {
 				log.Printf("recreate async: redeploy failed for instance %d: %v", id, err)
 				_ = repo2.SetStatus(id, "deploy_failed", "", err.Error())
