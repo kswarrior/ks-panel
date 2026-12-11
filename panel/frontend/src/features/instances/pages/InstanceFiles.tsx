@@ -302,6 +302,8 @@ const InstanceFiles: React.FC<{
   filesPolicy?: FilesPagePolicy;
 }> = ({ instanceId, filesRoot, filesRootLock, filesPolicy }) => {
   const confirm = useConfirm();
+  const location = useLocation();
+  const routerNavigate = useNavigate();
   const policy = filesPolicy ?? DEFAULT_FILES_PAGE_POLICY;
   const canUpload = !policy.readOnly && policy.allowUpload;
   const canUrlUpload = canUpload && policy.allowUrlUpload;
@@ -325,7 +327,16 @@ const InstanceFiles: React.FC<{
     (path: string) => lockedRoot === '' || normalizeLocalPath(path) === lockedRoot || normalizeLocalPath(path).startsWith(`${lockedRoot}/`),
     [lockedRoot],
   );
-  const [dir, setDir] = useState(filesRootDir || '/');
+  const [dir, setDir] = useState(() => {
+    // The editor page links back with ?dir=<folder>, so returning from a
+    // file keeps the listing where the user left it.
+    const requested = new URLSearchParams(location.search).get('dir');
+    if (requested) {
+      const normalized = normalizeLocalPath(requested);
+      if (withinFilesRoot(normalized)) return normalized;
+    }
+    return filesRootDir || '/';
+  });
   const [entries, setEntries] = useState<FileEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -345,9 +356,6 @@ const InstanceFiles: React.FC<{
   const [usageTick, setUsageTick] = useState(0);
   const [imagePreview, setImagePreview] = useState<{ name: string; path: string; url: string } | null>(null);
   const [editorLoading, setEditorLoading] = useState(false);
-  const [tabs, setTabs] = useState<FileEditorTab[]>([]);
-  const [activeTab, setActiveTab] = useState<string | null>(null);
-  const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
   const [jobs, setJobs] = useState<ActiveJob[]>([]);
   const [uploadQueue, setUploadQueue] = useState<UploadItem[]>([]);
   const [showUploads, setShowUploads] = useState(false);
@@ -359,13 +367,20 @@ const InstanceFiles: React.FC<{
   const imageUrls = useRef<string[]>([]);
   const mountedRef = useRef(true);
   const dirRef = useRef(dir);
-  const tabsRef = useRef(tabs);
   const uploadControllers = useRef<Map<string, AbortController>>(new Map());
   const startingUploads = useRef<Set<string>>(new Set());
   const dragPayload = useRef<{ dir: string; names: string[] } | null>(null);
   const dragDepth = useRef(0);
   dirRef.current = dir;
-  tabsRef.current = tabs;
+
+  // Editing opens the dedicated editor page at <files>/edit/<path> instead
+  // of an in-page overlay; the URL stays shareable and the browser Back
+  // button returns to the listing.
+  const filesBasePath = location.pathname.replace(/\/+$/, '') || `/instances/${instanceId}/files`;
+  const openEditor = useCallback((path: string) => {
+    const encoded = path.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+    routerNavigate(`${filesBasePath}/edit/${encoded}`);
+  }, [filesBasePath, routerNavigate]);
 
   const load = useCallback(async (target: string) => {
     setLoading(true);
@@ -433,13 +448,6 @@ const InstanceFiles: React.FC<{
     }, 320);
     return () => { alive = false; window.clearTimeout(timer); };
   }, [query, dir, instanceId, canSearch]);
-
-  // A live policy update (instance snapshot refresh) must also lock any open
-  // editor tabs; the backend rejects saves regardless.
-  useEffect(() => {
-    if (canWrite) return;
-    setTabs((prev) => (prev.some((t) => !t.readOnly) ? prev.map((t) => (t.readOnly ? t : { ...t, readOnly: true })) : prev));
-  }, [canWrite]);
 
   useEffect(() => {
     if (!ctxMenu) return;
@@ -523,31 +531,6 @@ const InstanceFiles: React.FC<{
       return next;
     });
   };
-
-  const openEditorTab = useCallback(async (path: string, name: string, size: number, modTime: number) => {
-    const existing = tabsRef.current.find((t) => t.id === path);
-    if (existing) { setActiveTab(existing.id); return; }
-    setEditorLoading(true);
-    try {
-      const content = await readFileForEditor(instanceId, path, size);
-      const tab: FileEditorTab = {
-        id: path,
-        path,
-        name,
-        language: languageForFile(name),
-        content,
-        savedContent: content,
-        readOnly: !canWrite || filesPolicyBlockReason(policy, path) !== null,
-        modTime,
-      };
-      setTabs((prev) => (prev.some((t) => t.id === path) ? prev : [...prev, tab]));
-      setActiveTab(path);
-    } catch (e) {
-      toast(errText(e, 'Failed to open file'), 'error');
-    } finally {
-      setEditorLoading(false);
-    }
-  }, [instanceId, canWrite, policy]);
 
   const openEntry = async (entry: FileEntry, path = joinPath(dir, entry.name)) => {
     if (entry.is_dir) { navigate(path); return; }
