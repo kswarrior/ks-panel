@@ -83,6 +83,8 @@ func Collect() Snapshot {
 	s.HwDiskOK = ok
 	s.UptimeSecs, ok = uptimeSeconds()
 	s.HwUptimeOK = ok
+	s.NetRxBytes, s.NetTxBytes, ok = networkIO()
+	s.HwNetworkOK = ok
 	s.Drivers, ok = detectDrivers()
 	s.HwDriversOK = ok
 	return s
