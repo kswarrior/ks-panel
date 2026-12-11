@@ -18,6 +18,7 @@ database, performance tuning, and the future roadmap.
 ## Table of contents
 
 - [`architecture.md`](architecture.md) — Panel ↔ Edge architecture and request flows
+- [`api.md`](api.md) — Panel HTTP API contract: versioning, auth, pagination, errors, events, extensions
 - [`features.md`](features.md) — Full feature inventory for panel and edge
 - [`performance.md`](performance.md) — Performance characteristics and tuning
 - [`futures.md`](futures.md) — Roadmap and planned future work
