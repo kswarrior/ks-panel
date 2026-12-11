@@ -98,20 +98,32 @@ func AuthMiddleware(next http.Handler) http.Handler {
 		// and the DB connection is opened per-request here (short-lived) so
 		// the invalidation takes effect on the very next request without
 		// waiting for the session to expire or be revoked via the manager.
-		if con, err := repository.OpenDB(); err == nil {
-			if suspended, until, _ := repository.NewUserRepository(con).IsUserSuspended(uid); suspended {
-				_ = con.Close()
-				if fromCookie {
-					http.SetCookie(w, auth.ClearSessionCookie(r))
-				}
-				if until != nil {
-					http.Error(w, "account suspended until "+until.Format("2006-01-02 15:04"), http.StatusForbidden)
-				} else {
-					http.Error(w, "account suspended indefinitely", http.StatusForbidden)
-				}
-				return
+		//
+		// Fail CLOSED: if the database cannot be reached or the suspension
+		// read errors, the request is refused with 503. The previous code
+		// ignored both failures, which let a suspended user keep working
+		// during a DB outage — exactly when an admin cannot revoke them.
+		con, err := repository.OpenDB()
+		if err != nil {
+			http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		suspended, until, serr := repository.NewUserRepository(con).IsUserSuspended(uid)
+		_ = con.Close()
+		if serr != nil {
+			http.Error(w, "service unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if suspended {
+			if fromCookie {
+				http.SetCookie(w, auth.ClearSessionCookie(r))
 			}
-			_ = con.Close()
+			if until != nil {
+				http.Error(w, "account suspended until "+until.Format("2006-01-02 15:04"), http.StatusForbidden)
+			} else {
+				http.Error(w, "account suspended indefinitely", http.StatusForbidden)
+			}
+			return
 		}
 
 		// Compute the absolute expiry we carry in context for any handler

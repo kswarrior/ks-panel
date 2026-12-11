@@ -564,6 +564,18 @@ func UpdateRoleHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Privilege guard: editing a role (especially the caller's own) must
+	// never add a permission the caller does not already hold.
+	if callerUID, cerr := UserIDFromContext(r); cerr == nil && callerUID != 0 {
+		if err := ensureCanGrantPermissions(con, callerUID, req.Permissions); err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+	} else {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
 	if err := roleRepo.UpdateRole(id, req.Name, req.DisplayName, req.Color, req.Description, req.Icon, req.Permissions); err != nil {
 		log.Println("UpdateRole error:", err)
 		http.Error(w, "could not update role", http.StatusInternalServerError)
