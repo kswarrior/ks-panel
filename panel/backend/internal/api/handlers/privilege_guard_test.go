@@ -141,3 +141,23 @@ func TestGuardRejectsAssigningStrongerRole(t *testing.T) {
 		t.Fatal("missing role must be rejected")
 	}
 }
+
+func TestGuardRejectsManagingStrongerUser(t *testing.T) {
+	db := guardTestDB(t)
+	seedGuardData(t, db)
+
+	// Target's CURRENT role governs: editor may manage peers/lower but not
+	// an admin account (password reset, suspend, delete, unsuspend).
+	if err := ensureCanManageUser(db, 10, 10); err != nil {
+		t.Fatalf("editor should be allowed to manage themselves: %v", err)
+	}
+	if err := ensureCanManageUser(db, 10, 11); err == nil {
+		t.Fatal("editor must not be able to manage an admin account")
+	}
+	if err := ensureCanManageUser(db, 11, 10); err != nil {
+		t.Fatalf("admin should be allowed to manage an editor: %v", err)
+	}
+	if err := ensureCanManageUser(db, 10, 999); err == nil {
+		t.Fatal("missing target must be rejected")
+	}
+}

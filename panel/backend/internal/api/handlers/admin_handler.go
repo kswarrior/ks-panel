@@ -276,6 +276,11 @@ func DeleteUserHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden: own-scope may only delete own user", http.StatusForbidden)
 		return
 	}
+	// Privilege guard: never delete an account more privileged than caller.
+	if err := ensureCanManageUser(con, callerID, id); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
 
 	repo := repository.NewUserRepository(con)
 	// Resolve the target identity up-front so the audit row carries a useful
@@ -337,6 +342,11 @@ func SuspendUserHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden: own-scope cannot suspend other users", http.StatusForbidden)
 		return
 	}
+	// Privilege guard: never suspend an account more privileged than caller.
+	if err := ensureCanManageUser(con, callerID, id); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
 	caller, err := repository.NewUserRepository(con).GetByID(callerID)
 	callerName := "unknown"
 	if err == nil && caller != nil {
@@ -381,7 +391,8 @@ func UnsuspendUserHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid id", http.StatusBadRequest)
 		return
 	}
-	if _, err := UserIDFromContext(r); err != nil {
+	callerID, err := UserIDFromContext(r)
+	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -391,6 +402,12 @@ func UnsuspendUserHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer con.Close()
+	// Privilege guard: never unsuspend/lift restrictions on an account more
+	// privileged than the caller.
+	if err := ensureCanManageUser(con, callerID, id); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
 	userRepo := repository.NewUserRepository(con)
 	targetUser, err := userRepo.GetByID(id)
 	if err != nil {
