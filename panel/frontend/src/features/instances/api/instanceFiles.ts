@@ -342,6 +342,24 @@ export function joinPath(base: string, name: string): string {
   return base.endsWith('/') ? `${base}${name}` : `${base}/${name}`;
 }
 
+// normalizeLocalPath mirrors the backend's control-root normalisation so paths
+// coming from the UI (breadcrumbs, listings, search hits, editor URLs) compare
+// consistently.
+export function normalizeLocalPath(path: string): string {
+  const raw = String(path || '').trim();
+  const abs = raw.startsWith('/') ? raw : `/${raw}`;
+  const parts: string[] = [];
+  for (const part of abs.split('/')) {
+    if (!part || part === '.') continue;
+    if (part === '..') {
+      parts.pop();
+      continue;
+    }
+    parts.push(part);
+  }
+  return `/${parts.join('/')}`;
+}
+
 // validEntryName rejects path separators and dot segments for create/rename.
 export function entryNameError(name: string): string {
   if (!name) return 'Name is required';

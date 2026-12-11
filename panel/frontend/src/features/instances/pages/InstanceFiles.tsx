@@ -1,4 +1,5 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   cancelFileJob,
   chmodPath,
@@ -16,13 +17,12 @@ import {
   listFiles,
   makeDir,
   MAX_EDITOR_BYTES,
-  readFileForEditor,
+  normalizeLocalPath,
   readFileText,
   renamePath,
   searchFiles,
   startArchiveJob,
   startExtractJob,
-  statPath,
   uploadFile,
   uploadFromUrl,
   writeFile,
@@ -34,15 +34,12 @@ import {
   type UploadProgress,
 } from '@/features/instances/api/instanceFiles';
 import { languageForFile } from '@/features/instances/lib/fileLanguages';
-import type { FileEditorTab } from '@/features/instances/components/FileCodeEditor';
 import {
   DEFAULT_FILES_PAGE_POLICY,
   filesPolicyBlockReason,
   type FilesPagePolicy,
 } from '@/features/instances/utils/instanceControls';
 import { useConfirm } from '@/shared/stores/confirmStore';
-
-const FileCodeEditor = React.lazy(() => import('@/features/instances/components/FileCodeEditor'));
 
 function toast(message: string, type: 'success' | 'error' | 'info' = 'info') {
   window.dispatchEvent(new CustomEvent('ks-toast', { detail: { message, type } }));
@@ -63,22 +60,8 @@ function basename(path: string): string {
   return i < 0 ? clean : clean.slice(i + 1);
 }
 
-// normalizeLocalPath mirrors normalizeControlRootPath for paths coming from
-// the UI (breadcrumbs, listings, search hits) so root comparisons are stable.
-function normalizeLocalPath(path: string): string {
-  const raw = String(path || '').trim();
-  const abs = raw.startsWith('/') ? raw : `/${raw}`;
-  const parts: string[] = [];
-  for (const part of abs.split('/')) {
-    if (!part || part === '.') continue;
-    if (part === '..') {
-      parts.pop();
-      continue;
-    }
-    parts.push(part);
-  }
-  return `/${parts.join('/')}`;
-}
+// normalizeLocalPath lives in the files API module so the editor page and
+// this listing normalise paths identically.
 
 function fmtDate(ts: number): string {
   if (!ts) return '—';
