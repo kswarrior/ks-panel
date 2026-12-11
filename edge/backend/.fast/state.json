@@ -943,7 +943,26 @@
       "crate_dir": ".fast/ports/internal.pageaction.parseTarListTotal",
       "recorded": 80,
       "calls_seen": 80,
-      "verify": null,
+      "verify": {
+        "built": true,
+        "build_log": null,
+        "total": 288,
+        "derived": 208,
+        "edges": 8,
+        "held_out": 16,
+        "passed": 288,
+        "failed": 0,
+        "failures": [],
+        "micro": {
+          "original_ns": 1053645.3,
+          "rust_ns": 1435116.525,
+          "speedup": 0.7341879782200962,
+          "clock_ns": 21.826
+        },
+        "lang": "go",
+        "source_hash": "c591c5b14117fe5a",
+        "switched_off": false
+      },
       "enabled": false,
       "lang": "go",
       "owner": "github.com/example/ksedge/internal/pageaction.parseTarListTotal",
