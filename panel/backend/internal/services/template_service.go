@@ -93,7 +93,7 @@ func (s *TemplateService) validateTemplateInput(input repository.TemplateInput) 
 		return ErrSpecRequired
 	}
 	// Validate spec is valid YAML
-	if err := specyaml.ValidateYAML(input.Spec); err != nil {
+	if _, err := specyaml.Parse(input.Spec); err != nil {
 		return fmt.Errorf("invalid spec YAML: %w", err)
 	}
 	return nil
