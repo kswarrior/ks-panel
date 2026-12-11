@@ -980,7 +980,26 @@
       "crate_dir": ".fast/ports/internal.install.substitute",
       "recorded": 10,
       "calls_seen": 10,
-      "verify": null,
+      "verify": {
+        "built": true,
+        "build_log": null,
+        "total": 218,
+        "derived": 208,
+        "edges": 8,
+        "held_out": 2,
+        "passed": 218,
+        "failed": 0,
+        "failures": [],
+        "micro": {
+          "original_ns": 39343459.3,
+          "rust_ns": 5059773.3,
+          "speedup": 7.775735584833415,
+          "clock_ns": 20.7092
+        },
+        "lang": "go",
+        "source_hash": "397d8823088b24b3",
+        "switched_off": false
+      },
       "enabled": false,
       "lang": "go",
       "owner": "github.com/example/ksedge/internal/install.substitute",
