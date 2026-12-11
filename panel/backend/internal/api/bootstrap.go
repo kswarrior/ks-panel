@@ -384,11 +384,16 @@ func isAllowedOrigin(origin string) bool {
 		return false
 	}
 
-	// Parse allowed origins from environment or settings
+	// Parse allowed origins from KSPANEL_ALLOWED_ORIGINS. Production has NO
+	// implicit allowlist: same-origin requests never need CORS, so an
+	// operator exposing the panel via a tunnel/reverse proxy must list the
+	// public origin explicitly. The previous localhost defaults let any
+	// page served from a local dev server talk to a production panel with
+	// the victim's cookie. Development mode still echoes any origin via
+	// isDevelopment() above, so local workflows are unaffected.
 	allowedOriginsStr := os.Getenv("KSPANEL_ALLOWED_ORIGINS")
 	if allowedOriginsStr == "" {
-		// Default to allowing localhost for development
-		allowedOriginsStr = "http://localhost:5050,http://localhost:3000,http://127.0.0.1:5050,http://127.0.0.1:3000"
+		return false
 	}
 
 	allowedOrigins := strings.Split(allowedOriginsStr, ",")
