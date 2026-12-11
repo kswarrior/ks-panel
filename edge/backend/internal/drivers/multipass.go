@@ -19,6 +19,33 @@ func newMultipass() Driver { return &multipass{} }
 
 func (d *multipass) Name() string { return "multipass" }
 
+func (d *multipass) Capabilities() DriverCapabilities {
+	return DriverCapabilities{
+		CPULimit:         true,
+		MemoryLimit:      true,
+		DiskLimit:        true,
+		PIDsLimit:        false,
+		PortMapping:      false, // No live port reconciliation
+		NetworkIsolation: true,
+		ProcessIsolation: true,  // Full VM isolation
+		FilesystemIsolation: true,
+		SnapshotCreate:   true,
+		SnapshotRestore:  true,
+		SnapshotDelete:   true,
+		SnapshotExport:   false, // Not implemented
+		TrustedOnly:      false,
+		Limitations: []string{
+			"Full VM isolation via multipass (Ubuntu VMs)",
+			"CPU/memory/disk set at launch, not dynamically adjustable",
+			"No live port mapping updates",
+			"Kill maps to Stop (no force-stop/SIGKILL equivalent)",
+			"PIDs limit not supported",
+			"Snapshot export to tar not implemented",
+			"Cloud-init supported for configuration",
+		},
+	}
+}
+
 // Attach is not implemented for Multipass: there is no guest-main-process
 // stdio bridge wired yet. Fail closed so a startup console pane shows a
 // clear error instead of a dead shell.

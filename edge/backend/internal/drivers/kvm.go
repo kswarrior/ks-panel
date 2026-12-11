@@ -25,6 +25,32 @@ func newKVM() Driver { return &kvm{} }
 
 func (d *kvm) Name() string { return "kvm" }
 
+func (d *kvm) Capabilities() DriverCapabilities {
+	return DriverCapabilities{
+		CPULimit:         true,
+		MemoryLimit:      true,
+		DiskLimit:        true,
+		PIDsLimit:        false,
+		PortMapping:      false, // No live port reconciliation
+		NetworkIsolation: true,
+		ProcessIsolation: true,  // Full VM isolation
+		FilesystemIsolation: true,
+		SnapshotCreate:   true,
+		SnapshotRestore:  true,
+		SnapshotDelete:   true,
+		SnapshotExport:   false, // Not implemented
+		TrustedOnly:      false,
+		Limitations: []string{
+			"Full hardware virtualization (strongest isolation)",
+			"CPU/memory/disk set at deploy (virt-install), not dynamically adjustable",
+			"No live port mapping updates",
+			"Guest agent (qemu-guest-agent) required for Exec/Files/Metrics",
+			"PIDs limit not supported",
+			"Snapshot export to tar not implemented",
+		},
+	}
+}
+
 // Attach is not implemented for KVM: there is no guest-main-process
 // stdio bridge wired yet. Fail closed so a startup console pane shows
 // a clear error instead of a dead shell.
