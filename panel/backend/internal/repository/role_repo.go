@@ -270,42 +270,77 @@ func (r *RoleRepository) SetRolePermissions(roleID int64, keys []string) error {
 		return err
 	}
 	defer tx.Rollback()
-
-	if _, err := tx.Exec(`DELETE FROM role_permissions WHERE role_id = ?`, roleID); err != nil {
+	if err := applyRolePermissions(tx, roleID, keys); err != nil {
 		return err
-	}
-	if len(keys) > 0 {
-		if _, err := tx.Exec(
-			`INSERT INTO role_permissions (role_id, permission_id)
-			 SELECT ?, p.id FROM permissions p WHERE p.key IN (`+placeholders(len(keys))+`)`,
-			append([]interface{}{roleID}, stringsToInterfaces(keys)...)...,
-		); err != nil {
-			return err
-		}
 	}
 	return tx.Commit()
 }
 
+// rolePermExecer is satisfied by *sql.DB and *sql.Tx so the same replacement
+// logic runs standalone or as one step of a larger transaction.
+type rolePermExecer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
+func applyRolePermissions(exec rolePermExecer, roleID int64, keys []string) error {
+	if _, err := exec.Exec(`DELETE FROM role_permissions WHERE role_id = ?`, roleID); err != nil {
+		return err
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	_, err := exec.Exec(
+		`INSERT INTO role_permissions (role_id, permission_id)
+		 SELECT ?, p.id FROM permissions p WHERE p.key IN (`+placeholders(len(keys))+`)`,
+		append([]interface{}{roleID}, stringsToInterfaces(keys)...)...,
+	)
+	return err
+}
+
 func (r *RoleRepository) getPermissionKeysByRoleID(roleID int64) ([]string, error) {
+	m, err := r.getPermissionKeysByRoleIDs([]int64{roleID})
+	if err != nil {
+		return nil, err
+	}
+	return m[roleID], nil
+}
+
+// getPermissionKeysByRoleIDs is the batched form used by ListRoles. Every
+// requested id is present in the returned map with a non-nil slice so callers
+// keep the "no permissions" vs "missing role" distinction they had with the
+// per-role getter.
+func (r *RoleRepository) getPermissionKeysByRoleIDs(ids []int64) (map[int64][]string, error) {
+	out := make(map[int64][]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	args := make([]interface{}, len(ids))
+	for i, id := range ids {
+		args[i] = id
+		out[id] = []string{}
+	}
 	rows, err := r.db.Query(
-		`SELECT p.key FROM role_permissions rp
+		`SELECT rp.role_id, p.key FROM role_permissions rp
 		 JOIN permissions p ON rp.permission_id = p.id
-		 WHERE rp.role_id = ? ORDER BY p.key`, roleID)
+		 WHERE rp.role_id IN (`+placeholders(len(ids))+`)
+		 ORDER BY rp.role_id, p.key`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	keys := []string{}
 	for rows.Next() {
-		var k sql.NullString
-		if err := rows.Scan(&k); err != nil {
+		var (
+			roleID int64
+			k      sql.NullString
+		)
+		if err := rows.Scan(&roleID, &k); err != nil {
 			return nil, err
 		}
 		if k.Valid && k.String != "" {
-			keys = append(keys, k.String)
+			out[roleID] = append(out[roleID], k.String)
 		}
 	}
-	return keys, rows.Err()
+	return out, rows.Err()
 }
 
 // placeholders builds a "?,?,?" string of n SQL placeholders for IN clauses.
