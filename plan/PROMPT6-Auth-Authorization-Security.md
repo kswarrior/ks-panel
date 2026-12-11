@@ -170,6 +170,11 @@ Two confirmed privilege-escalation paths existed and were fixed in this pass:
 2. **Role create/update permission grants.** A caller holding only
    `ROLES_CREATE`/`ROLES_EDIT` could add arbitrary permission keys (including
    `ACCESS_ADMIN_PANEL`) to a role, then assign it.
+3. **Admin account takeover via user edit/delete/suspend.** A caller holding
+   `USERS_EDIT` could reset a more privileged user's password (or
+   downgrade-then-reset in one request), then log in as them; they could also
+   delete or suspend accounts above their level. The requested-role check alone
+   did not cover the target's **current** role.
 
 Fix: new `internal/api/handlers/privilege_guard.go`.
 
@@ -182,8 +187,14 @@ Fix: new `internal/api/handlers/privilege_guard.go`.
   repository drops them, so they cannot grant anything).
 - `ensureCanAssignRole` loads the target role and applies the same rule to its
   permission list.
-- Wired into `CreateUserHandler`, `UpdateUserHandler`, `CreateRoleHandler` and
-  `UpdateRoleHandler` before any write. Missing caller identity is rejected.
+- `ensureCanManageUser` (backed by the new lightweight
+  `UserRepository.GetRoleID`) requires the target user's **current** role to be
+  within the caller's effective set. This closes the password-reset/
+  downgrade-then-reset takeover and protects suspend/unsuspend/delete of
+  higher-privileged accounts.
+- Wired into `CreateUserHandler`, `UpdateUserHandler`, `CreateRoleHandler`,
+  `UpdateRoleHandler`, `DeleteUserHandler`, `SuspendUserHandler` and
+  `UnsuspendUserHandler` before any write. Missing caller identity is rejected.
 
 Net effect: a delegated moderator can only delegate a subset of what they
 hold. The built-in admin (granted every permission row) is unaffected; a
@@ -414,6 +425,8 @@ rows still enforce token/verification rules inside the handler.
   - admin umbrella can grant implied keys;
   - unknown keys ignored;
   - editor can assign own role but not admin role; admin can assign admin;
+  - editor cannot manage/suspend/delete an admin account, admin can manage an
+    editor, missing target rejected;
   - missing role rejected.
 - `panel/backend/internal/api/security_wiring_test.go` — CSRF token minted with
   the request binding.
@@ -431,8 +444,9 @@ ok  github.com/example/kspanel/internal/api/handlers
 $ cd panel/backend && go test ./...             # all packages pass
 ```
 
-`bash rebuild.sh` is the final gate for this pass (run separately; it rebuilds
-frontend + release binaries). No frontend code changed for this prompt.
+`bash rebuild.sh` passed after this change set (frontend Vite build + embed,
+pagelib/themelib sync, Go builds, `release/kspanel` + `release/ksedge` +
+checksums/version stamp). No frontend source changed for this prompt.
 
 ---
 
@@ -443,6 +457,7 @@ frontend + release binaries). No frontend code changed for this prompt.
 | 1 | CSRF tokens accepted for any session; token store unbounded | High | **Fixed** — session/IP binding + constant-time compare + 20k cap |
 | 2 | `USERS_CREATE`/`USERS_EDIT` could assign the admin role (privilege escalation) | Critical | **Fixed** — `ensureCanAssignRole` |
 | 3 | `ROLES_CREATE`/`ROLES_EDIT` could grant permissions the caller lacks (privilege escalation) | Critical | **Fixed** — `ensureCanGrantPermissions` |
+| 3b | `USERS_EDIT` could reset a more-privileged user's password or delete/suspend them (account takeover / lockout) | Critical | **Fixed** — `ensureCanManageUser` checks the target's current role |
 | 4 | Suspension check failed open on DB/read errors (middleware, login, switch-login, OAuth, stack serve) | High | **Fixed** — all paths fail closed |
 | 5 | Production CORS implicitly trusted localhost origins | Medium | **Fixed** — explicit `KSPANEL_ALLOWED_ORIGINS` only; dev mode still permissive |
 | 6 | MFA is a hardcoded `false` + placeholder TOTP/recovery-code APIs | High | **Open** — needs enrolment + login challenge design |
