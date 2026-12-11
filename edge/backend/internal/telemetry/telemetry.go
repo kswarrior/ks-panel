@@ -305,3 +305,40 @@ func uptimeSeconds() (int64, bool) {
 	}
 	return int64(time.Since(bootTime).Seconds()), false
 }
+
+// networkIO reads /proc/net/dev to get total bytes received and transmitted
+// across all network interfaces (excluding loopback). Returns rx_bytes, tx_bytes, ok.
+func networkIO() (int64, int64, bool) {
+	if runtime.GOOS != "linux" {
+		return 0, 0, false
+	}
+	f, err := os.Open("/proc/net/dev")
+	if err != nil {
+		return 0, 0, false
+	}
+	defer f.Close()
+
+	var totalRx, totalTx int64
+	scan := bufio.NewScanner(f)
+	for scan.Scan() {
+		line := scan.Text()
+		fields := strings.Fields(line)
+		// /proc/net/dev format:
+		// Inter-|   Receive                                                |  Transmit
+		//  face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
+		//     lo: 123456789  1234    0    0    0     0          0         0 987654321  1234    0    0    0     0       0          0
+		//   eth0: 987654321  4321    0    0    0     0          0         0 123456789  4321    0    0    0     0       0          0
+		if len(fields) < 17 {
+			continue
+		}
+		iface := strings.TrimSuffix(fields[0], ":")
+		if iface == "lo" {
+			continue // Skip loopback
+		}
+		rxBytes, _ := strconv.ParseInt(fields[1], 10, 64)
+		txBytes, _ := strconv.ParseInt(fields[9], 10, 64)
+		totalRx += rxBytes
+		totalTx += txBytes
+	}
+	return totalRx, totalTx, true
+}
