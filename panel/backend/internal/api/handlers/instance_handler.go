@@ -3216,6 +3216,21 @@ func RestartInstanceHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Set requested_state to track the operator's intent (restart = stop + start).
+	// Use optimistic locking to prevent race conditions.
+	if _, err := instRepo.SetRequestedState(id, "restart"); err != nil {
+		http.Error(w, "failed to set requested state: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer func() {
+		con2, err := repository.OpenDB()
+		if err == nil {
+			defer con2.Close()
+			repo2 := repository.NewInstanceRepository(con2)
+			_ = repo2.ClearRequestedState(id)
+		}
+	}()
+
 	ec := edge.NewWithTimeout(*node, token, 60*time.Second)
 	lifecycleWithRetry := func(action string) (edge.LifecycleResponse, error) {
 		var resp edge.LifecycleResponse
