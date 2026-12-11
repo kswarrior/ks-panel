@@ -1078,6 +1078,21 @@ func ReinstallInstanceHandler(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+
+	// Set requested_state to track the operator's intent.
+	if _, err := instRepo.SetRequestedState(id, "reinstall"); err != nil {
+		http.Error(w, "failed to set requested state: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer func() {
+		con2, err := repository.OpenDB()
+		if err == nil {
+			defer con2.Close()
+			repo2 := repository.NewInstanceRepository(con2)
+			_ = repo2.ClearRequestedState(id)
+		}
+	}()
+
 	// The stored config is already the merged deploy-time spec — redeploy
 	// it verbatim.
 	cfg := map[string]any{}
