@@ -94,13 +94,24 @@ func CreateUserHandler(w http.ResponseWriter, r *http.Request) {
 	defer con.Close()
 
 	// Ownership scope for user creation: Own → cannot create other users.
-	if uid, uerr := UserIDFromContext(r); uerr == nil && uid != 0 {
+	callerUID, uerr := UserIDFromContext(r)
+	if uerr == nil && callerUID != 0 {
 		checker := permissions.NewChecker(con)
-		hasOwn, hasAll, _ := checker.HasScope(uid, permissions.UsersOwnKey, permissions.UsersAllKey, permissions.ManageUsersKey)
+		hasOwn, hasAll, _ := checker.HasScope(callerUID, permissions.UsersOwnKey, permissions.UsersAllKey, permissions.ManageUsersKey)
 		if !hasAll && hasOwn {
 			http.Error(w, "forbidden: own-scope cannot create other users", http.StatusForbidden)
 			return
 		}
+	}
+	// Privilege guard: never create an account more privileged than the
+	// caller (e.g. a USERS_CREATE-only moderator assigning the admin role).
+	if callerUID == 0 {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if err := ensureCanAssignRole(con, callerUID, req.RoleID); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
 	}
 
 	hash, err := auth.HashPassword(req.Password)
@@ -155,13 +166,24 @@ func UpdateUserHandler(w http.ResponseWriter, r *http.Request) {
 	defer con.Close()
 
 	// Ownership scope: Own → may only edit self.
-	if uid, uerr := UserIDFromContext(r); uerr == nil && uid != 0 {
+	callerUID, uerr := UserIDFromContext(r)
+	if uerr == nil && callerUID != 0 {
 		checker := permissions.NewChecker(con)
-		hasOwn, hasAll, _ := checker.HasScope(uid, permissions.UsersOwnKey, permissions.UsersAllKey, permissions.ManageUsersKey)
-		if !hasAll && hasOwn && id != uid {
+		hasOwn, hasAll, _ := checker.HasScope(callerUID, permissions.UsersOwnKey, permissions.UsersAllKey, permissions.ManageUsersKey)
+		if !hasAll && hasOwn && id != callerUID {
 			http.Error(w, "forbidden: own-scope may only edit own user", http.StatusForbidden)
 			return
 		}
+	}
+	// Privilege guard: an editor cannot move an account (including their
+	// own) into a role carrying permissions the editor lacks.
+	if callerUID == 0 {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if err := ensureCanAssignRole(con, callerUID, req.RoleID); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
 	}
 
 	// If password is being updated, validate it with the policy and
@@ -456,6 +478,16 @@ func CreateRoleHandler(w http.ResponseWriter, r *http.Request) {
 	ownerID := int64(0)
 	if uid, err := UserIDFromContext(r); err == nil && uid != 0 {
 		ownerID = uid
+	}
+	// Privilege guard: a role editor cannot mint a role carrying
+	// permissions they do not effectively hold.
+	if ownerID == 0 {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if err := ensureCanGrantPermissions(con, ownerID, req.Permissions); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
 	}
 	id, err := roleRepo.CreateRole(req.Name, req.DisplayName, req.Color, req.Description, req.Icon, req.Permissions, ownerID)
 	if err != nil {
