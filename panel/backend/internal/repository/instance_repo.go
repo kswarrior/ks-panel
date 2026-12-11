@@ -135,6 +135,7 @@ func (r *InstanceRepository) ListByOwner(ownerID int64) ([]models.Instance, erro
 	rows, err := r.db.Query(`SELECT i.id, i.node_id, n.name, i.template_id, t.name,
 		i.owner_id, COALESCE(u.username, ''),
 		i.name, i.display_name, i.icon, i.color, i.kind, i.status, i.external_id, i.config, i.error,
+		i.requested_state, i.lock_version,
 		i.install_state, i.install_id, i.install_step, i.install_error, i.install_steps_json,
 		i.install_kind, i.install_auto_stop, i.install_action_id,
 		i.suspended, i.suspended_until, i.suspension_count, i.suspension_history,
