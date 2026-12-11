@@ -196,67 +196,63 @@ func (s *InstanceService) UpdateInstance(ctx context.Context, id int64, config m
 		return false, NewHTTPError(http.StatusBadRequest, "config object is required", nil)
 	}
 
-	var needsRecreate bool
-	err := s.WithTx(ctx, func(tx *sql.Tx) error {
-		repo := repository.NewInstanceRepository(tx)
-		inst, err := repo.Get(id)
-		if err != nil || inst == nil {
-			return ErrNotFound
-		}
+	repo := repository.NewInstanceRepository(s.DB())
+	inst, err := repo.Get(id)
+	if err != nil || inst == nil {
+		return false, ErrNotFound
+	}
 
-		// Check ownership scope for config edit
-		if userID != 0 && checker != nil {
-			hasOwn, hasAll, serr := checker.HasScope(userID, permissions.InstancesOwnKey, permissions.InstancesAllKey, permissions.ManageInstancesKey)
-			if serr != nil {
-				return ErrForbidden
-			}
-			if !hasAll && hasOwn && inst.OwnerID != userID {
-				return NewHTTPError(http.StatusForbidden, "own-scope may only edit own instances", nil)
-			}
+	// Check ownership scope for config edit
+	if userID != 0 && checker != nil {
+		hasOwn, hasAll, serr := checker.HasScope(userID, permissions.InstancesOwnKey, permissions.InstancesAllKey, permissions.ManageInstancesKey)
+		if serr != nil {
+			return false, ErrForbidden
 		}
-
-		// Template allow-list
-		if forbidByInstanceControls(inst.Config, "allow_edit_advanced", "advanced config edit") {
-			return NewHTTPError(http.StatusForbidden, "advanced config edit not allowed by template", nil)
+		if !hasAll && hasOwn && inst.OwnerID != userID {
+			return false, NewHTTPError(http.StatusForbidden, "own-scope may only edit own instances", nil)
 		}
+	}
 
-		oldCfg := map[string]any{}
-		if inst.Config != "" {
-			_ = json.Unmarshal([]byte(inst.Config), &oldCfg)
+	// Template allow-list
+	if forbidByInstanceControls(inst.Config, "allow_edit_advanced", "advanced config edit") {
+		return false, NewHTTPError(http.StatusForbidden, "advanced config edit not allowed by template", nil)
+	}
+
+	oldCfg := map[string]any{}
+	if inst.Config != "" {
+		_ = json.Unmarshal([]byte(inst.Config), &oldCfg)
+	}
+
+	newCfg := normalizeInstanceConfigForStore(config)
+	merged := make(map[string]any, len(oldCfg)+len(newCfg))
+	for k, v := range oldCfg {
+		merged[k] = v
+	}
+	for k, v := range newCfg {
+		merged[k] = v
+	}
+
+	// Host has no VM/container: never store image/ports/mounts and never recreate on edit
+	if strings.TrimSpace(strings.ToLower(inst.Kind)) == "host" {
+		for _, k := range []string{"image", "image_name", "images", "docker_images", "default_image", "ports", "mounts", "volumes"} {
+			delete(merged, k)
 		}
+	}
 
-		newCfg := normalizeInstanceConfigForStore(config)
-		merged := make(map[string]any, len(oldCfg)+len(newCfg))
-		for k, v := range oldCfg {
-			merged[k] = v
-		}
-		for k, v := range newCfg {
-			merged[k] = v
-		}
+	needsRecreate := configNeedsRecreateForKind(inst.Kind, oldCfg, merged) &&
+		inst.ExternalID != "" &&
+		inst.Status != "destroyed"
 
-		// Host has no VM/container: never store image/ports/mounts and never recreate on edit
-		if strings.TrimSpace(strings.ToLower(inst.Kind)) == "host" {
-			for _, k := range []string{"image", "image_name", "images", "docker_images", "default_image", "ports", "mounts", "volumes"} {
-				delete(merged, k)
-			}
-		}
+	cfgBytes, err := json.Marshal(merged)
+	if err != nil {
+		return false, NewHTTPError(http.StatusBadRequest, "config is not serializable", err)
+	}
 
-		needsRecreate = configNeedsRecreateForKind(inst.Kind, oldCfg, merged) &&
-			inst.ExternalID != "" &&
-			inst.Status != "destroyed"
+	if err := repo.UpdateConfig(id, string(cfgBytes)); err != nil {
+		return false, err
+	}
 
-		cfgBytes, err := json.Marshal(merged)
-		if err != nil {
-			return NewHTTPError(http.StatusBadRequest, "config is not serializable", err)
-		}
-
-		if err := repo.UpdateConfig(id, string(cfgBytes)); err != nil {
-			return err
-		}
-		return nil
-	})
-
-	return needsRecreate, err
+	return needsRecreate, nil
 }
 
 // RecreateInstance recreates an instance on the edge after config update.
