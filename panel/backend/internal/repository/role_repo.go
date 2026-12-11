@@ -23,16 +23,7 @@ func NewRoleRepository(db *sql.DB) *RoleRepository {
 // AllowedAuthTypes == nil == "unrestricted"). Kept inline rather than
 // imported because readers want the bare []string, not the repo.
 func (r *RoleRepository) roleAuthList(ids []int64) (map[int64][]string, error) {
-	m := make(map[int64][]string, len(ids))
-	authRepo := NewRoleAuthorityRepository(r.db)
-	for _, id := range ids {
-		allowed, err := authRepo.GetRoleAllowedAuth(id)
-		if err != nil {
-			return nil, err
-		}
-		m[id] = allowed
-	}
-	return m, nil
+	return NewRoleAuthorityRepository(r.db).GetRoleAllowedAuthBatch(ids)
 }
 
 // ListRoles returns all roles, each populated with its permission key list.
