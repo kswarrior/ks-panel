@@ -17,6 +17,7 @@ import (
 
 	"github.com/example/ksedge/internal/drivers"
 	"github.com/example/ksedge/internal/execstage"
+	"github.com/example/ksedge/internal/rustffi"
 )
 
 // ActionType represents the type of action to execute
@@ -620,17 +621,7 @@ func parseUnzipListTotal(raw string) (int64, bool) {
 // (best-effort: unparseable lines are skipped, the entry-count cap above is
 // the strict gate and the byte total is defense-in-depth).
 func parseTarListTotal(raw string) int64 {
-	var total int64
-	for _, ln := range strings.Split(raw, "\n") {
-		fields := strings.Fields(strings.TrimRight(strings.TrimSpace(ln), "\r"))
-		if len(fields) < 3 {
-			continue
-		}
-		if size, err := strconv.ParseInt(fields[2], 10, 64); err == nil && size > 0 {
-			total += size
-		}
-	}
-	return total
+	return rustffi.ParseTarListTotal(raw)
 }
 
 // executeExtract unpacks a .zip/.tar.gz inside the container (first-class
