@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io/fs"
+	"strconv"
 	"strings"
 	"time"
 
@@ -223,7 +224,10 @@ func (*postgresDialect) MigrationsFS() fs.FS {
 }
 
 func (*postgresDialect) Open(dsn string) (*sql.DB, error) {
-	db, err := sql.Open("pgx", dsn)
+	// pgx-rebind wraps pgx's stdlib driver (see pg_compat_driver.go): every
+	// "?" bind is rewritten to "$N" and INSERTs into id-bearing tables get an
+	// implicit RETURNING so the repository layer's LastInsertId calls work.
+	db, err := sql.Open(pgxCompatDriverName, dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -300,19 +304,75 @@ var _mssqlNoteRef = mssqlNote
 func Rebind(engine, query string) string {
 	switch strings.ToLower(strings.TrimSpace(engine)) {
 	case "postgres", "postgresql", "pg":
-		var b strings.Builder
-		b.Grow(len(query) + 8)
-		n := 0
-		for i := 0; i < len(query); i++ {
-			if query[i] == '?' {
-				n++
-				fmt.Fprintf(&b, "$%d", n)
-			} else {
-				b.WriteByte(query[i])
-			}
-		}
-		return b.String()
+		return rebindPostgres(query)
 	default:
 		return query
 	}
+}
+
+// rebindPostgres replaces "?" bind markers with $1, $2, ... while leaving
+// question marks that live inside string literals, quoted identifiers or
+// comments alone. The old scanner rewrote every byte, which corrupted
+// legitimate queries like `WHERE note = 'why?'` or JSON operators. Note
+// Postgres' own JSON operators (?|, ?&, ?) are intentionally not supported:
+// the panel always uses jsonb functions instead, and treating them as binds
+// would silently break literal data. Dollar-quoted strings are likewise not
+// scanned — none of the panel's statements use them.
+func rebindPostgres(query string) string {
+	if strings.IndexByte(query, '?') < 0 {
+		return query
+	}
+	var b strings.Builder
+	b.Grow(len(query) + 8)
+	n := 0
+	for i := 0; i < len(query); {
+		c := query[i]
+		switch {
+		case c == '\'' || c == '"' || c == '`':
+			quote := c
+			b.WriteByte(c)
+			i++
+			for i < len(query) {
+				b.WriteByte(query[i])
+				if query[i] == quote {
+					if i+1 < len(query) && query[i+1] == quote {
+						b.WriteByte(query[i+1])
+						i += 2
+						continue
+					}
+					i++
+					break
+				}
+				i++
+			}
+		case c == '-' && i+1 < len(query) && query[i+1] == '-':
+			end := strings.IndexByte(query[i:], '\n')
+			if end < 0 {
+				b.WriteString(query[i:])
+				i = len(query)
+			} else {
+				b.WriteString(query[i : i+end+1])
+				i += end + 1
+			}
+		case c == '/' && i+1 < len(query) && query[i+1] == '*':
+			end := strings.Index(query[i+2:], "*/")
+			if end < 0 {
+				b.WriteString(query[i:])
+				i = len(query)
+			} else {
+				end += i + 4
+				b.WriteString(query[i:end])
+				i = end
+			}
+		case c == '?':
+			n++
+			b.WriteByte('$')
+			b.WriteString(strconv.Itoa(n))
+			i++
+		default:
+			b.WriteByte(c)
+			i++
+		}
+	}
+	return b.String()
 }
