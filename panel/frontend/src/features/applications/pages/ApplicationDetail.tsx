@@ -11,7 +11,12 @@ import {
   deleteApplicationInstallation,
   getApplicationInstallationStatus,
   getApplicationInstallationLogs,
+  listApplicationSecrets,
+  setApplicationSecrets,
+  restoreApplication,
+  purgeApplication,
   type ApplicationInstallation,
+  type ApplicationSecret,
 } from '@/features/applications/api/applications';
 import { appCapabilityMeta, type Application, type ApplicationRun } from '@/features/applications/types/application';
 import { listNodes } from '@/shared/api/admin';
@@ -70,6 +75,7 @@ const ApplicationDetail: React.FC = () => {
   const [app, setApp] = useState<Application | null>(null);
   const [runs, setRuns] = useState<ApplicationRun[]>([]);
   const [installations, setInstallations] = useState<ApplicationInstallation[]>([]);
+  const [secrets, setSecrets] = useState<ApplicationSecret[]>([]);
   const [nodes, setNodes] = useState<Node[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -90,17 +96,19 @@ const ApplicationDetail: React.FC = () => {
       setLoading(true);
       setError('');
       try {
-        const [a, r, inst, nodeList] = await Promise.all([
+        const [a, r, inst, nodeList, secretList] = await Promise.all([
           getApplication(numericId),
           listApplicationRuns(numericId, 10).catch(() => [] as ApplicationRun[]),
           listApplicationInstallations(numericId).catch(() => [] as ApplicationInstallation[]),
           listNodes().catch(() => [] as Node[]),
+          listApplicationSecrets(numericId).catch(() => [] as ApplicationSecret[]),
         ]);
         if (cancelled) return;
         setApp(a);
         setRuns(r);
         setInstallations(inst);
         setNodes(nodeList);
+        setSecrets(secretList);
       } catch (e: any) {
         if (!cancelled) setError(getErrorMessage(e, 'Failed to load application'));
       } finally {
@@ -139,6 +147,58 @@ const ApplicationDetail: React.FC = () => {
   const [logsFor, setLogsFor] = useState<ApplicationInstallation | null>(null);
   const [logsData, setLogsData] = useState('');
   const [logsStream, setLogsStream] = useState<'stdout' | 'stderr'>('stdout');
+  const [secretsOpen, setSecretsOpen] = useState(false);
+  const [secretDraft, setSecretDraft] = useState<Record<string, string>>({});
+  const [secretErr, setSecretErr] = useState('');
+  const [secretBusy, setSecretBusy] = useState(false);
+
+  const openSecrets = () => {
+    const draft: Record<string, string> = {};
+    for (const s of secrets) draft[s.key] = '';
+    setSecretDraft(draft);
+    setSecretErr('');
+    setSecretsOpen(true);
+  };
+
+  const saveSecrets = async () => {
+    if (!app) return;
+    setSecretBusy(true);
+    setSecretErr('');
+    try {
+      const filled: Record<string, string> = {};
+      for (const [k, v] of Object.entries(secretDraft)) {
+        if (v !== '') filled[k] = v;
+      }
+      const next = await setApplicationSecrets(app.id, filled);
+      setSecrets(next);
+      setSecretsOpen(false);
+    } catch (e: any) {
+      setSecretErr(getErrorMessage(e, 'Save failed'));
+    } finally {
+      setSecretBusy(false);
+    }
+  };
+
+  const handleRestore = async () => {
+    if (!app) return;
+    try {
+      const next = await restoreApplication(app.id);
+      setApp(next);
+    } catch (e: any) {
+      alert(getErrorMessage(e, 'Restore failed'));
+    }
+  };
+
+  const handlePurge = async () => {
+    if (!app) return;
+    if (!(await confirm({ title: 'Purge application', message: `Permanently delete archived application "${app.name}" and all its history?`, tone: 'danger', confirmLabel: 'Purge' }))) return;
+    try {
+      await purgeApplication(app.id);
+      navigate('/applications');
+    } catch (e: any) {
+      alert(getErrorMessage(e, 'Purge failed'));
+    }
+  };
 
   const openInstall = () => {
     setInstName(`${app?.name || 'Application'} install`);
@@ -312,6 +372,7 @@ const ApplicationDetail: React.FC = () => {
                 ? <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded-md border bg-emerald-900/30 border-emerald-700/30 text-emerald-200">Active</span>
                 : <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded-md border bg-white/5 border-white/10 text-gray-300">Inactive</span>}
               {pending > 0 ? <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded-md border bg-amber-900/30 border-amber-700/30 text-amber-200">{pending} pending</span> : null}
+              {app.archived ? <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded-md border bg-red-900/30 border-red-700/30 text-red-200">Archived</span> : null}
             </h2>
             <p className="text-xs text-gray-500 truncate">ID {app.id} · {app.slug} · {relativeTime(app.created_at)}</p>
             {app.description && <p className="text-sm text-gray-300 mt-1">{app.description}</p>}
@@ -392,6 +453,22 @@ const ApplicationDetail: React.FC = () => {
       </GlassCard>
 
       <GlassCard className="p-4">
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <h4 className="text-xs uppercase tracking-wide text-gray-500">Catalog secrets · {secrets.length}</h4>
+          <button onClick={openSecrets} className="text-xs px-2.5 py-1 rounded-md border border-white/10 bg-white/5 text-gray-300 hover:bg-white/10">Manage secrets</button>
+        </div>
+        {secrets.length === 0 ? (
+          <p className="text-sm text-gray-500">No catalog secrets. Values are encrypted at rest and injected into every run/installation; they are never returned by the API.</p>
+        ) : (
+          <div className="flex flex-wrap gap-1.5">
+            {secrets.map((s) => (
+              <span key={s.id} className="font-mono text-[11px] px-1.5 py-0.5 rounded border border-white/10 bg-white/5 text-gray-300">{s.key}</span>
+            ))}
+          </div>
+        )}
+      </GlassCard>
+
+      <GlassCard className="p-4">
         <h4 className="text-xs uppercase tracking-wide text-gray-500 mb-2">Recent runs · {runs.length}</h4>
         {runs.length === 0 ? (
           <p className="text-sm text-gray-500">No runs recorded yet.</p>
@@ -409,6 +486,56 @@ const ApplicationDetail: React.FC = () => {
           </div>
         )}
       </GlassCard>
+
+      {secretsOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => !secretBusy && setSecretsOpen(false)}>
+          <GlassCard className="w-full max-w-lg p-5">
+            <div onClick={(e) => e.stopPropagation()}>
+              <h3 className="text-base font-semibold text-white mb-1">Catalog secrets</h3>
+              <p className="text-xs text-gray-500 mb-3">Leave a value blank to keep/delete it. Only keys shown here are kept; secrets are sealed with the panel master key.</p>
+              <div className="space-y-2">
+                {Object.keys(secretDraft).map((key) => (
+                  <label key={key} className="text-xs text-gray-400 block">
+                    <span className="font-mono text-gray-300">{key}</span>
+                    <input type="password" autoComplete="new-password" className="mt-1 w-full rounded-lg bg-black/40 border border-white/10 px-3 py-2 text-sm text-white" value={secretDraft[key]} onChange={(e) => setSecretDraft((p) => ({ ...p, [key]: e.target.value }))} placeholder="new value (optional)" />
+                  </label>
+                ))}
+                {Object.keys(secretDraft).length === 0 && <p className="text-sm text-gray-500">No secrets defined yet — add keys below.</p>}
+              </div>
+              <div className="mt-3 flex gap-2">
+                <input id="new-secret-key" placeholder="NEW_SECRET_KEY" className="flex-1 rounded-lg bg-black/40 border border-white/10 px-3 py-2 text-sm font-mono text-white" />
+                <button
+                  type="button"
+                  className="px-3 py-2 text-sm rounded-lg border border-white/10 text-gray-300 hover:bg-white/5"
+                  onClick={() => {
+                    const el = document.getElementById('new-secret-key') as HTMLInputElement | null;
+                    const key = el?.value.trim() || '';
+                    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) { setSecretErr('Secret key must be a POSIX identifier'); return; }
+                    setSecretDraft((p) => ({ ...p, [key]: '' }));
+                    if (el) el.value = '';
+                    setSecretErr('');
+                  }}
+                >Add key</button>
+                <button
+                  type="button"
+                  className="px-3 py-2 text-sm rounded-lg border border-red-900/40 text-red-200 hover:bg-red-900/20"
+                  onClick={() => {
+                    const el = document.getElementById('new-secret-key') as HTMLInputElement | null;
+                    const key = el?.value.trim() || '';
+                    if (!key) return;
+                    setSecretDraft((p) => { const next = { ...p }; delete next[key]; return next; });
+                  }}
+                >Remove key</button>
+              </div>
+              {secretErr && <p className="mt-2 text-xs text-red-300">{secretErr}</p>}
+              <div className="mt-5 flex justify-end gap-2">
+                <button type="button" onClick={() => setSecretsOpen(false)} disabled={secretBusy} className="px-3 py-2 text-sm rounded-lg border border-white/10 text-gray-300 hover:bg-white/5">Cancel</button>
+                <button type="button" onClick={() => void saveSecrets()} disabled={secretBusy} className="px-3 py-2 text-sm rounded-lg bg-white text-black hover:bg-gray-200 disabled:opacity-50">{secretBusy ? 'Saving…' : 'Save secrets'}</button>
+              </div>
+            </div>
+          </GlassCard>
+        </div>
+      )}
 
       {instOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={() => !instBusy && setInstOpen(false)}>
@@ -478,7 +605,14 @@ const ApplicationDetail: React.FC = () => {
 
       <div className="flex gap-2">
         <button onClick={() => navigate(`/applications/${app.id}/configure`)} className="px-4 py-2 text-sm rounded-lg bg-white text-black hover:bg-gray-200">Configure</button>
-        <button onClick={handleDelete} disabled={deleting} className="px-4 py-2 text-sm rounded-lg border border-red-900/40 bg-red-900/20 hover:bg-red-900/30 text-red-200 disabled:opacity-50">{deleting ? 'Deleting…' : 'Delete'}</button>
+        {app.archived ? (
+          <>
+            <button onClick={() => void handleRestore()} className="px-4 py-2 text-sm rounded-lg border border-emerald-900/40 bg-emerald-900/20 hover:bg-emerald-900/30 text-emerald-200">Restore</button>
+            <button onClick={() => void handlePurge()} className="px-4 py-2 text-sm rounded-lg border border-red-900/40 bg-red-900/20 hover:bg-red-900/30 text-red-200">Purge</button>
+          </>
+        ) : (
+          <button onClick={handleDelete} disabled={deleting} className="px-4 py-2 text-sm rounded-lg border border-red-900/40 bg-red-900/20 hover:bg-red-900/30 text-red-200 disabled:opacity-50">{deleting ? 'Archiving…' : 'Archive'}</button>
+        )}
         <button onClick={back} className="ml-auto px-4 py-2 text-sm rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 text-gray-300">Back to applications</button>
       </div>
     </div>
