@@ -80,8 +80,8 @@ Do not remove existing drivers to simplify implementation.
 
 ### Phase 6: Panel Integration ✅
 - [x] Add capability endpoint to edge API (`/api/edge/drivers`)
-- [ ] Add validation in panel backend to reject unsupported limits
-- [ ] Add Host mode warnings in template/instance creation
+- [x] Add validation in panel backend to reject unsupported limits
+- [x] Add Host mode warnings in template/instance creation
 
 ### Phase 7: Tests
 - [ ] Driver-specific unit tests
