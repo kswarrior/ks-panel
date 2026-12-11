@@ -26,6 +26,29 @@ func newDocker() Driver { return &docker{} }
 
 func (d *docker) Name() string { return "docker" }
 
+func (d *docker) Capabilities() DriverCapabilities {
+	return DriverCapabilities{
+		CPULimit:         true,
+		MemoryLimit:      true,
+		DiskLimit:        false, // No portable per-container disk limit in docker run
+		PIDsLimit:        true,
+		PortMapping:      true,
+		NetworkIsolation: true,
+		ProcessIsolation: true,
+		FilesystemIsolation: true,
+		SnapshotCreate:   true,
+		SnapshotRestore:  true,
+		SnapshotDelete:   true,
+		SnapshotExport:   true, // docker save/load
+		TrustedOnly:      false,
+		Limitations: []string{
+			"Disk quota not enforced per container (requires host-level docker storage config)",
+			"CPU/memory limits enforced via cgroups v1/v2",
+			"Network isolation depends on docker network driver (bridge/overlay)",
+		},
+	}
+}
+
 type portMapping struct {
 	Host      int    `json:"host"`
 	Container int    `json:"container"`

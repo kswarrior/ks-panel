@@ -24,6 +24,30 @@ func newLXD() Driver { return &lxd{} }
 
 func (d *lxd) Name() string { return "lxd" }
 
+func (d *lxd) Capabilities() DriverCapabilities {
+	return DriverCapabilities{
+		CPULimit:         true,
+		MemoryLimit:      true,
+		DiskLimit:        true, // Via storage volume size / limits.disk
+		PIDsLimit:        false,
+		PortMapping:      false, // No live port reconciliation
+		NetworkIsolation: true,
+		ProcessIsolation: true,
+		FilesystemIsolation: true,
+		SnapshotCreate:   true,
+		SnapshotRestore:  true,
+		SnapshotDelete:   true,
+		SnapshotExport:   true, // lxc export
+		TrustedOnly:      false,
+		Limitations: []string{
+			"Disk quota depends on storage pool (ZFS/btrfs/dir)",
+			"CPU/memory limits via LXD config (limits.cpu, limits.memory)",
+			"No live port mapping updates (requires container recreate)",
+			"PIDs limit not directly supported",
+		},
+	}
+}
+
 // Attach is not implemented for LXD: there is no `lxc attach`-to-PID-1
 // stdio bridge wired yet. Fail closed so a startup console pane shows a
 // clear error instead of a dead shell.
