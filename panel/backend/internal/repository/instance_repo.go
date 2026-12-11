@@ -211,9 +211,12 @@ func (r *InstanceRepository) Get(id int64) (*models.Instance, error) {
 	var suspendedUntil sql.NullString
 	var suspensionCount sql.NullInt64
 	var suspensionHistory sql.NullString
+	var requestedState sql.NullString
+	var lockVersion sql.NullInt64
 	err := r.db.QueryRow(`SELECT i.id, i.node_id, n.name, i.template_id, t.name,
 		i.owner_id, COALESCE(u.username, ''),
 		i.name, i.display_name, i.icon, i.color, i.kind, i.status, i.external_id, i.config, i.error,
+		i.requested_state, i.lock_version,
 		i.install_state, i.install_id, i.install_step, i.install_error, i.install_steps_json,
 		i.install_kind, i.install_auto_stop, i.install_action_id,
 		i.suspended, i.suspended_until, i.suspension_count, i.suspension_history,
@@ -226,6 +229,7 @@ func (r *InstanceRepository) Get(id int64) (*models.Instance, error) {
 		&instID, &nodeID, &nodeName, &tplID, &tplName,
 		&ownerID, &ownerName,
 		&name, &displayName, &icon, &color, &kind, &status, &externalID, &config, &errStr,
+		&requestedState, &lockVersion,
 		&installState, &installID, &installStep, &installError, &installStepsJSON,
 		&installKind, &installAutoStop, &installActionID,
 		&suspended, &suspendedUntil, &suspensionCount, &suspensionHistory,
@@ -264,6 +268,12 @@ func (r *InstanceRepository) Get(id int64) (*models.Instance, error) {
 	}
 	if suspensionHistory.Valid {
 		inst.SuspensionHistory = suspensionHistory.String
+	}
+	if requestedState.Valid {
+		inst.RequestedState = requestedState.String
+	}
+	if lockVersion.Valid {
+		inst.LockVersion = int(lockVersion.Int64)
 	}
 	if installState.Valid {
 		inst.InstallState = installState.String
