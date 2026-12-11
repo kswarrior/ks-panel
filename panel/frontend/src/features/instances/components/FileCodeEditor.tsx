@@ -166,6 +166,7 @@ const FileCodeEditor: React.FC<FileCodeEditorProps> = ({
   tabs,
   activeId,
   saving,
+  variant = 'overlay',
   onActivate,
   onClose,
   onChange,
@@ -384,10 +385,11 @@ const FileCodeEditor: React.FC<FileCodeEditorProps> = ({
   }, [onToast]);
 
   const dirty = !!activeTab && activeTab.content !== activeTab.savedContent;
+  const overlay = variant === 'overlay';
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-2 backdrop-blur-sm sm:p-4">
-      <div className="flex h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-xl border border-white/10 bg-neutral-900 shadow-2xl">
+    <div className={overlay ? 'fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-2 backdrop-blur-sm sm:p-4' : 'w-full'}>
+      <div className={`flex w-full flex-col overflow-hidden rounded-xl border border-white/10 bg-neutral-900 shadow-2xl ${overlay ? 'h-[92vh] max-w-6xl' : 'h-[calc(100dvh-9rem)] min-h-[420px]'}`}>
         <div className="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-2">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
