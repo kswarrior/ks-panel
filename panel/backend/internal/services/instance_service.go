@@ -261,82 +261,81 @@ func (s *InstanceService) RecreateInstance(ctx context.Context, id int64, userID
 		return ErrInvalidID
 	}
 
-	return s.WithTx(ctx, func(tx *sql.Tx) error {
-		repo := repository.NewInstanceRepository(tx)
-		nodeRepo := repository.NewNodeRepository(tx)
+	repo := repository.NewInstanceRepository(s.DB())
+	nodeRepo := repository.NewNodeRepository(s.DB())
 
-		inst, err := repo.Get(id)
-		if err != nil || inst == nil {
-			return ErrNotFound
+	inst, err := repo.Get(id)
+	if err != nil || inst == nil {
+		return ErrNotFound
+	}
+
+	node, err := nodeRepo.GetNode(inst.NodeID)
+	if err != nil {
+		return NewHTTPError(http.StatusBadGateway, "owning node not found", err)
+	}
+
+	token, err := nodeRepo.PlainToken(inst.NodeID)
+	if err != nil || token == "" {
+		return NewHTTPError(http.StatusBadGateway, "node has no usable edge token", nil)
+	}
+
+	// Tear down current workload
+	var destroyErr error
+	for i := 0; i < 3; i++ {
+		ec := edge.NewWithTimeout(*node, token, 60*time.Second)
+		_, destroyErr = ec.Lifecycle(edge.LifecycleRequest{
+			Action: "destroy",
+			Kind:   inst.Kind,
+			Name:   inst.Name,
+		})
+		if destroyErr == nil {
+			break
 		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	if destroyErr != nil {
+		return NewHTTPError(http.StatusBadGateway, "edge refused destroy after 3 retries", destroyErr)
+	}
 
-		node, err := nodeRepo.GetNode(inst.NodeID)
+	// Flip to creating
+	if err := repo.SetStatus(id, "creating", "", ""); err != nil {
+		return err
+	}
+
+	// Async redeploy
+	go func() {
+		// Note: This goroutine needs its own DB connection
+		con, err := repository.OpenDB()
 		if err != nil {
-			return NewHTTPError(http.StatusBadGateway, "owning node not found", err)
+			log.Printf("recreate async: db open failed: %v", err)
+			return
+		}
+		defer con.Close()
+
+		repo2 := repository.NewInstanceRepository(con)
+		nodeRepo2 := repository.NewNodeRepository(con)
+		node2, err := nodeRepo2.GetNode(inst.NodeID)
+		if err != nil {
+			log.Printf("recreate async: node lookup failed: %v", err)
+			_ = repo2.SetStatus(id, "deploy_failed", "", "node lookup failed: "+err.Error())
+			return
 		}
 
-		token, err := nodeRepo.PlainToken(inst.NodeID)
-		if err != nil || token == "" {
-			return NewHTTPError(http.StatusBadGateway, "node has no usable edge token", nil)
+		token2, err := nodeRepo2.PlainToken(inst.NodeID)
+		if err != nil || token2 == "" {
+			log.Printf("recreate async: token lookup failed: %v", err)
+			_ = repo2.SetStatus(id, "deploy_failed", "", "token lookup failed")
+			return
 		}
 
-		// Tear down current workload
-		var destroyErr error
-		for i := 0; i < 3; i++ {
-			ec := edge.NewWithTimeout(*node, token, 60*time.Second)
-			_, destroyErr = ec.Lifecycle(edge.LifecycleRequest{
-				Action: "destroy",
-				Kind:   inst.Kind,
-				Name:   inst.Name,
-			})
-			if destroyErr == nil {
-				break
-			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(time.Second):
-			}
+		cfg := map[string]any{}
+		if inst.Config != "" {
+			_ = json.Unmarshal([]byte(inst.Config), &cfg)
 		}
-		if destroyErr != nil {
-			return NewHTTPError(http.StatusBadGateway, "edge refused destroy after 3 retries", destroyErr)
-		}
-
-		// Flip to creating
-		if err := repo.SetStatus(id, "creating", "", ""); err != nil {
-			return err
-		}
-
-		// Async redeploy
-		go func() {
-			// Note: This goroutine needs its own DB connection
-			con, err := repository.OpenDB()
-			if err != nil {
-				log.Printf("recreate async: db open failed: %v", err)
-				return
-			}
-			defer con.Close()
-
-			repo2 := repository.NewInstanceRepository(con)
-			nodeRepo2 := repository.NewNodeRepository(con)
-			node2, err := nodeRepo2.GetNode(inst.NodeID)
-			if err != nil {
-				log.Printf("recreate async: node lookup failed: %v", err)
-				_ = repo2.SetStatus(id, "deploy_failed", "", "node lookup failed: "+err.Error())
-				return
-			}
-
-			token2, err := nodeRepo2.PlainToken(inst.NodeID)
-			if err != nil || token2 == "" {
-				log.Printf("recreate async: token lookup failed: %v", err)
-				_ = repo2.SetStatus(id, "deploy_failed", "", "token lookup failed")
-				return
-			}
-
-			cfg := map[string]any{}
-			if inst.Config != "" {
-				_ = json.Unmarshal([]byte(inst.Config), &cfg)
-			}
 			cfgBytes, _ := json.Marshal(cfg)
 
 			ec := edge.NewWithTimeout(*node2, token2, 60*time.Second)
