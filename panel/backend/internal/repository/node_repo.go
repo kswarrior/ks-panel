@@ -972,7 +972,8 @@ func (r *NodeRepository) IngestHeartbeat(in IngestInput) (int64, error) {
 		ram_used = ?, ram_total = ?, cpu_percent = ?, disk_used = ?, disk_total = ?,
 		uptime_secs = ?, status = 'up', last_seen_at = ?,
 		driver_docker = ?, driver_kvm = ?, driver_multipass = ?, driver_lxd = ?, driver_host = ?,
-		hw_ram_ok = ?, hw_cpu_ok = ?, hw_disk_ok = ?, hw_uptime_ok = ?, hw_drivers_ok = ?,
+		hw_ram_ok = ?, hw_cpu_ok = ?, hw_disk_ok = ?, hw_uptime_ok = ?, hw_network_ok = ?, hw_drivers_ok = ?,
+		net_rx_bytes = ?, net_tx_bytes = ?,
 		uptime_pct = CASE WHEN uptime_pct IS NULL THEN 0 ELSE uptime_pct END
 		WHERE id = ?`,
 		in.RAMUsed, in.RAMTotal, in.CPUPercent, in.DiskUsed, in.DiskTotal,
@@ -981,7 +982,8 @@ func (r *NodeRepository) IngestHeartbeat(in IngestInput) (int64, error) {
 		boolToInt(in.DriverMultipass), boolToInt(in.DriverLXD),
 		boolToInt(in.DriverHost),
 		boolToInt(in.HwRAMOK), boolToInt(in.HwCPUOK), boolToInt(in.HwDiskOK),
-		boolToInt(in.HwUptimeOK), boolToInt(in.HwDriversOK), id.Int64); err != nil {
+		boolToInt(in.HwUptimeOK), boolToInt(in.HwNetworkOK), boolToInt(in.HwDriversOK),
+		in.NetRxBytes, in.NetTxBytes, id.Int64); err != nil {
 		return 0, err
 	}
 
