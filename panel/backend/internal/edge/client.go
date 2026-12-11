@@ -888,15 +888,9 @@ func (c *Client) GetDriverCapabilities(ctx context.Context) (DriverCapabilitiesR
 		return out, fmt.Errorf("unmarshal capabilities: %w", err)
 	}
 	if resp.StatusCode >= 300 {
-		if out.Error != "" {
-			return out, fmt.Errorf("edge rejected: %s", out.Error)
-		}
 		return out, fmt.Errorf("edge returned HTTP %d", resp.StatusCode)
 	}
 	if !out.OK {
-		if out.Error != "" {
-			return out, fmt.Errorf("%s", out.Error)
-		}
 		return out, fmt.Errorf("edge reported failure without a message")
 	}
 	return out, nil
