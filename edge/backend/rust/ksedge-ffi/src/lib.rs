@@ -4,14 +4,6 @@ mod substitute;
 
 use std::slice;
 
-#[repr(C)]
-pub struct KsEntry {
-    pub key: *const u8,
-    pub key_len: usize,
-    pub val: *const u8,
-    pub val_len: usize,
-}
-
 unsafe fn bytes<'a>(ptr: *const u8, len: usize) -> &'a [u8] {
     if len == 0 {
         &[]
@@ -46,22 +38,44 @@ pub unsafe extern "C" fn ks_normalize_json(
     }
 }
 
+/// `blob` is a sequence of little-endian u32 key_len, key bytes, u32 val_len,
+/// val bytes, repeated `n_entries` times. Length prefixes keep the ABI free of
+/// Go pointers inside a Go-owned struct.
 #[no_mangle]
 pub unsafe extern "C" fn ks_substitute(
     v: *const u8,
     v_len: usize,
-    entries: *const KsEntry,
+    blob: *const u8,
+    blob_len: usize,
     n_entries: usize,
     out_len: *mut usize,
     out_changed: *mut i32,
 ) -> *mut u8 {
-    let mut refs: Vec<(&[u8], &[u8])> = Vec::with_capacity(n_entries);
-    for i in 0..n_entries {
-        let e = &*entries.add(i);
-        refs.push((bytes(e.key, e.key_len), bytes(e.val, e.val_len)));
-    }
     *out_len = 0;
     *out_changed = 0;
+    let blob = bytes(blob, blob_len);
+    let mut refs: Vec<(&[u8], &[u8])> = Vec::with_capacity(n_entries);
+    let mut pos = 0usize;
+    for _ in 0..n_entries {
+        if pos + 4 > blob.len() {
+            return std::ptr::null_mut();
+        }
+        let klen = u32::from_le_bytes(blob[pos..pos + 4].try_into().unwrap()) as usize;
+        pos += 4;
+        if pos + klen + 4 > blob.len() {
+            return std::ptr::null_mut();
+        }
+        let key = &blob[pos..pos + klen];
+        pos += klen;
+        let vlen = u32::from_le_bytes(blob[pos..pos + 4].try_into().unwrap()) as usize;
+        pos += 4;
+        if pos + vlen > blob.len() {
+            return std::ptr::null_mut();
+        }
+        let val = &blob[pos..pos + vlen];
+        pos += vlen;
+        refs.push((key, val));
+    }
     match substitute::substitute_parts(bytes(v, v_len), &refs) {
         substitute::ResultParts::Unchanged => std::ptr::null_mut(),
         substitute::ResultParts::Changed(out) => {
