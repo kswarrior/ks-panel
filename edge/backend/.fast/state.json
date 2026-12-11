@@ -934,6 +934,24 @@
     }
   ],
   "ports": {
+    "internal.drivers.normalizeJSON": {
+      "id": "internal.drivers.normalizeJSON",
+      "file": "internal/drivers/inspect_helpers.go",
+      "module": "internal.drivers",
+      "func": "normalizeJSON",
+      "ext": "fa_internal_drivers_normalizejson",
+      "crate_dir": ".fast/ports/internal.drivers.normalizeJSON",
+      "recorded": 40,
+      "calls_seen": 40,
+      "verify": null,
+      "enabled": false,
+      "lang": "go",
+      "owner": "github.com/example/ksedge/internal/drivers.normalizeJSON",
+      "line": 479,
+      "sources": [
+        "func normalizeJSON(s string) string {\n\ts = strings.TrimSpace(s)\n\tif s == \"\" {\n\t\treturn s\n\t}\n\tvar js json.RawMessage\n\tif json.Unmarshal([]byte(s), &js) != nil {\n\t\treturn \"\"\n\t}\n\treturn s\n}"
+      ]
+    },
     "internal.pageaction.parseTarListTotal": {
       "id": "internal.pageaction.parseTarListTotal",
       "file": "internal/pageaction/handler.go",
@@ -955,12 +973,12 @@
         "failures": [],
         "micro": {
           "original_ns": 1053645.3,
-          "rust_ns": 1435116.525,
-          "speedup": 0.7341879782200962,
-          "clock_ns": 21.826
+          "rust_ns": 501814.18749999994,
+          "speedup": 2.0996722018745237,
+          "clock_ns": 22.4409
         },
         "lang": "go",
-        "source_hash": "c591c5b14117fe5a",
+        "source_hash": "be268da86261f533",
         "switched_off": false
       },
       "enabled": false,
