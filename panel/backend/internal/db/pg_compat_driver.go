@@ -487,4 +487,3 @@ func readSQLWord(s string, i int) (string, int) {
 	}
 	return s[i:j], j
 }
-

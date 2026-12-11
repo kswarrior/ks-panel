@@ -120,7 +120,7 @@ func NewDialect(engine string) (Dialect, error) {
 //     which treat mssql/sqlserver like postgres. Bracket form ([name])
 //     is equivalent and needs no extra code.
 //   - datamove FK graph + orphan scan: information_schema.TABLE_CONSTRAINTS
-//     + KEY_COLUMN_USAGE exist in MSSQL with the same shape as the MySQL
+//   - KEY_COLUMN_USAGE exist in MSSQL with the same shape as the MySQL
 //     path, so listMySQLFKs generalises by swapping TABLE_SCHEMA()=DATABASE()
 //     for TABLE_CATALOG scoping.
 //
@@ -129,7 +129,7 @@ func NewDialect(engine string) (Dialect, error) {
 // have not been built or exercised. Postgres/MySQL already cover the
 // managed-RDBMS surface; MSSQL stays an explicit non-goal until an
 // operator funds that matrix.
-const mssqlNote = "mssql deferred: needs T-SQL migrations + go-mssqldb driver + CI; shape ready (Placeholder @pN, double-quote idents, information_schema FK scan)" 
+const mssqlNote = "mssql deferred: needs T-SQL migrations + go-mssqldb driver + CI; shape ready (Placeholder @pN, double-quote idents, information_schema FK scan)"
 
 // sqliteDialect is the original SQLite backend, kept as the default so a
 // fresh kspanel install works without any extra config. The migration fs is
@@ -137,10 +137,10 @@ const mssqlNote = "mssql deferred: needs T-SQL migrations + go-mssqldb driver + 
 // supported; AUTOINCREMENT + RETURNING both work.
 type sqliteDialect struct{}
 
-func (*sqliteDialect) Name() string         { return "sqlite" }
-func (*sqliteDialect) DriverName() string   { return "sqlite" }
-func (*sqliteDialect) IsSQLite() bool       { return true }
-func (*sqliteDialect) SupportsPragma() bool { return true }
+func (*sqliteDialect) Name() string            { return "sqlite" }
+func (*sqliteDialect) DriverName() string      { return "sqlite" }
+func (*sqliteDialect) IsSQLite() bool          { return true }
+func (*sqliteDialect) SupportsPragma() bool    { return true }
 func (*sqliteDialect) SupportsReturning() bool { return true }
 
 func (*sqliteDialect) Placeholder(int) string { return "?" }
@@ -196,14 +196,18 @@ func (*sqliteDialect) ConfigurePool(db *sql.DB) {
 
 // datetimeType returns "DATETIME" for SQLite (the migration SQL uses
 // DATETIME, which SQLite accepts as a flexible timestamp-ish type).
-func (*sqliteDialect) datetimeType() string       { return "DATETIME" }
+func (*sqliteDialect) datetimeType() string        { return "DATETIME" }
 func (*sqliteDialect) insertIgnoreKeyword() string { return "INSERT OR IGNORE" }
 
 // postgresDialect uses pgx/v5/stdlib so we keep the binary pure-Go (no CGO).
 // The DSN format is the standard libpq URL form:
-//   postgres://user:pass@host:port/db?sslmode=disable
+//
+//	postgres://user:pass@host:port/db?sslmode=disable
+//
 // or the keyword/value form:
-//   host=... port=... user=... password=... dbname=... sslmode=disable
+//
+//	host=... port=... user=... password=... dbname=... sslmode=disable
+//
 // pgx accepts both.
 type postgresDialect struct{}
 
@@ -252,7 +256,9 @@ func (*postgresDialect) insertIgnoreKeyword() string { return "INSERT" }
 
 // mysqlDialect drives MySQL and MariaDB through go-sql-driver/mysql. The
 // DSN format is the go-sql-driver URL form:
-//   user:pass@tcp(host:port)/dbname?parseTime=true&loc=UTC
+//
+//	user:pass@tcp(host:port)/dbname?parseTime=true&loc=UTC
+//
 // MariaDB shares the same driver (the wire protocol is identical for the
 // surface area kspanel uses).
 type mysqlDialect struct{}
