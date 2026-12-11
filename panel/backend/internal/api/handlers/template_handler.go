@@ -887,6 +887,10 @@ func validateTemplate(req templateDTO) (string, error) {
 	if !validKinds[req.Kind] {
 		return "", errString("kind must be one of: docker, lxd, kvm, multipass, host")
 	}
+	// Host mode warning: this provides NO isolation
+	if strings.EqualFold(req.Kind, "host") {
+		log.Printf("⚠️  TEMPLATE WARNING: Creating template with kind=host provides NO container/VM isolation. Only use for trusted workloads. Template: %s", req.Name)
+	}
 	if req.Icon != "" && len(req.Icon) > 16*1024 {
 		return "", errString("icon too large (max 16KB)")
 	}
