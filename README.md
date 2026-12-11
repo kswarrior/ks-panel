@@ -70,11 +70,14 @@ docker run -d \
 
 ## Documentation
 
-- [Getting Started](docs/getting-started.md)
-- [Configuration](docs/configuration.md)
-- [Node Setup](docs/node-setup.md)
-- [Template Creation](docs/templates.md)
-- [API Reference](docs/api.md)
+See [`docs/README.md`](docs/README.md) for the full documentation index:
+
+- [`architecture.md`](docs/architecture.md) — Panel ↔ Edge architecture and request flows
+- [`features.md`](docs/features.md) — Full feature inventory for panel and edge
+- [`performance.md`](docs/performance.md) — Performance characteristics and tuning
+- [`futures.md`](docs/futures.md) — Roadmap and planned future work
+- [`panel/README.md`](docs/panel/README.md) — Panel backend & frontend reference
+- [`edge/README.md`](docs/edge/README.md) — Edge agent reference
 
 ## Community
 

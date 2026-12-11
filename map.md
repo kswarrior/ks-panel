@@ -13,7 +13,7 @@ repo/
 ├── edge/backend/         # Edge agent (Go, runs on nodes) — Part 3
 ├── instance_pages/       # Instance-page library, authored as YAML — Part 4
 ├── themes_market/        # Theme marketplace library (JSON)
-├── docs/                 # Deep docs (threat model, build security, futures, application)
+├── docs/                 # Deep docs (architecture, features, performance, futures, panel, edge)
 ├── tools/                # Build helpers + pagemap/apimap (frontend route + backend API mappers)
 ├── deploy/               # Deploy artifacts
 ├── release/              # Build output (kspanel, ksedge, version.json) — never edit by hand
@@ -158,7 +158,7 @@ Content types: `html` (sandboxed iframe, full control, needs theme `<style>` hea
 
 * `rebuild.sh` — MUST pass after any edit. Builds frontend (Vite) → embeds into `panel/backend/internal/ui/` → syncs `instance_pages/` → `pagelib/library/` and `themes_market/` → `themelib/library/` → builds `release/kspanel` + `release/ksedge` → checksums + `release/version.json`.
 * `loop.md` — Agent workflow (plan → edit minimal → CHECKLIST V → rebuild). Map-first, scoped navigation, zero assumptions, twice-check.
-* `docs/` — `THREAT_MODEL.md`, `BUILD_SECURITY.md`, `futures.md`, `application.md` (Applications system deep-dive), `vs/` comparisons.
+* `docs/` — `README.md`, `architecture.md`, `features.md`, `performance.md`, `futures.md`, plus `panel/` and `edge/` subdirectories (overview, backend, frontend, api, database, security, performance).
 * `tools/` — Release helpers + `pagemap/` (Rust: `tools/pagemap/run.sh` lists frontend routes/pages) and `apimap/` (Go: `tools/apimap/run.sh` lists backend API routes, handlers, gates and findings).
 
 ## 7. How to navigate (for AI)
