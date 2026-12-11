@@ -2,6 +2,11 @@
 //! Keeps Go's Unicode `strings.Fields` / `strings.TrimSpace` semantics while scanning bytes.
 #![allow(non_snake_case)]
 
+#[inline(always)]
+fn ascii_space(b: u8) -> bool {
+    b == b' ' || (b >= 0x09 && b <= 0x0d)
+}
+
 fn is_go_space(c: char) -> bool {
     matches!(
         c,
@@ -14,11 +19,9 @@ fn is_go_space(c: char) -> bool {
 
 /// Decode one Go-style rune: valid UTF-8 becomes its scalar value, an invalid
 /// byte becomes U+FFFD and consumes one byte (exactly what `for range` does).
+#[inline]
 fn next_rune(s: &[u8], i: usize) -> (char, usize) {
     let b = s[i];
-    if b < 0x80 {
-        return (b as char, 1);
-    }
     let width = if b & 0xe0 == 0xc0 {
         2
     } else if b & 0xf0 == 0xe0 {
@@ -38,9 +41,51 @@ fn next_rune(s: &[u8], i: usize) -> (char, usize) {
     ('\u{fffd}', 1)
 }
 
-/// Go parsing helpers unwrap their argument before choosing an integer width.
-#[allow(dead_code)]
-struct GoStr<'a>(&'a [u8]);
+/// strings.TrimSpace: Unicode whitespace from both ends.
+#[inline]
+fn trim_space(line: &[u8]) -> &[u8] {
+    let mut start = 0usize;
+    while start < line.len() {
+        let b = line[start];
+        if b < 0x80 {
+            if !ascii_space(b) {
+                break;
+            }
+            start += 1;
+        } else {
+            let (c, w) = next_rune(line, start);
+            if !is_go_space(c) {
+                break;
+            }
+            start += w;
+        }
+    }
+    let mut end = line.len();
+    while end > start {
+        let b = line[end - 1];
+        if b < 0x80 {
+            if !ascii_space(b) {
+                break;
+            }
+            end -= 1;
+            continue;
+        }
+        let mut st = end - 1;
+        while st > start && (line[st] & 0xc0) == 0x80 && end - st < 4 {
+            st -= 1;
+        }
+        if let Ok(text) = std::str::from_utf8(&line[st..end]) {
+            if let Some(c) = text.chars().next() {
+                if is_go_space(c) {
+                    end = st;
+                    continue;
+                }
+            }
+        }
+        break;
+    }
+    &line[start..end]
+}
 
 fn parse_int64(field: &[u8]) -> Option<i64> {
     if field.is_empty() {
@@ -68,75 +113,78 @@ fn parse_int64(field: &[u8]) -> Option<i64> {
     Some(if neg { (n as i64).wrapping_neg() } else { n as i64 })
 }
 
-fn parse_tar_list_total(raw: &[u8]) -> i64 {
+pub fn parse_tar_list_total(raw: &[u8]) -> i64 {
     let mut total: i64 = 0;
     let mut addr = 0usize;
     while addr <= raw.len() {
         let rest = &raw[addr..];
         let end = rest.iter().position(|&b| b == b'\n').unwrap_or(rest.len());
-        let line = &rest[..end];
+        let line = trim_space(&rest[..end]);
         addr += end + 1;
 
-        // strings.TrimSpace, then TrimRight(..., "\r")
-        let mut first = None;
-        let mut last = 0usize;
+        let mut fields = 0usize;
         let mut i = 0usize;
         while i < line.len() {
-            let (c, w) = next_rune(line, i);
-            if !is_go_space(c) {
-                if first.is_none() {
-                    first = Some(i);
-                }
-                last = i + w;
-            }
-            i += w;
-        }
-        let Some(start) = first else { continue };
-        let mut stop = last;
-        while stop > start && line[stop - 1] == b'\r' {
-            stop -= 1;
-        }
-        let line = &line[start..stop];
-
-        // strings.Fields: take the third field, ignore the rest.
-        let mut fields = 0usize;
-        let mut third: Option<(usize, usize)> = None;
-        i = 0;
-        while i < line.len() {
-            let (c, w) = next_rune(line, i);
-            if is_go_space(c) {
-                i += w;
-                continue;
-            }
-            let fstart = i;
-            i += w;
-            while i < line.len() {
-                let (c2, w2) = next_rune(line, i);
-                if is_go_space(c2) {
+            let b = line[i];
+            if b < 0x80 {
+                if !ascii_space(b) {
                     break;
                 }
-                i += w2;
+                i += 1;
+            } else {
+                let (c, w) = next_rune(line, i);
+                if !is_go_space(c) {
+                    break;
+                }
+                i += w;
+            }
+        }
+        while i < line.len() {
+            let start = i;
+            while i < line.len() {
+                let b = line[i];
+                if b < 0x80 {
+                    if ascii_space(b) {
+                        break;
+                    }
+                    i += 1;
+                } else {
+                    let (c, w) = next_rune(line, i);
+                    if is_go_space(c) {
+                        break;
+                    }
+                    i += w;
+                }
             }
             fields += 1;
             if fields == 3 {
-                third = Some((fstart, i));
+                if let Some(size) = parse_int64(&line[start..i]) {
+                    if size > 0 {
+                        total = total.wrapping_add(size);
+                    }
+                }
                 break;
             }
-        }
-        if fields < 3 {
-            continue;
-        }
-        let Some((fstart, fend)) = third else { continue };
-        if let Some(size) = parse_int64(&line[fstart..fend]) {
-            if size > 0 {
-                total = total.wrapping_add(size);
+            while i < line.len() {
+                let b = line[i];
+                if b < 0x80 {
+                    if !ascii_space(b) {
+                        break;
+                    }
+                    i += 1;
+                } else {
+                    let (c, w) = next_rune(line, i);
+                    if !is_go_space(c) {
+                        break;
+                    }
+                    i += w;
+                }
             }
         }
     }
     total
 }
 
-#[allow(unused_variables)]
 pub fn parseTarListTotal(raw: String) -> Result<i64, String> {
     Ok(parse_tar_list_total(raw.as_bytes()))
 }
@@ -160,5 +208,7 @@ mod tests {
         assert_eq!(go("a b 7\r\n"), 7);
         assert_eq!(go("a b 9223372036854775808\n"), 0);
         assert_eq!(go("a b 9223372036854775807\n"), i64::MAX);
+        assert_eq!(go("a b +7\n"), 7);
+        assert_eq!(go("a\u{3000}b\u{3000}9\u{3000}"), 9);
     }
 }
