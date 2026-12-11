@@ -2268,6 +2268,109 @@ func isAlnum(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
 }
 
+// validateResourceLimits fetches driver capabilities from the edge and validates
+// that the requested resource limits are actually supported by the driver.
+// This prevents silently ignoring unsupported limits (e.g., disk quota on docker).
+func validateResourceLimits(ctx context.Context, node *repository.Node, token, kind string, spec map[string]any) error {
+	// Create edge client with reasonable timeout for capability fetch
+	ec := edge.NewWithTimeout(*node, token, 30*time.Second)
+
+	// Fetch driver capabilities from edge
+	capsResp, err := ec.GetDriverCapabilities(ctx)
+	if err != nil {
+		// If we can't fetch capabilities, log but don't block deploy
+		// (backwards compat for older edges without /api/edge/drivers)
+		log.Printf("validateResourceLimits: failed to fetch capabilities from edge %s: %v", node.Name, err)
+		return nil
+	}
+
+	driverCaps, ok := capsResp.Drivers[kind]
+	if !ok {
+		// Driver not in capabilities response - assume all limits supported
+		// (backwards compat)
+		return nil
+	}
+
+	// Check limits object
+	limits, ok := spec["limits"].(map[string]any)
+	if !ok || limits == nil {
+		// Also check top-level keys that some templates use
+		limits = map[string]any{}
+		for _, k := range []string{"cpus", "memory", "disk", "disk_size", "pids_limit"} {
+			if v, present := spec[k]; present && v != nil {
+				limits[k] = v
+			}
+		}
+		if len(limits) == 0 {
+			return nil // No limits specified
+		}
+	}
+
+	// Check each limit against capabilities
+	var unsupported []string
+
+	// CPU limits
+	if _, hasCPU := limits["cpus"]; hasCPU || hasKey(limits, "cpu") {
+		if !driverCaps.CPULimit {
+			unsupported = append(unsupported, "CPU limit (cpus/cpu) - not supported by this driver")
+		}
+	}
+
+	// Memory limits
+	if _, hasMem := limits["memory"]; hasMem || hasKey(limits, "memory") {
+		if !driverCaps.MemoryLimit {
+			unsupported = append(unsupported, "Memory limit (memory) - not supported by this driver")
+		}
+	}
+
+	// Disk limits
+	if _, hasDisk := limits["disk"]; hasDisk || hasKey(limits, "disk") || hasKey(limits, "disk_size") || hasKey(limits, "storage") {
+		if !driverCaps.DiskLimit {
+			unsupported = append(unsupported, "Disk quota (disk/disk_size/storage) - not supported by this driver")
+		}
+	}
+
+	// PIDs limits
+	if _, hasPIDs := limits["pids_limit"]; hasPIDs || hasKey(limits, "pids_limit") || hasKey(limits, "pids") {
+		if !driverCaps.PIDsLimit {
+			unsupported = append(unsupported, "PIDs limit (pids_limit) - not supported by this driver")
+		}
+	}
+
+	// Port mapping
+	if ports, ok := spec["ports"].([]any); ok && len(ports) > 0 {
+		if !driverCaps.PortMapping {
+			unsupported = append(unsupported, "Port mapping (ports) - not supported by this driver")
+		}
+	}
+
+	// Host driver special handling
+	if driverCaps.TrustedOnly {
+		// For host mode, warn but don't block (admin must explicitly acknowledge)
+		// The panel frontend should show a warning and require confirmation
+		if len(unsupported) == 0 {
+			// Still add a warning about host mode
+			unsupported = append(unsupported, "WARNING: Host mode provides NO isolation - only use for trusted workloads")
+		}
+	}
+
+	if len(unsupported) > 0 {
+		return fmt.Errorf("unsupported resource limits for driver %q: %s", kind, strings.Join(unsupported, "; "))
+	}
+
+	return nil
+}
+
+// hasKey checks if a key exists in the map (case-insensitive for common aliases)
+func hasKey(m map[string]any, key string) bool {
+	for k := range m {
+		if strings.EqualFold(k, key) {
+			return true
+		}
+	}
+	return false
+}
+
 // requestedPort is one desired host binding extracted from a deploy cfg or a
 // ports-update payload. proto is lower-cased ("tcp"/"udp"), ip is trimmed
 // ("" = all interfaces).
