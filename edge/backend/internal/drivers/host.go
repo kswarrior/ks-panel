@@ -42,6 +42,34 @@ func newHost() Driver { return &host{} }
 
 func (d *host) Name() string { return "host" }
 
+func (d *host) Capabilities() DriverCapabilities {
+	return DriverCapabilities{
+		CPULimit:            false,
+		MemoryLimit:         false,
+		DiskLimit:           false,
+		PIDsLimit:           false,
+		PortMapping:         false, // Direct host ports, no mapping
+		NetworkIsolation:    false, // No network isolation
+		ProcessIsolation:    false, // Shares host PID namespace
+		FilesystemIsolation: false, // Direct host filesystem access
+		SnapshotCreate:      true,
+		SnapshotRestore:     true,
+		SnapshotDelete:      true,
+		SnapshotExport:      true, // tar.gz
+		TrustedOnly:         true,  // REQUIRES explicit admin trust
+		Limitations: []string{
+			"NO CONTAINER/VM ISOLATION - runs directly on host",
+			"NO resource limits enforced (CPU, memory, disk, PIDs)",
+			"NO process isolation - shares host PID namespace",
+			"NO network isolation - binds host ports directly",
+			"NO filesystem isolation - direct host filesystem access",
+			"ONE INSTANCE CAN ACCESS ANOTHER'S FILES/PROCESSES/PORTS",
+			"REQUIRES EXPLICIT ADMIN TRUST - only for trusted workloads",
+			"NOT SUITABLE FOR MULTI-TENANT OR UNTRUSTED WORKLOADS",
+		},
+	}
+}
+
 // Attach is not implemented for host: there is no single PID-1 stdio
 // bridge. The Terminal page's interactive shell (Exec WS) and the service
 // log cover the console use-cases. Fail closed like kvm/lxd/multipass.

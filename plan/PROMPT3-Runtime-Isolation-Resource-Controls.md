@@ -57,10 +57,10 @@ Do not remove existing drivers to simplify implementation.
 - [x] Document current resource enforcement per driver
 - [x] Identify gaps and inconsistencies
 
-### Phase 2: Define Capability Model
-- [ ] Create `DriverCapabilities` struct
-- [ ] Add `Capabilities()` method to Driver interface
-- [ ] Implement for each driver
+### Phase 2: Define Capability Model ✅
+- [x] Create `DriverCapabilities` struct
+- [x] Add `Capabilities()` method to Driver interface
+- [x] Implement for each driver
 
 ### Phase 3: Fix Resource Enforcement Gaps
 - [ ] Docker: Verify CPU/memory/storage limits work correctly
@@ -78,7 +78,12 @@ Do not remove existing drivers to simplify implementation.
 - [ ] Prevent resource access between instances
 - [ ] Secure cleanup (no collateral damage)
 
-### Phase 6: Tests
+### Phase 6: Panel Integration
+- [ ] Add capability endpoint to edge API
+- [ ] Add validation in panel backend to reject unsupported limits
+- [ ] Add Host mode warnings in template/instance creation
+
+### Phase 7: Tests
 - [ ] Driver-specific unit tests
 - [ ] Integration tests for capability model
 

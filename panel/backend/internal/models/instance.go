@@ -207,6 +207,14 @@ type Instance struct {
 	// StartedAt is when the instance last transitioned to "running" (deploy/start/restart).
 	// NULL = never started or stopped. Used for uptime display in InstanceCard.
 	StartedAt *time.Time `json:"started_at,omitempty"`
+
+	// RequestedState tracks the last requested lifecycle operation (start, stop, restart, kill, reinstall, etc.)
+	// This distinguishes the operator's intent from the actual runtime state reported by the edge.
+	RequestedState string `json:"requested_state,omitempty"`
+
+	// LockVersion is used for optimistic locking to prevent race conditions during concurrent lifecycle operations.
+	LockVersion int `json:"lock_version,omitempty"`
+
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
 }
