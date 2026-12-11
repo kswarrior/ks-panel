@@ -91,6 +91,9 @@ func NewRouter() http.Handler {
 		},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token"},
+		// Let cross-origin (tunneled) SPA deployments read the API contract
+		// headers and throttle hints instead of seeing only the status code.
+		ExposedHeaders:   []string{"X-API-Version", "X-Total-Count", "Retry-After", "X-RateLimit-Remaining"},
 		AllowCredentials: true,
 		MaxAge:           86400,
 	})

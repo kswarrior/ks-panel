@@ -27,6 +27,6 @@ database, performance tuning, and the future roadmap.
 
 ## Version
 
-The shared semver lives in `VERSION` (currently `1.0.423`) and is auto-bumped
-by `rebuild.sh`. The panel binary is `release/kspanel`; the edge binary is
-`release/ksedge`.
+The shared semver lives in `VERSION` and is auto-bumped by `rebuild.sh`; the
+built artifact version is stamped into `release/version.json`. The panel binary
+is `release/kspanel`; the edge binary is `release/ksedge`.

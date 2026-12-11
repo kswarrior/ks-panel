@@ -49,4 +49,12 @@ func TestAPIVersionAlias(t *testing.T) {
 	if me.Code == http.StatusNotFound || me.Code == http.StatusMethodNotAllowed {
 		t.Fatalf("/api/v1/me did not reach its handler: %d", me.Code)
 	}
+
+	// Authorization must run on the versioned path too: an unauthenticated
+	// call cannot use the alias to slip past the auth middleware into an
+	// admin-permission route.
+	admin := get("/api/v1/security/sessions")
+	if admin.Code != http.StatusUnauthorized {
+		t.Fatalf("/api/v1/security/sessions unauthenticated = %d, want 401", admin.Code)
+	}
 }
