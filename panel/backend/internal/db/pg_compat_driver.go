@@ -104,7 +104,8 @@ func (d *pgxCompatDriver) rewriteQuery(ctx context.Context, c driver.Conn, query
 		return q, false
 	}
 	trimmed := strings.TrimRight(q, " \t\r\n;")
-	return trimmed + " RETURNING id", true
+	// The newline guards against a trailing "-- comment" swallowing the clause.
+	return trimmed + "\nRETURNING id", true
 }
 
 type pgxCompatConn struct {
@@ -250,7 +251,15 @@ type insertResult struct {
 	rows int64
 }
 
-func (r insertResult) LastInsertId() (int64, error) { return r.id, nil }
+func (r insertResult) LastInsertId() (int64, error) {
+	if r.rows == 0 {
+		// No row was generated (e.g. ON CONFLICT DO NOTHING). Surface the same
+		// "no id" error callers saw on Postgres before the shim rather than
+		// handing out a bogus 0.
+		return 0, sql.ErrNoRows
+	}
+	return r.id, nil
+}
 func (r insertResult) RowsAffected() (int64, error) { return r.rows, nil }
 
 // consumeInsertID drains a "RETURNING id" result set. The first id mirrors
