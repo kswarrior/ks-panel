@@ -3,7 +3,7 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CRATE="$HERE/../rust/ksedge-ffi"
+CRATE="$HERE/../native/ksedge"
 
 if ! command -v cargo >/dev/null 2>&1; then
     echo "[build-rust] ERR cargo is required to build ksedge" >&2

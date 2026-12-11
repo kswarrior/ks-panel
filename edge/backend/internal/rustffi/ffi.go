@@ -3,7 +3,7 @@ package rustffi
 
 /*
 #cgo CFLAGS: -O2
-#cgo LDFLAGS: ${SRCDIR}/../../rust/ksedge-ffi/target/release/libksedge_ffi.a -ldl -lpthread -lm
+#cgo LDFLAGS: ${SRCDIR}/../../native/ksedge/target/release/libksedge_ffi.a -ldl -lpthread -lm
 #include <stdint.h>
 #include <stddef.h>
 

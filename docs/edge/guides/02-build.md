@@ -1,8 +1,9 @@
 # Build (Edge)
 
 Built by `rebuild.sh` → `release/ksedge` (+ checksums + version.json). The edge links
-a static Rust library, so `cargo` is required; `rebuild.sh` builds it via
-`edge/backend/scripts/build-rust.sh` and produces a static linux/amd64 binary.
+a static Rust library, so `cargo` is required; `rebuild.sh` builds it from
+`edge/backend/native/ksedge/` via `edge/backend/scripts/build-rust.sh` and produces a
+static linux/amd64 binary.
 
 Manual build:
 ```bash
