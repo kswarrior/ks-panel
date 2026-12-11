@@ -242,6 +242,9 @@ func (*postgresDialect) ConfigurePool(db *sql.DB) {
 	db.SetMaxOpenConns(25)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(5 * time.Minute)
+	// Bound how long an idle connection may linger so a restarted/moved PG
+	// server is picked up promptly instead of serving stale sockets.
+	db.SetConnMaxIdleTime(2 * time.Minute)
 }
 
 func (*postgresDialect) datetimeType() string        { return "TIMESTAMP" }
@@ -286,6 +289,7 @@ func (*mysqlDialect) ConfigurePool(db *sql.DB) {
 	db.SetMaxOpenConns(25)
 	db.SetMaxIdleConns(5)
 	db.SetConnMaxLifetime(5 * time.Minute)
+	db.SetConnMaxIdleTime(2 * time.Minute)
 }
 
 func (*mysqlDialect) datetimeType() string        { return "DATETIME" }

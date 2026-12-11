@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
-	"fmt"
 	"io"
 	"strconv"
 	"strings"
@@ -489,4 +488,3 @@ func readSQLWord(s string, i int) (string, int) {
 	return s[i:j], j
 }
 
-var _ = fmt.Sprintf // keep fmt available for future error wrapping
