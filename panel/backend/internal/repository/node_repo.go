@@ -912,13 +912,16 @@ func (r *NodeRepository) ConsumeConfigToken(token string) (int64, error) {
 // by the edge itself ("up" while running); the panel also flips it to "down"
 // whenever a heartbeat goes stale.
 type IngestInput struct {
-	Token      string
-	RAMUsed    int64
-	RAMTotal   int64
-	CPUPercent float64
-	DiskUsed   int64
-	DiskTotal  int64
-	UptimeSecs int64
+	Token        string
+	RAMUsed      int64
+	RAMTotal     int64
+	CPUPercent   float64
+	DiskUsed     int64
+	DiskTotal    int64
+	UptimeSecs   int64
+	// Network I/O bytes (new field from edge telemetry)
+	NetRxBytes   int64
+	NetTxBytes   int64
 	// Driver availability reported by the edge so the panel can render the
 	// five-segment ring on the node card.
 	DriverDocker    bool
@@ -931,11 +934,12 @@ type IngestInput struct {
 	// false (legacy edges that don't ship them), which the supplied-legacy
 	// fallback below treats as "treat zeros as up" so old daemons don't
 	// regress during the rollout.
-	HwRAMOK     bool
-	HwCPUOK     bool
-	HwDiskOK    bool
-	HwUptimeOK  bool
-	HwDriversOK bool
+	HwRAMOK      bool
+	HwCPUOK      bool
+	HwDiskOK     bool
+	HwUptimeOK   bool
+	HwNetworkOK  bool
+	HwDriversOK  bool
 }
 
 // IngestHeartbeat authenticates the edge by its token, stores the telemetry
