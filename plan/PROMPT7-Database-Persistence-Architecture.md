@@ -239,10 +239,11 @@ Two real Postgres incompatibilities were confirmed and fixed at the driver layer
 so SQLite/MySQL behavior is untouched.
 
 **Finding A — "?" bind markers reach pgx.**
-Only 20 of 83 repository files called `Rebind`; ~51 files executed `?`
-placeholders directly. pgx v5 stdlib does not rewrite `?` (the server only
-accepts `$N`), so login, users, roles, nodes and most other repositories failed
-on Postgres. Fix: a `pgxCompatDriver` wrapper (`internal/db/pg_compat_driver.go`)
+Only 20 of the 59 repository source files reference `Rebind` at all (the count
+includes the helper file); the rest execute `?` placeholders directly against
+the driver. pgx v5 stdlib does not rewrite `?` (the server only accepts `$N`),
+so login, users, roles, nodes and most other repositories failed on Postgres.
+Fix: a `pgxCompatDriver` wrapper (`internal/db/pg_compat_driver.go`)
 registered as `pgx-rebind` and used only by `postgresDialect.Open`
 (`internal/db/dialect.go`). It rewrites `?` → `$N` at Prepare/Exec/Query time
 for every statement regardless of whether the repository remembered to call
@@ -250,8 +251,8 @@ for every statement regardless of whether the repository remembered to call
 leaves byte-identical.
 
 **Finding B — `LastInsertId` does not exist on pgx.**
-52 `LastInsertId` references (repository layer) receive pgx's
-`driver.RowsAffected`, whose `LastInsertId` errors. Fix: for plain
+43 `LastInsertId` calls across 30 repository files (52 backend-wide) receive
+pgx's `driver.RowsAffected`, whose `LastInsertId` errors. Fix: for plain
 `INSERT INTO <table>` statements whose target table has an `id` column, the
 wrapper appends `RETURNING id`, executes through Query, consumes the generated
 rows and returns a `driver.Result` that supports `LastInsertId` (first id) and
@@ -352,8 +353,8 @@ bash rebuild.sh           # RC=0, version 1.0.438
 
 | # | Area | Finding | Status |
 |---|------|---------|--------|
-| 1 | Compatibility | ~51/83 repository files sent `?` binds straight to pgx; Postgres login/users/roles/nodes broken | FIXED — `pgx-rebind` driver rewrites all statements |
-| 2 | Compatibility | 52 `LastInsertId` sites fail on pgx (no LastInsertId support) | FIXED — implicit `RETURNING id` for id-bearing tables, cached catalog probe |
+| 1 | Compatibility | Only 20/59 repository files reference `Rebind`; the rest sent `?` binds straight to pgx, breaking Postgres login/users/roles/nodes | FIXED — `pgx-rebind` driver rewrites all statements |
+| 2 | Compatibility | 43 repository `LastInsertId` calls (52 backend-wide) fail on pgx (no LastInsertId support) | FIXED — implicit `RETURNING id` for id-bearing tables, cached catalog probe |
 | 3 | Compatibility | `Rebind` rewrote `?` inside literals/comments | FIXED — quote/comment-aware scanner + tests |
 | 4 | Query efficiency | `ListRoles` N+1: per-role permission query + per-role settings query | FIXED — two batched queries + tests |
 | 5 | Transactions | `CreateRole` non-atomic (insert + compensating delete); `UpdateRole` non-atomic across metadata/permissions | FIXED — both transactional + rollback tests |
