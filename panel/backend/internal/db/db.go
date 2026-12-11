@@ -1060,6 +1060,17 @@ func RunMigrations(d Dialect, db *sql.DB) error {
 				return err
 			}
 			continue
+		case name == "099_node_network_metrics.sql":
+			// Add network I/O metrics columns to nodes.
+			// Guarded for idempotent re-run.
+			if err := guardedAddColumns(d, db, name, "nodes", []columnSpec{
+				{"net_rx_bytes", "INTEGER NOT NULL DEFAULT 0"},
+				{"net_tx_bytes", "INTEGER NOT NULL DEFAULT 0"},
+				{"hw_network_ok", "INTEGER NOT NULL DEFAULT 0"},
+			}); err != nil {
+				return err
+			}
+			continue
 		}
 
 		// Generic path: read the file and exec it statement-by-statement
