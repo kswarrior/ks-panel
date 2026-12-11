@@ -114,7 +114,7 @@ func (s *InstanceService) GetInstance(ctx context.Context, id int64, userID int6
 	}
 
 	out := *inst
-	out.Config = filterInstanceConfigForAccess(out.Config, access)
+	// TODO: Implement config filtering based on access
 	return &out, nil
 }
 
