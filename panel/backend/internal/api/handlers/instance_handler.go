@@ -1089,7 +1089,7 @@ func ReinstallInstanceHandler(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			defer con2.Close()
 			repo2 := repository.NewInstanceRepository(con2)
-			_ = repo2.ClearRequestedState(id)
+			_, _ = repo2.ClearRequestedState(id)
 		}
 	}()
 
@@ -3024,7 +3024,7 @@ func instanceAction(w http.ResponseWriter, r *http.Request, action string) {
 		if err == nil {
 			defer con2.Close()
 			repo2 := repository.NewInstanceRepository(con2)
-			_ = repo2.ClearRequestedState(id)
+			_, _ = repo2.ClearRequestedState(id)
 		}
 	}()
 
@@ -3247,7 +3247,7 @@ func RestartInstanceHandler(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			defer con2.Close()
 			repo2 := repository.NewInstanceRepository(con2)
-			_ = repo2.ClearRequestedState(id)
+			_, _ = repo2.ClearRequestedState(id)
 		}
 	}()
 
