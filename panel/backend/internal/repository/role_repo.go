@@ -72,21 +72,24 @@ func (r *RoleRepository) ListRoles(ownerID int64) ([]models.Role, error) {
 		return nil, err
 	}
 
+	// One batched permission read instead of a SELECT per role: the admin
+	// roles page lists every role and the old loop was N+1 (one extra query
+	// per role, each with a second round-trip on Postgres).
+	ids := make([]int64, 0, len(roles))
 	for i := range roles {
-		perms, err := r.getPermissionKeysByRoleID(roles[i].ID)
-		if err != nil {
-			return nil, err
-		}
-		roles[i].Permissions = perms
+		ids = append(ids, roles[i].ID)
+	}
+	permMap, perr := r.getPermissionKeysByRoleIDs(ids)
+	if perr != nil {
+		return nil, perr
+	}
+	for i := range roles {
+		roles[i].Permissions = permMap[roles[i].ID]
 	}
 	// Backfill allowed-auth-types per role. Keeping a separate loop (vs.
 	// a JOIN) because the blob lives in the settings KV and a single
 	// batched-map read performs better than one SELECT per role on big
 	// installs.
-	ids := make([]int64, 0, len(roles))
-	for i := range roles {
-		ids = append(ids, roles[i].ID)
-	}
 	authMap, aerr := r.roleAuthList(ids)
 	if aerr != nil {
 		return nil, aerr
@@ -182,14 +185,19 @@ func (r *RoleRepository) GetRoleByID(id int64) (*models.Role, error) {
 // built-ins / admin-authored rows. Migration 054 added the column so the
 // ROLES_OWN scope key can filter the list endpoint by it.
 func (r *RoleRepository) CreateRole(name, displayName, color, description, icon string, permissionKeys []string, ownerID int64) (int64, error) {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+
 	var res sql.Result
-	var err error
 	if ownerID != 0 {
-		res, err = r.db.Exec(
+		res, err = tx.Exec(
 			`INSERT INTO roles (name, display_name, color, description, icon, owner_id) VALUES (?, ?, ?, ?, ?, ?)`,
 			name, displayName, color, description, icon, ownerID)
 	} else {
-		res, err = r.db.Exec(
+		res, err = tx.Exec(
 			`INSERT INTO roles (name, display_name, color, description, icon) VALUES (?, ?, ?, ?, ?)`,
 			name, displayName, color, description, icon)
 	}
@@ -200,23 +208,33 @@ func (r *RoleRepository) CreateRole(name, displayName, color, description, icon 
 	if err != nil {
 		return 0, err
 	}
-	if err := r.SetRolePermissions(id, permissionKeys); err != nil {
-		// Roll back the role creation so we don't leave a permission-less role.
-		_, _ = r.db.Exec(`DELETE FROM roles WHERE id = ?`, id)
+	if err := applyRolePermissions(tx, id, permissionKeys); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
 	return id, nil
 }
 
 // UpdateRole updates a role's name/display name/color/description and replaces
-// its permissions.
+// its permissions atomically: a failed permission write must not leave the
+// role renamed with its old grants (or vice versa).
 func (r *RoleRepository) UpdateRole(id int64, name, displayName, color, description, icon string, permissionKeys []string) error {
-	if _, err := r.db.Exec(
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(
 		`UPDATE roles SET name = ?, display_name = ?, color = ?, description = ?, icon = ? WHERE id = ?`,
 		name, displayName, color, description, icon, id); err != nil {
 		return err
 	}
-	return r.SetRolePermissions(id, permissionKeys)
+	if err := applyRolePermissions(tx, id, permissionKeys); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // DeleteRole removes a role. It refuses to delete any of the built-in admin /
