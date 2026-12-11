@@ -971,6 +971,24 @@
         "func normalizeJSON(s string) string {\n\ts = strings.TrimSpace(s)\n\tif s == \"\" {\n\t\treturn s\n\t}\n\tvar js json.RawMessage\n\tif json.Unmarshal([]byte(s), &js) != nil {\n\t\treturn \"\"\n\t}\n\treturn s\n}"
       ]
     },
+    "internal.install.substitute": {
+      "id": "internal.install.substitute",
+      "file": "internal/install/engine.go",
+      "module": "internal.install",
+      "func": "substitute",
+      "ext": "fa_internal_install_substitute",
+      "crate_dir": ".fast/ports/internal.install.substitute",
+      "recorded": 10,
+      "calls_seen": 10,
+      "verify": null,
+      "enabled": false,
+      "lang": "go",
+      "owner": "github.com/example/ksedge/internal/install.substitute",
+      "line": 608,
+      "sources": [
+        "func substitute(v string, env map[string]string) string {\n\tif env == nil || (!strings.Contains(v, \"{{\") && !strings.Contains(v, \"${\") && !strings.Contains(v, \"$(\")) {\n\t\treturn v\n\t}\n\tfor k, val := range env {\n\t\tif strings.Contains(v, \"{{\") {\n\t\t\tv = strings.ReplaceAll(v, \"{{\"+k+\"}}\", val)\n\t\t}\n\t\tif strings.Contains(v, \"${\") {\n\t\t\tv = strings.ReplaceAll(v, \"${\"+k+\"}\", val)\n\t\t}\n\t\tif strings.Contains(v, \"$(\") {\n\t\t\tv = strings.ReplaceAll(v, \"$(\"+k+\")\", val)\n\t\t}\n\t}\n\treturn v\n}"
+      ]
+    },
     "internal.pageaction.parseTarListTotal": {
       "id": "internal.pageaction.parseTarListTotal",
       "file": "internal/pageaction/handler.go",
