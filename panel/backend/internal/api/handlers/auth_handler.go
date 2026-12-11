@@ -138,8 +138,16 @@ func LoginHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Check if user is suspended
-	if suspended, suspendedUntil, err := userRepo.IsUserSuspended(user.ID); err == nil && suspended {
+	// Check if user is suspended. Fail closed: if the suspension state
+	// cannot be read we refuse the login rather than risk admitting a
+	// suspended account.
+	suspended, suspendedUntil, serr := userRepo.IsUserSuspended(user.ID)
+	if serr != nil {
+		log.Println("IsUserSuspended error:", serr)
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	if suspended {
 		var msg string
 		if suspendedUntil != nil {
 			msg = fmt.Sprintf("account suspended until %s", suspendedUntil.Format("2006-01-02 15:04"))
@@ -329,8 +337,15 @@ func SwitchLoginHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Check if user is suspended
-	if suspended, suspendedUntil, err := userRepo.IsUserSuspended(user.ID); err == nil && suspended {
+	// Check if user is suspended. Fail closed on read errors (same contract
+	// as LoginHandler).
+	suspended, suspendedUntil, serr := userRepo.IsUserSuspended(user.ID)
+	if serr != nil {
+		log.Println("IsUserSuspended error:", serr)
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	if suspended {
 		var msg string
 		if suspendedUntil != nil {
 			msg = fmt.Sprintf("account suspended until %s", suspendedUntil.Format("2006-01-02 15:04"))

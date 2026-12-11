@@ -242,7 +242,13 @@ func OAuthCallbackHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if suspended, until, serr := userRepo.IsUserSuspended(user.ID); serr == nil && suspended {
+	suspended, until, serr := userRepo.IsUserSuspended(user.ID)
+	if serr != nil {
+		log.Printf("oauth %s suspension check: %v", p.ID, serr)
+		oauthFail(w, r, "server error")
+		return
+	}
+	if suspended {
 		msg := "account suspended indefinitely"
 		if until != nil {
 			msg = fmt.Sprintf("account suspended until %s", until.Format("2006-01-02 15:04"))
