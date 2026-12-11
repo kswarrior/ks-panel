@@ -1,11 +1,11 @@
 {
-  "version": "1.0.426",
-  "commit": "519087c0c",
-  "build_date": "2026-12-11T07:01:18Z",
+  "version": "1.0.427",
+  "commit": "e616a89c1",
+  "build_date": "2026-12-11T07:05:43Z",
   "notes": "",
   "size_bytes": 65740437,
-  "sha256": "d909c0801f9eea6a93e06b5d7b62f78f2d71521eb0dda771ac17cb770867abeb",
-  "sha256_edge": "cbdc7d27762204abb3b8a0ed11290d0113cb1822d4d59611b3d3217ef338a12f",
+  "sha256": "b171eeac8c23bf9a58991abffda2ec32eb9e6fbdb595a87b4fae767e5373533e",
+  "sha256_edge": "223a165ad55a0ab7a5625b611507f13101179756a895d3f5709ebf769d835cb8",
   "signature": "",
   "signature_edge": ""
 }
