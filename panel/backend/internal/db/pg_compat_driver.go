@@ -341,15 +341,32 @@ func queryConn(ctx context.Context, c driver.Conn, query string, args []driver.N
 	if err != nil {
 		return nil, err
 	}
-	// The statement stays open until the rows are closed? driver.Rows has no
-	// Close hook for the statement, so close it after Query returns; pgx
-	// materializes rows independently. This mirrors database/sql's own
-	// fallback for drivers without Queryer.
-	defer stmt.Close()
+	var rows driver.Rows
 	if qs, ok := stmt.(driver.StmtQueryContext); ok {
-		return qs.QueryContext(ctx, args)
+		rows, err = qs.QueryContext(ctx, args)
+	} else {
+		rows, err = stmt.Query(namedToValues(args))
 	}
-	return stmt.Query(namedToValues(args))
+	if err != nil {
+		_ = stmt.Close()
+		return nil, err
+	}
+	// Keep the statement alive until the caller closes the rows, mirroring
+	// database/sql's own fallback for drivers without QueryerContext.
+	return &rowsWithStmt{Rows: rows, stmt: stmt}, nil
+}
+
+type rowsWithStmt struct {
+	driver.Rows
+	stmt driver.Stmt
+}
+
+func (r *rowsWithStmt) Close() error {
+	err := r.Rows.Close()
+	if cerr := r.stmt.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 func prepareConn(ctx context.Context, c driver.Conn, query string) (driver.Stmt, error) {
