@@ -188,8 +188,9 @@ echo "[s-rebuild] start (UNSAFE, no hardening) version=$VER"
 sync_pagelib
 sync_themelib
 build_frontend
-build_bin "kspanel" "$PANEL_BACKEND_DIR/cmd/kspanel" "$RELEASE_DIR/kspanel" "$KSPANEL_LDFLAGS" "$GO_BUILD_TAGS"
-build_bin "ksedge"  "$EDGE_BACKEND_DIR/cmd/ksedge"  "$RELEASE_DIR/ksedge"  "$KSEDGE_LDFLAGS" ""
+build_bin "kspanel" "$PANEL_BACKEND_DIR/cmd/kspanel" "$RELEASE_DIR/kspanel" "$KSPANEL_LDFLAGS" "$GO_BUILD_TAGS" 0
+build_edge_rust
+build_bin "ksedge"  "$EDGE_BACKEND_DIR/cmd/ksedge"  "$RELEASE_DIR/ksedge"  "$KSEDGE_LDFLAGS" "$EDGE_BUILD_TAGS" 1
 gen_checksums
 stamp_manifest
 echo "[s-rebuild] done (unsafe build)"
