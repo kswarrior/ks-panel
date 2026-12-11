@@ -4,10 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"net/http"
-
-	"github.com/example/kspanel/internal/repository"
 )
 
 // BaseService provides common functionality for all services.

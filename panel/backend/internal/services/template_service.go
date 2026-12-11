@@ -3,9 +3,7 @@ package services
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 
 	"github.com/example/kspanel/internal/models"
