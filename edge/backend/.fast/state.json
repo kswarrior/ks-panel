@@ -66,7 +66,7 @@
       "ncalls": 0,
       "tottime": 0.0,
       "cumtime": 0.11,
-      "share": 0.15193239008641155,
+      "share": 0.15193239008641157,
       "self_share": 0.0,
       "own_share": 0.0,
       "portability": 0.9,
@@ -261,7 +261,7 @@
       "ncalls": 0,
       "tottime": 0.0,
       "cumtime": 0.11,
-      "share": 0.15193239008641155,
+      "share": 0.15193239008641157,
       "self_share": 0.0,
       "own_share": 0.0,
       "portability": 0.0,
@@ -933,6 +933,25 @@
       "records": {}
     }
   ],
-  "ports": {},
+  "ports": {
+    "internal.pageaction.parseTarListTotal": {
+      "id": "internal.pageaction.parseTarListTotal",
+      "file": "internal/pageaction/handler.go",
+      "module": "internal.pageaction",
+      "func": "parseTarListTotal",
+      "ext": "fa_internal_pageaction_parsetarlisttotal",
+      "crate_dir": ".fast/ports/internal.pageaction.parseTarListTotal",
+      "recorded": 80,
+      "calls_seen": 80,
+      "verify": null,
+      "enabled": false,
+      "lang": "go",
+      "owner": "github.com/example/ksedge/internal/pageaction.parseTarListTotal",
+      "line": 622,
+      "sources": [
+        "func parseTarListTotal(raw string) int64 {\n\tvar total int64\n\tfor _, ln := range strings.Split(raw, \"\\n\") {\n\t\tfields := strings.Fields(strings.TrimRight(strings.TrimSpace(ln), \"\\r\"))\n\t\tif len(fields) < 3 {\n\t\t\tcontinue\n\t\t}\n\t\tif size, err := strconv.ParseInt(fields[2], 10, 64); err == nil && size > 0 {\n\t\t\ttotal += size\n\t\t}\n\t}\n\treturn total\n}"
+      ]
+    }
+  },
   "bench": null
 }
