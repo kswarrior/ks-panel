@@ -94,6 +94,17 @@ func (r *UserRepository) GetByID(id int64) (*models.User, error) {
 	return scanUserProfileRow(row)
 }
 
+// GetRoleID returns only the user's current role id. It is the lightweight
+// lookup the privilege guard needs to decide whether a caller may modify the
+// target account (without loading the full profile).
+func (r *UserRepository) GetRoleID(id int64) (int64, error) {
+	var roleID int64
+	if err := r.db.QueryRow(`SELECT role_id FROM users WHERE id = ?`, id).Scan(&roleID); err != nil {
+		return 0, err
+	}
+	return roleID, nil
+}
+
 // AdminCreateUser inserts a new user from the admin API. It mirrors CreateUser
 // but is named separately so the intent is explicit at the call site.
 func (r *UserRepository) AdminCreateUser(u models.User) error {

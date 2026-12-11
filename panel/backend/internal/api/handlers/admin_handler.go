@@ -175,10 +175,16 @@ func UpdateUserHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Privilege guard: an editor cannot move an account (including their
-	// own) into a role carrying permissions the editor lacks.
+	// Privilege guard: an editor cannot touch an account whose CURRENT role
+	// is more privileged than their own (password reset / downgrade+reset
+	// takeover), nor move any account into a role carrying permissions the
+	// editor lacks.
 	if callerUID == 0 {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if err := ensureCanManageUser(con, callerUID, id); err != nil {
+		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
 	if err := ensureCanAssignRole(con, callerUID, req.RoleID); err != nil {

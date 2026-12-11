@@ -91,6 +91,20 @@ func ensureCanGrantPermissions(con *sql.DB, callerUID int64, requested []string)
 	return nil
 }
 
+// ensureCanManageUser fails closed unless the caller effectively holds every
+// permission carried by the TARGET USER'S CURRENT role. Without it a
+// delegated user editor could reset the password (or delete/suspend) a more
+// privileged account by first downgrading its role in the same request, then
+// signing in with the new password. Self-management passes because a user's
+// own role is by definition within their effective permission set.
+func ensureCanManageUser(con *sql.DB, callerUID, targetUID int64) error {
+	roleID, err := repository.NewUserRepository(con).GetRoleID(targetUID)
+	if err != nil {
+		return fmt.Errorf("user not found")
+	}
+	return ensureCanAssignRole(con, callerUID, roleID)
+}
+
 // ensureCanAssignRole fails closed unless the caller effectively holds every
 // permission the target role carries. This is the guard that stops a user
 // editor from promoting an account to a more privileged role than their own.
