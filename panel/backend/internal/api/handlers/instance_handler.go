@@ -2991,6 +2991,23 @@ func instanceAction(w http.ResponseWriter, r *http.Request, action string) {
 		}
 	}
 
+	// Set requested_state to track the operator's intent (distinguishing from actual runtime state).
+	// Use optimistic locking to prevent race conditions from concurrent lifecycle operations.
+	if _, err := instRepo.SetRequestedState(id, action); err != nil {
+		http.Error(w, "failed to set requested state: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	defer func() {
+		// Always clear requested_state when operation completes (success or failure).
+		// We use a fresh DB connection since the outer one might be closed.
+		con2, err := repository.OpenDB()
+		if err == nil {
+			defer con2.Close()
+			repo2 := repository.NewInstanceRepository(con2)
+			_ = repo2.ClearRequestedState(id)
+		}
+	}()
+
 	// Try to perform lifecycle action with retries in case the edge is temporarily
 	// unresponsive.
 	var resp edge.LifecycleResponse
