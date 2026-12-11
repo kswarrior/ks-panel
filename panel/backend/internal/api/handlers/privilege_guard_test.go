@@ -23,6 +23,7 @@ func guardTestDB(t *testing.T) *sql.DB {
 		`CREATE TABLE roles (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL, display_name TEXT, color TEXT, description TEXT, icon TEXT, owner_id INTEGER)`,
 		`CREATE TABLE role_permissions (role_id INTEGER NOT NULL, permission_id INTEGER NOT NULL)`,
 		`CREATE TABLE users (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT, email TEXT, password_hash TEXT, role_id INTEGER)`,
+		`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)`,
 	}
 	for _, s := range stmts {
 		if _, err := db.Exec(s); err != nil {
