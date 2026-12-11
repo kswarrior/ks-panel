@@ -283,15 +283,20 @@ fn valid_json(s: &[u8]) -> bool {
     }
 }
 
+pub fn normalize_json_bounds(s: &[u8]) -> Option<(usize, usize)> {
+    let trimmed = trim_space(s);
+    if trimmed.is_empty() || !valid_json(trimmed) {
+        return None;
+    }
+    let offset = trimmed.as_ptr() as usize - s.as_ptr() as usize;
+    Some((offset, trimmed.len()))
+}
+
 pub fn normalizeJSON(s: String) -> Result<String, String> {
-    let trimmed = trim_space(s.as_bytes());
-    if trimmed.is_empty() {
-        return Ok(String::new());
+    match normalize_json_bounds(s.as_bytes()) {
+        Some((offset, len)) => Ok(s[offset..offset + len].to_string()),
+        None => Ok(String::new()),
     }
-    if !valid_json(trimmed) {
-        return Ok(String::new());
-    }
-    Ok(String::from_utf8_lossy(trimmed).into_owned())
 }
 
 #[cfg(test)]
