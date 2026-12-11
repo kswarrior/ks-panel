@@ -2271,7 +2271,7 @@ func isAlnum(b byte) bool {
 // validateResourceLimits fetches driver capabilities from the edge and validates
 // that the requested resource limits are actually supported by the driver.
 // This prevents silently ignoring unsupported limits (e.g., disk quota on docker).
-func validateResourceLimits(ctx context.Context, node *repository.Node, token, kind string, spec map[string]any) error {
+func validateResourceLimits(ctx context.Context, node *models.Node, token, kind string, spec map[string]any) error {
 	// Create edge client with reasonable timeout for capability fetch
 	ec := edge.NewWithTimeout(*node, token, 30*time.Second)
 
