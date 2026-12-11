@@ -1425,6 +1425,11 @@ func DeployInstanceHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Host mode warning: deploying host mode provides NO isolation
+	if strings.EqualFold(tmpl.Kind, "host") {
+		log.Printf("⚠️  DEPLOY WARNING: Deploying instance %q with kind=host provides NO container/VM isolation. Only use for trusted workloads. Instance: %s, Node: %s", req.Name, req.Name, node.Name)
+	}
+
 	// Parse the template's spec (canonical YAML, legacy JSON accepted) to
 	// extract env[] rules and install[] steps.
 	var tmplSpec map[string]any
